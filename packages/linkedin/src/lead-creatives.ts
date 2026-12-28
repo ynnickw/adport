@@ -1,26 +1,19 @@
-import { createHash } from 'node:crypto';
-import { AdportError, creativesOutput, defineTool, guardedWriteTool, type AnyToolDefinition, type Creative, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, canonicalHash as digest, creativesOutput, defineTool, guardedWriteTool, isRecord as object, type AnyToolDefinition, type Creative, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import type { LinkedInAdsClient } from './client.js';
 import type { LinkedInAdsProvider } from './provider.js';
 import { creativeUrn } from './creative-tools.js';
-import { accountUrn, linkedinId } from './schemas.js';
+import { accountUrn, linkedinId, postUrn, sponsoredAccountUrn } from './schemas.js';
 import { leadFormId } from './lead-forms.js';
 
 type Row = Record<string, unknown>;
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<WriteResult> };
 const id = leadFormId, hash = z.string().regex(/^[a-f0-9]{64}$/);
 export const leadCta = z.enum(['APPLY', 'DOWNLOAD', 'VIEW_QUOTE', 'LEARN_MORE', 'SIGN_UP', 'SUBSCRIBE', 'REGISTER', 'REQUEST_DEMO', 'JOIN', 'ATTEND', 'UNLOCK_FULL_DOCUMENT', 'SHOP_NOW', 'BUY_NOW', 'SEE_MORE']);
 export const leadBinding = z.object({ form_id: id, expected_form_hash: hash, expected_campaign_hash: hash, label: leadCta, gated_preview_page_count: z.number().int().nonnegative().max(2147483647).optional(), confirm_public_post: z.literal(true).optional(), expected_source_hash: hash.optional() }).strict();
 const selection = { creative_id: creativeUrn, expected_creative_hash: hash, form_id: id, expected_form_hash: hash, expected_campaign_hash: hash, label: leadCta };
 const updateInput = z.object(selection).strict();
 const native = z.looseObject({ id: creativeUrn, account: accountUrn, campaign: z.string().regex(/^urn:li:sponsoredCampaign:[1-9]\d*$/), intendedStatus: z.string(), content: z.record(z.string(), z.unknown()).optional(), leadgenCallToAction: z.looseObject({ destination: z.string().regex(/^urn:li:adForm:[1-9]\d*$/), label: z.string() }).optional() });
-const object = (value: unknown): value is Row => value !== null && typeof value === 'object' && !Array.isArray(value);
-const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical) : object(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, child]) => [key, canonical(child)])) : value;
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value)) ?? 'undefined').digest('hex');
 const select = (value: Row, keys: string[]) => Object.fromEntries(keys.filter(key => Object.hasOwn(value, key)).map(key => [key, value[key]]));
-const aurn = (account: string) => `urn:li:sponsoredAccount:${linkedinId.parse(account)}`;
-const postUrn = z.string().regex(/^urn:li:(?:share|ugcPost):[1-9]\d*$/);
 const documentUrn = z.string().regex(/^urn:li:document:[A-Za-z0-9_-]+$/);
 const terminal = new Set(['REMOVED', 'CANCELED', 'PENDING_DELETION', 'ARCHIVED']);
 const formats: Record<string, string> = { STANDARD_UPDATE: 'LEAD_GENERATION_FORM_SPONSORED_CONTENT', SINGLE_VIDEO: 'VIDEO_LEAD_GENERATION_FORM_SPONSORED_CONTENT', CAROUSEL: 'LEAD_GENERATION_FORM_CAROUSEL_SPONSORED_CONTENT', SPONSORED_UPDATE_NATIVE_DOCUMENT: 'SPONSORED_UPDATE_NATIVE_DOCUMENT' };
@@ -82,7 +75,7 @@ export class LinkedInLeadCreativeService {
     const seen = new Set<string>(), cursors = new Set<string>(), checkedPosts = new Set<string>(); let cursor: string | undefined;
     for (let page = 0; page < 50; page++) {
       const result = await this.client.get(`adAccounts/${linkedinId.parse(account)}/creatives`, z.looseObject({ elements: z.array(native), metadata: z.object({ nextPageToken: z.string().optional() }).optional() }), { q: 'criteria', intendedStatuses: ['ACTIVE', 'PAUSED', 'DRAFT', 'ARCHIVED', 'CANCELED', 'PENDING_DELETION', 'REMOVED'], pageSize: 100, sortOrder: 'ASCENDING', ...(cursor ? { pageToken: cursor } : {}) });
-      if (result.elements.length > 100 || result.elements.some(value => value.account !== aurn(account) || seen.has(value.id)) || new Set(result.elements.map(value => value.id)).size !== result.elements.length) throw new AdportError('PROVIDER_ERROR', 'linkedin: document-use scan returned foreign or repeated creative identities');
+      if (result.elements.length > 100 || result.elements.some(value => value.account !== sponsoredAccountUrn(account) || seen.has(value.id)) || new Set(result.elements.map(value => value.id)).size !== result.elements.length) throw new AdportError('PROVIDER_ERROR', 'linkedin: document-use scan returned foreign or repeated creative identities');
       const references = new Set<string>();
       const collect = (value: unknown) => {
         if (Array.isArray(value)) { value.forEach(collect); return; }
@@ -115,7 +108,7 @@ export class LinkedInLeadCreativeService {
     throw new AdportError('PROVIDER_ERROR', 'linkedin: document-use scan did not finish; uniqueness is unconfirmed');
   }
 
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     if (op.provider !== 'linkedin' || !this.supports(op.tool) || op.kind !== 'update') throw new AdportError('INVALID_INPUT', 'linkedin: lead creative operation kind mismatch');
     const input = updateInput.parse(op.payload), current = await this.get(op.accountId, input.creative_id), form = await this.form(op.accountId, input.form_id);
     if (current.creative_snapshot_hash !== input.expected_creative_hash || current.campaign_snapshot_hash !== input.expected_campaign_hash || form.form.snapshot_hash !== input.expected_form_hash) throw new AdportError('PENDING_MISMATCH', 'linkedin: creative, campaign or form changed; read current context again');

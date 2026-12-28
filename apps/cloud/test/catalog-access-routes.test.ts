@@ -24,7 +24,7 @@ describe('owner-only project catalog access route', () => {
   });
   it('previews through the shared registry, binds current hash and returns exact arguments without applying', async () => {
     const response = await POST(request(args));expect(response.status).toBe(200);expect(await response.json()).toMatchObject({ arguments: { ...args, expected_access_hash: hash }, result: { pending_operation_id: 'pending-access' } });
-    expect(mocks.runtime).toHaveBeenCalledWith(expect.objectContaining({ organizationId: project }), '123');expect(mocks.call).toHaveBeenLastCalledWith('tiktok_set_catalog_access', { account_id: '123', bc_id: '456', catalog_id: '789', mode: 'read', expected_access_hash: hash }, {});expect(mocks.call.mock.calls.some(call => call[1].pending_operation_id)).toBe(false);
+    expect(mocks.runtime).toHaveBeenCalledWith(expect.objectContaining({ organizationId: project }), '123', undefined);expect(mocks.call).toHaveBeenLastCalledWith('tiktok_set_catalog_access', { account_id: '123', bc_id: '456', catalog_id: '789', mode: 'read', expected_access_hash: hash }, {});expect(mocks.call.mock.calls.some(call => call[1].pending_operation_id)).toBe(false);
     expect(mocks.scope).toHaveBeenCalledWith(expect.anything(), 'connections:manage');
   });
   it('routes creation delegation through the same owner-only preview/apply path without an invented catalog ID', async () => {

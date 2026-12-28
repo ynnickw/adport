@@ -37,3 +37,5 @@ export function providerFailure(error: unknown): ProviderFailure {
     || (/\bOAuth\b.*\bfailed\b/i.test(message) && /HTTP\s+400\b|\(400\)/.test(message))) return 'authorization';
   return 'unknown';
 }
+
+export const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };

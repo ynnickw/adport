@@ -42,7 +42,3 @@ export async function inspectMcpRequest(request: Request): Promise<McpRequestSha
     void reader?.cancel().catch(() => {});
   }
 }
-
-export async function isMcpUiResourceRequest(request: Request): Promise<boolean> {
-  return (await inspectMcpRequest(request)).uiOnly;
-}

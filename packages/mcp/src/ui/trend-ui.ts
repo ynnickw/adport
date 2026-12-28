@@ -34,16 +34,10 @@ export const TREND_UI_SCRIPT = String.raw`
         const x=date=>left+(Date.parse(date)-start)/span*(width-left-right),y=value=>top+(max-value)/range*(height-top-bottom);
         const format=value=>metric==='spend'?money(value,currency):metric==='roas'?value.toFixed(2)+'×':compact(value);
         const axisFormat=value=>Math.abs(value)<1000?format(value):new Intl.NumberFormat(state.host.locale||undefined,{notation:'compact',maximumFractionDigits:1}).format(value);
-        let line='',previous;
-        for(const point of observations) {
-          if(!available(point.value)){previous=undefined;continue;}
-          const contiguous=previous&&Date.parse(point.date)-Date.parse(previous.date)===86400000;
-          line+=(contiguous?' L':' M')+x(point.date).toFixed(2)+' '+y(point.value).toFixed(2);previous=point;
-        }
         const ticks=[...new Set([observations[0].date,observations[Math.floor((observations.length-1)/2)].date,observations.at(-1).date])];
         const labels=ticks.map((date,index)=>'<text x="'+x(date)+'" y="'+(height-9)+'" text-anchor="'+(index===0?'start':index===ticks.length-1?'end':'middle')+'">'+esc(new Intl.DateTimeFormat(state.host.locale||undefined,{month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(date+'T00:00:00Z')))+'</text>').join('');
         const summary=valid.map(point=>point.date+': '+format(point.value)).join('; ');
-        element.innerHTML='<svg viewBox="0 0 '+width+' '+height+'" role="img" aria-label="Daily '+esc(metric)+'; '+esc(summary)+'"><line class="trend-grid" x1="'+left+'" x2="'+(width-right)+'" y1="'+(height-bottom)+'" y2="'+(height-bottom)+'"/><text x="'+(left-7)+'" y="'+(top+4)+'" text-anchor="end">'+esc(axisFormat(max))+'</text><text x="'+(left-7)+'" y="'+(height-bottom)+'" text-anchor="end">'+esc(axisFormat(min))+'</text><path class="trend-line" d="'+line+'"/>'+valid.map(point=>'<circle cx="'+x(point.date)+'" cy="'+y(point.value)+'" r="3"><title>'+esc(point.date+' · '+format(point.value))+'</title></circle>').join('')+labels+'</svg>';
+        element.innerHTML='<svg viewBox="0 0 '+width+' '+height+'" role="img" aria-label="Daily '+esc(metric)+'; '+esc(summary)+'"><line class="trend-grid" x1="'+left+'" x2="'+(width-right)+'" y1="'+(height-bottom)+'" y2="'+(height-bottom)+'"/><text x="'+(left-7)+'" y="'+(top+4)+'" text-anchor="end">'+esc(axisFormat(max))+'</text><text x="'+(left-7)+'" y="'+(height-bottom)+'" text-anchor="end">'+esc(axisFormat(min))+'</text><path class="trend-line" d="'+reportLinePath(observations,x,y)+'"/>'+valid.map(point=>'<circle cx="'+x(point.date)+'" cy="'+y(point.value)+'" r="3"><title>'+esc(point.date+' · '+format(point.value))+'</title></circle>').join('')+labels+'</svg>';
       };
       draw();
       if(typeof ResizeObserver!=='undefined'){trendResize=new ResizeObserver(draw);trendResize.observe(element);}

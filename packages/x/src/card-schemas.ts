@@ -1,10 +1,11 @@
+import { landingUrl } from '@adport/core';
 import { z } from 'zod';
 import { cardUri, mediaKey, snowflake } from './creative-tools.js';
 import { xId } from './schemas.js';
 
 export const cardTypes = z.enum(['IMAGE_APP', 'IMAGE_CAROUSEL_APP', 'IMAGE_CAROUSEL_WEBSITE', 'IMAGE_MULTI_DEST_CAROUSEL_WEBSITE', 'IMAGE_WEBSITE', 'MIXED_MEDIA_MULTI_DEST_CAROUSEL_WEBSITE', 'MIXED_MEDIA_SINGLE_DEST_CAROUSEL_APP', 'MIXED_MEDIA_SINGLE_DEST_CAROUSEL_WEBSITE', 'VIDEO_APP', 'VIDEO_CAROUSEL_APP', 'VIDEO_CAROUSEL_WEBSITE', 'VIDEO_MULTI_DEST_CAROUSEL_WEBSITE', 'VIDEO_WEBSITE']);
 export const cardButtonLabel = z.enum(['BOOK', 'CONNECT', 'INSTALL', 'OPEN', 'ORDER', 'PLAY', 'SHOP']);
-export const cardWebsite = z.string().url().max(8192).refine(value => { try { const url = new URL(value);return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password; } catch { return false; } }, 'Use an HTTP or HTTPS destination without embedded credentials');
+export const cardWebsite = landingUrl.max(8192);
 const appId = z.string().min(1).max(512);
 const appDestination = z.object({ type: z.literal('APP'), country_code: z.string().regex(/^[A-Z]{2}$/), googleplay_app_id: appId.optional(), ios_app_store_identifier: appId.optional(), googleplay_deep_link: z.string().url().max(8192).optional(), ios_deep_link: z.string().url().max(8192).optional() }).strict()
   .refine(v => !!v.googleplay_app_id || !!v.ios_app_store_identifier, 'Provide at least one app store identifier')

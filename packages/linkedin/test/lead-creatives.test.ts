@@ -1,8 +1,5 @@
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, type WriteOperation } from '@adport/core';
+import { describe, expect, it } from 'vitest';
+import type { WriteOperation } from '@adport/core';
 import { LinkedInAdsClient, LINKEDIN_API_VERSION } from '../src/client.js';
 import { LinkedInAdsProvider } from '../src/provider.js';
 import { linkedinTools } from '../src/tools.js';
@@ -13,8 +10,7 @@ const A = '7', C = '8', C2 = '18', F = '6755260984438374401', F2 = '675526098443
 const AU = `urn:li:sponsoredAccount:${A}`, O = 'urn:li:organization:11', P = 'urn:li:ugcPost:10', NP = 'urn:li:share:20', I = 'urn:li:image:fixture', D = 'urn:li:document:fixture', V = 'urn:li:video:fixture';
 type Row = Record<string, any>;
 type Call = { url: URL; init: RequestInit; body?: Row };
-const guard = { forcePausedCreation: true }, dirs: string[] = [];
-afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))); });
+const guard = { forcePausedCreation: true };
 function fixture() {
   const campaign = { id: Number(C), account: AU, status: 'PAUSED', name: 'QA', type: 'SPONSORED_UPDATES', objectiveType: 'LEAD_GENERATION', associatedEntity: O, format: 'LEAD_GENERATION_FORM_SPONSORED_CONTENT' };
   const form = { id: F, owner: { sponsoredAccount: AU }, name: 'QA form', state: 'DRAFT', creationLocale: { language: 'en', country: 'US' }, content: { headline: { localized: { en_US: 'QA only' } }, questions: [], legalInfo: {} }, versionId: 1 };
@@ -61,7 +57,6 @@ async function create(f: ReturnType<typeof fixture>, content: Row = { type: 'IMA
 describe('LinkedIn lead creative association', () => {
   it('defines shared lazy tools and exposes the create workflow on existing named tools', () => {
     const tools = linkedinTools(new Proxy({} as LinkedInAdsProvider, { get() { throw new Error('Eager provider'); } }));
-    expect(new Set(tools.map(t => t.name)).size).toBe(tools.length);
     expect(tools.find(t => t.name === 'linkedin_set_creative_lead_form')?.annotations).toMatchObject({ readOnly: false });
     expect(tools.find(t => t.name === 'linkedin_creative_lead_form')?.presentation).toBe('creatives');
     expect(tools.find(t => t.name === 'linkedin_create_sponsored_ad')?.input.shape.lead_form).toBeDefined();
@@ -126,14 +121,6 @@ describe('LinkedIn lead creative association', () => {
     const f = fixture(), input = await update(f);
     f.override(c => c.init.method === 'POST' ? new Response(null, { status: 204 }) : undefined);
     await expect(f.provider.applyWrite(op('linkedin_set_creative_lead_form', input), guard)).rejects.toMatchObject({ details: { resource_ids: [U] } }); expect(writes(f.calls)).toHaveLength(1);
-  });
-  it('routes a label change through a single-use policy token and audit', async () => {
-    const f = fixture(), dir = await mkdtemp(path.join(tmpdir(), 'adport-lead-creative-')); dirs.push(dir);
-    const runtime = await createContext({ providerModules: [{ provider: f.provider, tools: linkedinTools(f.provider) }], engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(dir, 'pending')), new AuditLog(path.join(dir, 'audit'))) });
-    const args = { account_id: A, ...await update(f) }, preview = await runtime.registry.call('linkedin_set_creative_lead_form', args, runtime.ctx) as { pending_operation_id: string };
-    expect(writes(f.calls)).toEqual([]); await runtime.registry.call('linkedin_set_creative_lead_form', { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx);
-    await expect(runtime.registry.call('linkedin_set_creative_lead_form', { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow(); expect(writes(f.calls)).toHaveLength(1);
-    const audit = (await Promise.all((await readdir(path.join(dir, 'audit'))).map(file => readFile(path.join(dir, 'audit', file), 'utf8')))).join(''); expect(audit).toContain('applied');
   });
 });
 

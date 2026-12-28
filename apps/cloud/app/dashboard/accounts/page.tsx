@@ -10,7 +10,6 @@ import { ProviderAccountPicker } from '@/app/account-selection/provider-account-
 import { getDashboardEntitlement, getOrganizationUsage } from '@/lib/billing/usage';
 import { DashboardPageHeader } from '@/components/ui/ui';
 import { SuccessToast } from '@/components/ui/toast';
-import { Disclosure } from '@/components/ui/controls';
 import { PendingAccountSelections } from '@/components/connections/pending-account-selections';
 import { SupportLauncher } from '@/components/support/support-widget';
 import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
@@ -30,7 +29,7 @@ export default dashboardPage('/dashboard/accounts', metadata.title, AccountsPage
 
 async function AccountsPage({ searchParams }: { searchParams: Promise<{ connected?: string; accounts_saved?: string; access_enabled?: string; error?: string; select_provider?: string; selection_id?: string; selection_unavailable?: string }> }) {
   const tenant = await requireDashboardTenant();
-  if (isSyntheticReviewer(tenant.organizationId)) return <SyntheticReviewer tenant={tenant} />;
+  if (isSyntheticReviewer(tenant.organizationId)) return <SyntheticReviewer />;
   const [connections, inventory, entitlement, params, usage] = await Promise.all([
     listConnections(tenant.organizationId, tenant.userId),
     listOrganizationAdAccounts(tenant.organizationId),
@@ -91,8 +90,8 @@ async function AccountsPage({ searchParams }: { searchParams: Promise<{ connecte
           providerFilter={providerFilter}
         /></div>
       )}
-      {(['tiktok', 'reddit'] as const).map(provider => canManage && providerFilter === provider ? <Disclosure key={tenant.organizationId + ':' + provider} label={`${providerLabel(provider)} catalog access`} className="account-catalog-disclosure"><CatalogAccessManager provider={provider} organizationId={tenant.organizationId} projectName={tenant.organizationName}
-        accounts={inventory.filter(account => account.provider === provider).map(account => ({ accountId: account.accountId, name: account.name, ready: account.enabled && connections.some(connection => connection.provider === provider && connection.status === 'connected' && !connection.accountSelectionId) }))} /></Disclosure> : null)}
+      {(['tiktok', 'reddit'] as const).map(provider => canManage && providerFilter === provider ? <CatalogAccessManager key={tenant.organizationId + ':' + provider} provider={provider} organizationId={tenant.organizationId} projectName={tenant.organizationName}
+        accounts={inventory.filter(account => account.provider === provider).map(account => ({ accountId: account.accountId, name: account.name, ready: account.enabled && connections.some(connection => connection.provider === provider && connection.status === 'connected' && !connection.accountSelectionId) }))} /> : null)}
     </main>
   );
 }

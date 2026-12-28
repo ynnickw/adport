@@ -9,7 +9,7 @@ import { getMcpOAuthClient } from '@/lib/mcp/oauth-repository';
 import { mcpUiDomain } from '@/lib/mcp/ui-domain';
 import { env } from '@/lib/env';
 import { routeMcpProjects } from '@/lib/mcp/projects';
-import { principalToolSelection } from '@/lib/assistants/tool-catalog';
+import { loadToolSelection } from '@/lib/assistants/tool-catalog';
 import { narrowToolSelectionFromUrl } from '@/lib/mcp/tool-url-filter';
 import { diagnoseMcpRejection, recordMcpUiResponse } from '@/lib/mcp/transport-diagnostics';
 import { readApprovalState } from '@/lib/mcp/approval-state';
@@ -58,7 +58,7 @@ async function handle(request: Request): Promise<Response> {
     let server: ReturnType<typeof createMcpServer>;
     if (uiOnly) server = createMcpUiServer(uiOptions);
     else {
-      const catalog = narrowToolSelectionFromUrl(await setup(principalToolSelection(principal), 'catalog'), new URL(request.url));
+      const catalog = narrowToolSelectionFromUrl(await setup(loadToolSelection(principal), 'catalog'), new URL(request.url));
       const tenantRuntime = await setup(createTenantRuntime(principal, { surface: 'mcp', catalog, discoveryProjectIds: principal.oauthProjectIds }), 'runtime');
       const runtime = principal.oauthTokenId ? routeMcpProjects(tenantRuntime, principal, catalog) : tenantRuntime;
       server = createMcpServer({

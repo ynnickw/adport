@@ -11,6 +11,43 @@ export const METRICS = [
   'roas',
 ] as const;
 export type MetricName = (typeof METRICS)[number];
+type BaseMetric = Exclude<MetricName, 'ctr' | 'cpc' | 'cpm' | 'cpa' | 'roas'>;
+type MetricValues = Partial<Record<MetricName, number>>;
+
+/** Numerator, denominator and factor of each ratio metric. */
+const RATIOS: Partial<Record<MetricName, readonly [BaseMetric, BaseMetric, number]>> = {
+  ctr: ['clicks', 'impressions', 100],
+  cpc: ['spend', 'clicks', 1],
+  cpm: ['spend', 'impressions', 1000],
+  cpa: ['spend', 'conversions', 1],
+  roas: ['conversion_value', 'spend', 1],
+};
+
+/** Base metrics a provider must request to report the given metrics. */
+export function metricInputs(requested: MetricName[]): BaseMetric[] {
+  return requested.flatMap((metric) => {
+    const ratio = RATIOS[metric];
+    return ratio ? [ratio[0], ratio[1]] : [metric as BaseMetric];
+  });
+}
+
+/** Adds each ratio whose inputs are known. A zero denominator gives `whenZero`; without it the ratio stays absent. */
+export function addRatios(metrics: MetricValues, whenZero?: number): MetricValues {
+  for (const [metric, [numerator, denominator, factor]] of Object.entries(RATIOS)) {
+    const top = metrics[numerator], bottom = metrics[denominator];
+    if (top === undefined || bottom === undefined) continue;
+    const value = bottom ? (top / bottom) * factor : whenZero;
+    if (value !== undefined) metrics[metric as MetricName] = value;
+  }
+  return metrics;
+}
+
+/** Rounds known metrics to two decimals and drops unknown ones. */
+export function roundMetrics(metrics: MetricValues): MetricValues {
+  return Object.fromEntries(
+    Object.entries(metrics).filter(([, value]) => value !== undefined).map(([metric, value]) => [metric, Math.round(value * 100) / 100]),
+  );
+}
 
 export const ENTITY_LEVELS = ['account', 'campaign', 'ad_group', 'ad'] as const;
 export type EntityLevel = (typeof ENTITY_LEVELS)[number];

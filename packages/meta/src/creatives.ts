@@ -1,22 +1,16 @@
-import { AdportError, creativeStatusAction, LocalMediaResolver, type Creative, type MediaResolver, type MediaSource, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, asRecord as object, creativeStatusAction, LocalMediaResolver, webUrl, type Creative, type MediaResolver, type MediaSource, type WriteGuard, type WriteOperation } from '@adport/core';
 import { audienceNames, compareAudiences, describeAudience, unavailableNotice } from './audience-review.js';
-import { compareBidding } from './ad-sets.js';
-import { MetaGraphClient, normalizeAccountId } from './client.js';
+import { bidding, compareBidding } from './ad-sets.js';
+import { MetaGraphClient, normalizeAccountId, type Row } from './client.js';
+import { PAUSED_BY_POLICY, type WritePlan } from './plan.js';
 
-type Row = Record<string, unknown>;
-interface Plan { summary: string; changes: string[]; coercions: string[]; budgetDeltas: WritePreview['budgetDeltas']; serverValidated?: boolean; edit?: boolean; notes?: string[]; review?: WritePreview['review']; execute: (validateOnly: boolean) => Promise<string[]> }
 export const TARGETING_CATEGORIES = ['interests', 'behaviors', 'life_events', 'family_statuses', 'relationship_statuses', 'industries', 'income', 'education_statuses', 'education_schools', 'education_majors', 'work_employers', 'work_positions'] as const;
 export interface TargetingSearch {
   account_id: string; type: 'detailed' | 'browse' | 'suggestions' | 'adinterest' | 'adgeolocation' | 'adlocale'; query?: string;
   category?: typeof TARGETING_CATEGORIES[number]; related_to?: Array<{ type: string; id: string }>; country_code?: string; limit: number;
 }
 export const creativeFields = 'id,account_id,name,title,body,image_url,image_hash,thumbnail_url,video_id,object_story_spec,object_story_id,effective_object_story_id,link_url,url_tags,asset_feed_spec';
-const object = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const text = (value: unknown): string => typeof value === 'string' ? value : '';
-function url(value: unknown, media = false): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  try { const parsed = new URL(value); return (media ? parsed.protocol === 'https:' : ['https:', 'http:'].includes(parsed.protocol)) && !parsed.username && !parsed.password ? value : undefined; } catch { return undefined; }
-}
 
 /** Shapes follow the official Meta Business SDK adaccount/ad/adcreative/adset definitions. */
 export class MetaCreativeService {
@@ -65,7 +59,7 @@ export class MetaCreativeService {
     if (kind !== 'images' && kind !== 'videos') return result;
     return { ...result, creatives: result.rows.map(row => {
       const image = kind === 'images', id = text(image ? row.hash : row.id), account = normalizeAccountId(input.account_id);
-      const source = url(image ? row.url : row.source, true), thumbnail = url(row.picture, true);
+      const source = webUrl(image ? row.url : row.source, true), thumbnail = webUrl(row.picture, true);
       return { id, account_id: account, provider: 'meta', name: text(row.name ?? row.title) || `${image ? 'Image' : 'Video'} ${id}`, type: image ? 'IMAGE' : 'VIDEO',
         headlines: [], descriptions: text(row.description) ? [text(row.description)] : [], landing_urls: [],
         media: source ? [{ type: image ? 'image' as const : 'video' as const, url: source, ...(!image && thumbnail ? { poster_url: thumbnail } : {}) }] : thumbnail ? [{ type: 'image' as const, url: thumbnail }] : [],
@@ -102,8 +96,8 @@ export class MetaCreativeService {
     const id = text(ad?.id ?? content.id), account = normalizeAccountId(accountId);
     if (!/^\d+$/.test(id)) throw new AdportError('PROVIDER_ERROR', 'Meta returned a creative without a valid ID.');
     const headline = text(link.name ?? video.title ?? content.title), description = text(link.description), message = text(link.message ?? video.message ?? content.body);
-    const imageUrl = url(content.image_url ?? link.picture ?? content.thumbnail_url, true);
-    const landing = url(link.link ?? object(object(video.call_to_action).value).link ?? content.link_url);
+    const imageUrl = webUrl(content.image_url ?? link.picture ?? content.thumbnail_url, true);
+    const landing = webUrl(link.link ?? object(object(video.call_to_action).value).link ?? content.link_url);
     const actions: Creative['actions'] = [];
     if (ad && !['DELETED', 'ARCHIVED'].includes(text(ad.status))) {
       actions.push(creativeStatusAction('meta_set_ad_status', { account_id: account, ad_id: id }, text(ad.status), ['ACTIVE', 'PAUSED']));
@@ -124,9 +118,9 @@ export class MetaCreativeService {
       media: imageUrl ? [{ type: 'image', url: imageUrl, alt: headline || 'Creative preview' }] : [], actions };
   }
 
-  async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
+  async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan> {
     const account = normalizeAccountId(op.accountId), p = op.payload as Row;
-    const post = (path: string, fields: Row, summary: string, changes: string[], serverValidated = true, coercions: string[] = []): Plan => ({
+    const post = (path: string, fields: Row, summary: string, changes: string[], serverValidated = true, coercions: string[] = []): WritePlan => ({
       summary, changes, coercions, budgetDeltas: [], serverValidated, edit: /^\d+$/.test(path),
       execute: async validateOnly => {
         const result = await this.client.post<{ id?: string }>(path, { ...fields, ...(validateOnly ? { execution_options: ['validate_only'] } : {}) });
@@ -150,7 +144,7 @@ export class MetaCreativeService {
         await this.owned(text(p.creative_id), account);
         const status = guard.forcePausedCreation ? 'PAUSED' : p.status;
         return post(`act_${account}/ads`, { name: p.name, adset_id: p.ad_set_id, creative: { creative_id: p.creative_id }, status }, `Create Meta ad "${p.name}" (${status})`,
-          [`+ ad in ad set ${p.ad_set_id}, creative ${p.creative_id}, status ${status}`], true, guard.forcePausedCreation && p.status !== 'PAUSED' ? ['status coerced to PAUSED by policy (paused_creation)'] : []);
+          [`+ ad in ad set ${p.ad_set_id}, creative ${p.creative_id}, status ${status}`], true, guard.forcePausedCreation && p.status !== 'PAUSED' ? [PAUSED_BY_POLICY] : []);
       }
       case 'meta_set_ad_status':
       case 'meta_update_ad': {
@@ -181,11 +175,7 @@ export class MetaCreativeService {
         const next = object(p.targeting), strict = object(object(current.targeting).targeting_automation).advantage_audience === 0;
         const targeting = strict && object(next.targeting_automation).advantage_audience === undefined ? { ...next, targeting_automation: { ...object(next.targeting_automation), advantage_audience: 0 } } : next;
         const fields: Row = op.tool === 'meta_update_targeting' ? { targeting } : { bid_strategy: p.bid_strategy, ...(p.bid_amount !== undefined ? { bid_amount: p.bid_amount } : {}), ...(p.bid_constraints !== undefined ? { bid_constraints: p.bid_constraints } : {}) };
-        if (op.tool === 'meta_set_ad_set_bidding') {
-          if (p.bid_strategy === 'LOWEST_COST_WITHOUT_CAP' && (p.bid_amount !== undefined || p.bid_constraints !== undefined)) throw new AdportError('INVALID_INPUT', 'Uncapped bidding cannot include bid_amount or bid_constraints.');
-          if (['LOWEST_COST_WITH_BID_CAP', 'COST_CAP'].includes(text(p.bid_strategy)) && p.bid_amount === undefined) throw new AdportError('INVALID_INPUT', 'This bid strategy requires bid_amount in minor currency units.');
-          if (p.bid_strategy === 'LOWEST_COST_WITH_MIN_ROAS' && (!p.bid_constraints || !['VALUE', 'ADVERTISER_SILOED_VALUE'].includes(text(current.optimization_goal)))) throw new AdportError('INVALID_INPUT', 'Minimum ROAS requires a floor and VALUE optimization.');
-        }
+        if (op.tool === 'meta_set_ad_set_bidding') bidding(p, text(current.optimization_goal));
         const title = text(current.name) || text(p.ad_set_id);
         const plan = post(text(p.ad_set_id), fields, `Update Meta ad set "${current.name ?? p.ad_set_id}"`, [`~ ${JSON.stringify(op.tool === 'meta_update_targeting' ? current.targeting : { bid_strategy: current.bid_strategy, bid_amount: current.bid_amount, bid_constraints: current.bid_constraints })} → ${JSON.stringify(fields)}`]);
         if (op.tool !== 'meta_update_targeting') return { ...plan, summary: `Change bidding of Meta ad set "${title}"`, review: { provider: 'meta', accountId: account, kind: 'update', title: 'Change bidding', subject: title, fields: compareBidding(current, p), notices: [] } };

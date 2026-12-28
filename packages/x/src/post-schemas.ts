@@ -1,9 +1,9 @@
+import { landingUrl } from '@adport/core';
 import { z } from 'zod';
 import { cardUri, mediaKey, snowflake } from './creative-tools.js';
-import { xId } from './schemas.js';
+import { sha256Hex as postHash, xId } from './schemas.js';
 
 const unique = (values: string[]) => new Set(values).size === values.length;
-export const postHash = z.string().regex(/^[a-f0-9]{64}$/);
 export const postFields = z.object({
   as_user_id: snowflake,
   text: z.string().max(10_000).optional().describe('X validates native weighted length/content at apply.'),
@@ -12,7 +12,7 @@ export const postFields = z.object({
   card_uri: cardUri.optional(),
   conversation_settings: z.enum(['EVERYONE', 'FOLLOWING', 'MENTIONED_USERS']).default('EVERYONE'),
   video_cta: z.enum(['VISIT_SITE', 'WATCH_NOW']).optional(),
-  video_cta_value: z.url().refine(value => { const url = new URL(value);return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password; }, 'Use an HTTP(S) URL without credentials').optional(),
+  video_cta_value: landingUrl.optional(),
   video_title: z.string().max(70).optional(),
   video_description: z.string().max(200).optional(),
 }).strict().refine(value => Boolean(value.text?.trim() || value.media_keys?.length), 'Provide text or media')

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { closeDbForTests, db } from '@/lib/db';
+import { admin, deleteTestUsers, describeDatabase } from './fixtures/supabase';
 import { resolveMembership } from '@/lib/repository';
 import { listProjectAccess } from '@/lib/organizations/workspaces';
 
@@ -12,11 +13,9 @@ vi.mock('next/headers', () => ({ cookies: async () => ({ set: mocks.setCookie })
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 import { createOrganizationAction, selectProjectAction } from '@/app/dashboard/projects/actions';
 
-const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 describeDatabase('real passwordless invitation sessions', () => {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
-  const admin = createClient(url, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
   const users: string[] = [];
   let invited: SupabaseClient;
   let invitedId: string;
@@ -47,11 +46,7 @@ describeDatabase('real passwordless invitation sessions', () => {
   });
 
   afterAll(async () => {
-    if (users.length) {
-      await db()`delete from public.organizations where created_by in ${db()(users)} and id <> organization_group_id`;
-      await db()`delete from public.organizations where created_by in ${db()(users)}`;
-      for (const id of users) await admin.auth.admin.deleteUser(id);
-    }
+    await deleteTestUsers(users);
     await closeDbForTests();
   });
 

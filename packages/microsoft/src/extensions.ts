@@ -1,11 +1,11 @@
-import { AdportError, creativesOutput, defineTool, guardedWriteTool, type AnyToolDefinition, type Creative, type WriteGuard, type WriteOperation } from '@adport/core';
+import { AdportError, creativesOutput, defineTool, guardedWriteTool, landingUrl, type AnyToolDefinition, type Creative, type WriteGuard, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
 import { type MicrosoftAdsClient, type RequestScope } from './client.js';
 import { MicrosoftNativeService, microsoftId as id, microsoftNativeId as nativeId, microsoftRow as row, microsoftRows as rows, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
 import type { MicrosoftAdsProvider } from './provider.js';
 
 const extensionType = z.enum(['CalloutAdExtension', 'SitelinkAdExtension', 'StructuredSnippetAdExtension', 'ImageAdExtension']);
-const url = z.string().url().max(2048).refine(value => { const u = new URL(value); return ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password; });
+const url = landingUrl.max(2048);
 const urls = z.array(url).min(1).max(10);
 const sitelink = { display_text: z.string().min(1).max(35), final_urls: urls, description1: z.string().max(35).optional(), description2: z.string().max(35).optional() };
 const image = { alternative_text: z.string().min(1).max(35), image_ids: z.array(id).min(1).max(4), description: z.string().max(100).optional(), final_urls: urls.optional() };
@@ -149,7 +149,6 @@ export class MicrosoftExtensionService extends MicrosoftNativeService {
     if (current.Version !== input.expected_version) throw new AdportError('PENDING_MISMATCH', 'microsoft: extension version changed; read it and request a fresh preview');
     if (op.tool === 'microsoft_update_ad_extension') {
       const change = update.parse(op.payload), supplied = this.nativeContent(change);
-      if (Object.keys(supplied).length === 1) throw new AdportError('INVALID_INPUT', 'microsoft: supply at least one extension content change');
       const supported = mutable[input.extension_type];
       if (Object.keys(current).some(key => current[key] !== null && !supported.includes(key) && !allowedReadOnly.includes(key))) throw new AdportError('INVALID_INPUT', 'microsoft: extension contains unsupported fields; a safe full replacement cannot be built');
       const value: Row = { Type: input.extension_type, Id: input.extension_id, ...Object.fromEntries(supported.filter(key => current[key] !== undefined).map(key => [key, current[key]])), ...supplied };

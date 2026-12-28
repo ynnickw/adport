@@ -1,7 +1,10 @@
 import { z } from 'zod';
-import { microsoftId as id, type MicrosoftRow as Row } from './native.js';
+import { microsoftId as id, microsoftRow as row, type MicrosoftRow as Row } from './native.js';
 
 export const criterionType = z.enum(['Age', 'Gender', 'Device', 'DayTime', 'Location', 'LocationIntent', 'Radius']);
+export const criterionKind = (value: Row) => criterionType.parse(String(row(value.Criterion).Type).replace(/Criterion$/, ''));
+/** The fields that decide whether two targets of one type are duplicates. */
+export const identityFields: Record<z.infer<typeof criterionType>, string[]> = { Age: ['AgeRange'], Gender: ['GenderType'], Device: ['DeviceName'], DayTime: ['Day', 'FromHour', 'FromMinute', 'ToHour', 'ToMinute'], Location: ['LocationId'], LocationIntent: [], Radius: ['LatitudeDegrees', 'LongitudeDegrees', 'Radius', 'RadiusUnit'] };
 export const bidType = criterionType.exclude(['LocationIntent']);
 export const adjustment = z.number().int().min(-90).max(900);
 export const deviceAdjustment = z.number().int().min(-100).max(900);

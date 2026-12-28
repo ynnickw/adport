@@ -7,7 +7,7 @@ import { safeProfileAvatarUrl } from '@/lib/organizations/member-profiles';
 import type { TenantPrincipal } from '../types';
 import { revokeKeysWithoutAdmin } from './api-key-access';
 import { lockProjectOrganization, requireEditingSeat } from './member-capacity';
-import { getOrganizationPolicy, requireProjectAdminAccess, resolveMembership } from '../repository';
+import { getOrganizationPolicy, recordAudit, requireProjectAdminAccess, resolveMembership } from '../repository';
 import { HttpError } from '../http';
 
 export type AssignableRole = 'admin' | 'member' | 'viewer';
@@ -21,11 +21,25 @@ function requireAssignableRole(principal: TenantPrincipal, role: AssignableRole)
   if (role === 'admin' && principal.role !== 'owner') throw new Error('Only an owner can grant admin access.');
 }
 
-async function requireProjectManagedMember(sql: postgres.TransactionSql, projectId: string, userId: string): Promise<void> {
+/** Lock the membership and check that the actor may change or remove it. */
+async function lockManagedMember(
+  sql: postgres.TransactionSql,
+  projectId: string,
+  userId: string,
+  actorRole: TenantPrincipal['role'],
+  action: 'change' | 'remove',
+): Promise<void> {
   const inherited = await sql`select 1 from public.organization_group_memberships member
     join public.organizations project on project.organization_group_id = member.organization_group_id
     where project.id = ${projectId} and member.user_id = ${userId} and member.role in ('owner', 'admin')`;
   if (inherited.length) throw new Error('Manage organization owners and admins in Organization settings.');
+  const [target] = await sql<Array<{ role: string }>>`
+    select role from public.organization_memberships
+    where organization_id = ${projectId} and user_id = ${userId}
+    for update
+  `;
+  if (!target) throw new Error('Member not found.');
+  if (actorRole === 'admin' && ['owner', 'admin'].includes(target.role)) throw new Error(`Admins cannot ${action} owners or other admins.`);
 }
 
 export async function listOrganizationMembers(organizationId: string) {
@@ -50,33 +64,15 @@ export async function changeOrganizationMemberRole(
     const organizationId = await lockProjectOrganization(principal.organizationId, sql);
     const { role: actorRole } = await resolveMembership(principal.userId!, principal.organizationId, sql);
     requireAssignableRole({ ...principal, role: actorRole }, role);
-    await requireProjectManagedMember(sql, principal.organizationId, targetUserId);
-    const rows = await sql<Array<{ role: string }>>`
-      select role from public.organization_memberships
-      where organization_id = ${principal.organizationId} and user_id = ${targetUserId}
-      for update
-    `;
-    const target = rows[0];
-    if (!target) throw new Error('Member not found.');
-    if (actorRole === 'admin' && ['owner', 'admin'].includes(target.role)) throw new Error('Admins cannot change owners or other admins.');
-    if (target.role === 'owner') {
-      const owners = await sql<Array<{ count: number }>>`
-        select count(*)::int as count from public.organization_memberships
-        where organization_id = ${principal.organizationId} and role = 'owner'
-      `;
-      if ((owners[0]?.count ?? 0) <= 1) throw new Error('Transfer ownership before changing the last owner.');
-    }
+    await lockManagedMember(sql, principal.organizationId, targetUserId, actorRole, 'change');
     await requireEditingSeat(sql, principal.organizationId, role, targetUserId, principal.userId!);
     await sql`
       update public.organization_memberships set role = ${role}
       where organization_id = ${principal.organizationId} and user_id = ${targetUserId}
     `;
-    await sql`
-      insert into public.audit_events
-        (organization_id, actor_user_id, event, provider, tool, account_id, summary)
-      values (${principal.organizationId}, ${principal.userId ?? null}, 'member_role_updated', 'cloud',
-        'member_role_update', ${targetUserId}, ${`Changed member role to ${role}`})
-    `;
+    await recordAudit(principal, {
+      event: 'member_role_updated', provider: 'cloud', tool: 'member_role_update', accountId: targetUserId, summary: `Changed member role to ${role}`,
+    }, sql);
     await revokeKeysWithoutAdmin(sql, { organizationId, userId: targetUserId, actorUserId: principal.userId ?? null });
   });
 }
@@ -87,22 +83,7 @@ export async function removeOrganizationMember(principal: TenantPrincipal, targe
     const organizationId = await lockProjectOrganization(principal.organizationId, sql);
     const { role: actorRole } = await resolveMembership(principal.userId!, principal.organizationId, sql);
     requireMemberAdmin({ ...principal, role: actorRole });
-    await requireProjectManagedMember(sql, principal.organizationId, targetUserId);
-    const rows = await sql<Array<{ role: string }>>`
-      select role from public.organization_memberships
-      where organization_id = ${principal.organizationId} and user_id = ${targetUserId}
-      for update
-    `;
-    const target = rows[0];
-    if (!target) throw new Error('Member not found.');
-    if (actorRole === 'admin' && ['owner', 'admin'].includes(target.role)) throw new Error('Admins cannot remove owners or other admins.');
-    if (target.role === 'owner') {
-      const owners = await sql<Array<{ count: number }>>`
-        select count(*)::int as count from public.organization_memberships
-        where organization_id = ${principal.organizationId} and role = 'owner'
-      `;
-      if ((owners[0]?.count ?? 0) <= 1) throw new Error('The last owner cannot be removed.');
-    }
+    await lockManagedMember(sql, principal.organizationId, targetUserId, actorRole, 'remove');
     await sql`
       delete from public.organization_memberships
       where organization_id = ${principal.organizationId} and user_id = ${targetUserId}
@@ -113,32 +94,10 @@ export async function removeOrganizationMember(principal: TenantPrincipal, targe
       where organization_id = ${principal.organizationId} and user_id = ${targetUserId} and organization_group_id is null`;
     await sql`update private.mcp_oauth_authorization_codes set consumed_at = coalesce(consumed_at, now())
       where organization_id = ${principal.organizationId} and user_id = ${targetUserId} and organization_group_id is null`;
-    await sql`
-      insert into public.audit_events
-        (organization_id, actor_user_id, event, provider, tool, account_id, summary)
-      values (${principal.organizationId}, ${principal.userId ?? null}, 'member_removed', 'cloud',
-        'member_remove', ${targetUserId}, 'Removed organization member')
-    `;
+    await recordAudit(principal, {
+      event: 'member_removed', provider: 'cloud', tool: 'member_remove', accountId: targetUserId, summary: 'Removed organization member',
+    }, sql);
     await revokeKeysWithoutAdmin(sql, { organizationId, userId: targetUserId, actorUserId: principal.userId ?? null });
-  });
-}
-
-export async function renameOrganization(principal: TenantPrincipal, name: string): Promise<void> {
-  requireMemberAdmin(principal);
-  const trimmed = name.trim();
-  if (trimmed.length < 1 || trimmed.length > 120) throw new Error('Organization name must be between 1 and 120 characters.');
-  await db().begin(async (sql) => {
-    await sql`
-      update public.organizations
-      set name = ${trimmed}, updated_at = now()
-      where id = ${principal.organizationId}
-    `;
-    await sql`
-      insert into public.audit_events
-        (organization_id, actor_user_id, event, provider, tool, account_id, summary)
-      values (${principal.organizationId}, ${principal.userId ?? null}, 'settings_updated', 'cloud',
-        'organization_rename', '*', ${`Renamed organization to ${trimmed}`})
-    `;
   });
 }
 
@@ -158,13 +117,9 @@ export async function updateOrganizationSettings(principal: TenantPrincipal, pol
         || ${sql.json(policy as never)}
       where organization_id = ${principal.organizationId}
     `;
-    await sql`
-      insert into public.audit_events
-        (organization_id, actor_user_id, event, provider, tool, account_id, summary, details)
-      values (${principal.organizationId}, ${principal.userId ?? null}, 'settings_updated', 'cloud',
-        'organization_settings_update', '*', 'Updated project safety policy',
-        ${sql.json({ require_dashboard_approval: policy.require_dashboard_approval,
-          dashboard_approvers: policy.dashboard_approvers } as never)})
-    `;
+    await recordAudit(principal, {
+      event: 'settings_updated', provider: 'cloud', tool: 'organization_settings_update', accountId: '*', summary: 'Updated project safety policy',
+      details: { require_dashboard_approval: policy.require_dashboard_approval, dashboard_approvers: policy.dashboard_approvers },
+    }, sql);
   });
 }

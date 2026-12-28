@@ -93,6 +93,8 @@ The rules add to your [approval limits](../approving-changes.md#the-default-limi
 | `brief_rules_save` | Propose budgets, rules and the time zone they use. An owner or admin approves them in the dashboard |
 | `brief_note_add`, `brief_note_delete` | Keep or remove a decision |
 
-Each change shows a [preview](../write-safety.md) first. If someone else changed the brief in the meantime, the assistant has to read it again, so nobody's edit is overwritten. A connection that is limited to some platforms only sees goals and budgets for those platforms. It learns when a change would exceed the budget for all platforms, but not how much the others spend.
+Each change shows a [preview](../write-safety.md) first. If someone else changed the brief in the meantime, the assistant has to read it again, so nobody's edit is overwritten.
+
+A connection that is limited to some platforms only sees goals and budgets for those platforms. It learns when a change would exceed the budget for all platforms, but not how much the others spend.
 
 The brief is available on every plan. The local command line has no project brief.

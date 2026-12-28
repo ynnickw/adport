@@ -5,13 +5,11 @@ import { POST } from '@/app/oauth/token/route';
 import Authorize from '@/app/oauth/authorize/page';
 import { OAuthGrantError, mcpResourceUrl } from '@/lib/mcp/oauth';
 
-const mocks = vi.hoisted(() => ({ revoke: vi.fn(), exchange: vi.fn(), principal: vi.fn(), client: vi.fn() }));
+const mocks = vi.hoisted(() => ({ revoke: vi.fn(), exchange: vi.fn(), client: vi.fn() }));
 vi.mock('@/lib/mcp/oauth-repository', () => ({ revokeMcpOAuthToken: mocks.revoke, getMcpOAuthClient: mocks.client, exchangeMcpRefreshToken: mocks.exchange }));
-vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.principal }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: 'fixture' } } }) } }) }));
 vi.mock('@/lib/organizations/workspaces', () => ({ listProjectAccess: async () => [] }));
 vi.mock('@/lib/assistants/tool-catalog', () => ({ connectedCatalogProviders: async () => ({}) }));
-vi.mock('@/components/connections/logos', () => ({ BrandLockup: () => null }));
 vi.mock('@/components/ui/ui', () => ({ AuthFrame: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock('@/app/oauth/authorize/consent-view', () => ({ ConsentView: () => <div>Consent</div> }));
 
@@ -27,7 +25,6 @@ it('keeps a token service outage distinct from an invalid grant', async () => {
 });
 it('handles a user without project membership before showing consent', async () => {
   mocks.client.mockResolvedValue(client);
-  mocks.principal.mockRejectedValueOnce(new Error('You do not have access to this organization.'));
   const html = renderToStaticMarkup(await Authorize({ searchParams: Promise.resolve({
     response_type: 'code', client_id: client.clientId, redirect_uri: client.redirectUris[0]!,
     resource: mcpResourceUrl(), code_challenge: 'A'.repeat(43), code_challenge_method: 'S256', state: 'fixture-state',

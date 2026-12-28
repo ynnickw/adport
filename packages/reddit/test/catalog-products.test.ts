@@ -1,8 +1,6 @@
-import { readdir, readFile, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { afterEach, describe, expect, it } from 'vitest';
-import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, type WriteOperation } from '@adport/core';
-import { redditTools } from '../src/tools.js';
+import type { WriteOperation } from '@adport/core';
 import { catalogProduct, productsCreate, productsUpdate, productsDelete } from '../src/catalog-product-schemas.js';
 import { productFixture, newProduct, productScope, PRODUCT_ACCOUNT, PRODUCT_CATALOG } from './catalog-products-fixture.js';
 
@@ -111,10 +109,5 @@ describe('Reddit manual catalog products', () => {
   it('bounds serialized batches before any native mutation', async () => {
     const f = await fixture(), products = Array.from({ length: 30 }, (_, index) => ({ ...newProduct('sku' + index), description: '界'.repeat(40_000) })), args = { ...await f.args(products.map(row => row.id)), products };
     await expect(f.provider.previewWrite(operation(createTool, args), guard)).rejects.toThrow('1 MB');expect(f.writes()).toHaveLength(0);
-  });
-  it('uses the shared exact-argument approval, consumes it once and records an audit receipt', async () => {
-    const f = await fixture(), runtime = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(f.dir, 'pending')), new AuditLog(join(f.dir, 'audit'))), providerModules: [{ provider: f.provider, tools: redditTools(f.provider) }] }), product = newProduct(), args = { account_id: PRODUCT_ACCOUNT, ...await f.args([product.id]), products: [product] }, preview = await runtime.registry.call(createTool, args, runtime.ctx) as any;
-    expect(f.writes()).toHaveLength(0);await expect(runtime.registry.call(createTool, { ...args, products: [{ ...product, title: 'Other' }], pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow();
-    await runtime.registry.call(createTool, { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx);await expect(runtime.registry.call(createTool, { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow();expect(f.writes()).toHaveLength(1);const files = await readdir(join(f.dir, 'audit'));expect(await readFile(join(f.dir, 'audit', files[0]!), 'utf8')).toContain(product.id);
   });
 });

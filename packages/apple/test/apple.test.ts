@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeFetch } from '../../core/test/fixtures/fake-fetch.js';
 import { AppleAdsClient, formatAppleError } from '../src/client.js';
 import { createClientSecret } from '../src/jwt.js';
 import { AppleAdsProvider, UNITS_TO_MICROS } from '../src/provider.js';
@@ -18,23 +19,6 @@ const CREDS = {
   privateKeyPem: PEM,
 };
 
-type FetchCall = { url: string; init: RequestInit };
-
-function fakeFetch(
-  routes: Array<{ match: (url: string, body: string) => boolean; reply: unknown; status?: number }>,
-) {
-  const calls: FetchCall[] = [];
-  const impl = vi.fn(async (url: string | URL, init?: RequestInit) => {
-    const urlStr = String(url);
-    const body = String(init?.body ?? '');
-    calls.push({ url: urlStr, init: init ?? {} });
-    const route = routes.find((r) => r.match(urlStr, body));
-    if (!route) throw new Error(`Unmatched fetch: ${urlStr}\n${body}`);
-    return new Response(JSON.stringify(route.reply), { status: route.status ?? 200 });
-  });
-  return { impl: impl as unknown as typeof fetch, calls };
-}
-
 // Doc-faithful token response (implementing-oauth doc, verified 2026-08-07).
 const tokenRoute = {
   match: (url: string) => url.includes('appleid.apple.com/auth/oauth2/token'),
@@ -44,6 +28,7 @@ const tokenRoute = {
 // Official v1 adgroups, keywords and ads PUT endpoints, checked 2026-11-03.
 describe('Apple child activation', () => {
   it.each([
+    ['apple_set_campaign_status', 'campaign_id', 'campaigns'],
     ['apple_set_ad_group_status', 'ad_group_id', 'adgroups'],
     ['apple_set_keyword_status', 'keyword_id', 'keywords'],
     ['apple_set_ad_status', 'ad_id', 'ads'],
@@ -467,10 +452,6 @@ describe('AppleAdsProvider', () => {
           error: null,
         },
       },
-      {
-        match: (url) => url.endsWith('/campaigns/542370642'),
-        reply: { result: { id: 542370642 }, error: null },
-      },
     ]);
     const provider = new AppleAdsProvider(new AppleAdsClient(CREDS, impl));
     const op = {
@@ -847,16 +828,23 @@ describe('renaming campaigns and ad groups', () => {
     ['apple_rename_ad_group', { ad_group_id: '5', name: 'New' }, 'adgroups/5', { id: 5, adAccountId: 1, name: 'Old' }, '~ ad group 5 name: Old → New'],
   ])('%s previews and sends only the name', async (tool, payload, path, current, change) => {
     const { provider, puts } = setup(path, current);
-    expect((await provider.previewWrite(op(tool, payload), guard)).changes).toEqual([change]);
+    expect(await provider.previewWrite(op(tool, payload), guard)).toMatchObject({ changes: [change], fieldChanges: [{ field: 'Name', before: 'Old', after: 'New' }] });
     expect(puts()).toHaveLength(0);
     expect(await provider.applyWrite(op(tool, payload), guard)).toEqual({ applied: true, resourceIds: [String(current.id)] });
     expect(puts().map(call => [call.url.split('/v1/')[1], JSON.parse(String(call.init.body))])).toEqual([[path, { name: 'New' }]]);
   });
-  it('refuses deleted campaigns and campaigns of another account', async () => {
-    for (const current of [{ id: 2, adAccountId: 1, name: 'Old', deleted: true }, { id: 2, adAccountId: 9, name: 'Old' }]) {
-      const { provider, puts } = setup('campaigns/2', current);
-      await expect(provider.applyWrite(op('apple_rename_campaign', { campaign_id: '2', name: 'New' }), guard)).rejects.toThrow('was not found');
+  it.each([
+    ['apple_rename_campaign', { campaign_id: '2', name: 'New' }],
+    ['apple_set_campaign_status', { campaign_id: '2', status: 'ENABLED' }],
+    ['apple_update_targeting', { resource_type: 'campaign', resource_id: '2', targeting: {} }],
+  ])('%s refuses deleted campaigns and campaigns of another account', async (tool, payload) => {
+    for (const change of [{ deleted: true }, { systemStatus: 'DELETED' }, { adAccountId: 9 }, { id: 3 }]) {
+      const { provider, puts } = setup('campaigns/2', { id: 2, adAccountId: 1, name: 'Old', ...change });
+      await expect(provider.applyWrite(op(tool, payload), guard)).rejects.toThrow('was not found');
       expect(puts()).toHaveLength(0);
     }
+    const { provider, puts } = setup('campaigns/2', { id: 2, adAccountId: null, name: 'Old' });
+    await provider.applyWrite(op(tool, payload), guard);
+    expect(puts()).toHaveLength(1);
   });
 });

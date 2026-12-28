@@ -3,6 +3,7 @@
 import { useActionState, useState } from 'react';
 import Link from 'next/link';
 import { PiArrowRight, PiCaretDown } from 'react-icons/pi';
+import { SiGithub } from 'react-icons/si';
 import { Input } from '@/components/ui/controls';
 import { signIn, signInWithSocialProvider, signUp } from '@/app/login/actions';
 import { continueWithEmail } from '@/app/login/sso/actions';
@@ -42,7 +43,7 @@ function LoginSteps({ mode, error, message, returnTo, address, setAddress, back 
     const [icon, name] = {
       google: [<GoogleIcon key="google" />, 'Google'],
       azure: [<MicrosoftIcon key="azure" />, 'Microsoft'],
-      github: [<GitHubIcon key="github" />, 'GitHub'],
+      github: [<SiGithub key="github" aria-hidden="true" />, 'GitHub'],
     }[provider];
     return <form action={signInWithSocialProvider}>
       {destination}
@@ -109,12 +110,4 @@ function Credentials({ email, signup, returnTo, back }: { email?: string; signup
     </>}
     {(!email || delivery.sent) && <button className="login-back" type="button" onClick={back}>Back to sign in</button>}
   </>;
-}
-
-function GitHubIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path fill="currentColor" d="M12 .7a11.5 11.5 0 0 0-3.64 22.4c.58.1.79-.25.79-.56v-2.23c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.7.08-.7 1.17.08 1.78 1.2 1.78 1.2 1.04 1.78 2.72 1.27 3.38.97.1-.75.4-1.27.74-1.56-2.57-.3-5.28-1.29-5.28-5.69 0-1.26.45-2.29 1.2-3.1-.12-.3-.52-1.48.11-3.07 0 0 .98-.31 3.16 1.19A10.9 10.9 0 0 1 12 6.09c.98 0 1.95.13 2.87.39 2.19-1.5 3.17-1.19 3.17-1.19.63 1.6.23 2.78.11 3.07.75.81 1.2 1.84 1.2 3.1 0 4.42-2.72 5.39-5.3 5.68.42.36.79 1.07.79 2.16v3.24c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .7Z" />
-    </svg>
-  );
 }

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { AdportError, type ResourceSecretScope, type ResourceSecretStore, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, type ResourceSecretScope, type ResourceSecretStore, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import type { SpotifyAdsClient } from './client.js';
 import { spotifyId } from './schemas.js';
@@ -25,7 +25,6 @@ export interface AuthorizedCapiCredentialScope {
   configuration_hash: string;
   dataset_configuration_hash: string;
 }
-interface Plan extends Omit<WritePreview, 'serverValidated'> { execute(): Promise<WriteResult> }
 const notes = ['CAPI credentials grant ongoing event-ingestion access to this integration. The native endpoint provides no configurable expiry. No token value is returned to agents, widgets or audit logs.', 'No conversion events, tracking installation, ad delivery or budget changes. Native failures are never replayed automatically.'];
 const previewNotes = ['Local preview only; Spotify has no native validation endpoint for credentials.', ...notes];
 
@@ -67,7 +66,7 @@ export class SpotifyCapiCredentials {
     await store.putIfAbsent(key, token.capi_auth_token);
     if (await store.get(key) !== token.capi_auth_token) throw new Error('Stored credential does not match native credential.');
   }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const creating = op.tool === 'spotify_create_capi_credential', storing = op.tool === 'spotify_store_capi_credential';
     if (!capiCredentialWrites.has(op.tool)) throw new AdportError('UNKNOWN_TOOL', 'spotify: unknown CAPI credential mutation');
     const input = creating ? createCapiCredential.parse(op.payload) : storing ? storeCapiCredential.parse(op.payload) : revokeCapiCredential.parse(op.payload);

@@ -1,10 +1,10 @@
 import { setTimeout as wait } from 'node:timers/promises';
-import { AdportError, NOT_A_CUSTOMER_LIST, batches, type CustomerListTarget, type ListKey, type ListedPerson } from '@adport/core';
+import { AdportError, NOT_A_CUSTOMER_LIST, batches, invalid, type CustomerListTarget, type ListKey, type ListedPerson } from '@adport/core';
 import type { LinkedInAdsClient } from './client.js';
 import { MINIMUM, people, type LinkedInMatchedAudienceService } from './matched-audiences.js';
 import { permitted, requireScope, statusOf } from './permissions.js';
+import { sponsoredAccountUrn } from './schemas.js';
 
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
 /** LinkedIn takes this many people in one request, and this many lists in one ad account. */
 const BATCH = 5000, MAX_LISTS = 1000;
 const FULL = `This ad account already has ${MAX_LISTS.toLocaleString('en')} audiences, which is all LinkedIn allows. Delete one you no longer need first. linkedin_matched_audiences shows them.`;
@@ -47,7 +47,7 @@ export function linkedinCustomerLists(client: LinkedInAdsClient, audiences: Link
     },
     async send({ action, newAudience, people: list, progress }) {
       if (newAudience) {
-        progress.audienceId = await permitted(client.create('dmpSegments', { name: newAudience.name, account: `urn:li:sponsoredAccount:${account}`, type: 'USER', sourcePlatform, destinations: [{ destination: 'LINKEDIN' }] }), 'rw_dmp_segments').catch((error: unknown) => {
+        progress.audienceId = await permitted(client.create('dmpSegments', { name: newAudience.name, account: sponsoredAccountUrn(account), type: 'USER', sourcePlatform, destinations: [{ destination: 'LINKEDIN' }] }), 'rw_dmp_segments').catch((error: unknown) => {
           throw statusOf(error) === 429 && error instanceof AdportError && error.message.includes('SEGMENT_LIMIT_EXCEEDED') ? new AdportError(error.code, FULL, error.details) : error;
         });
         await wait(READY_AFTER_MS);

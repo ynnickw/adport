@@ -1,8 +1,8 @@
-import { writePlanFor } from '@adport/core';
 import {
   renamePreview, scheduleChanges,
-  AdportError, resolveDateRange, type Account, type AdProvider, type CopyTarget, type MetricName, type NormalizedQuery, type Report, type ReportRow,
-  type StandardActions, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult,
+  AdportError, addRatios, resolveDateRange, type Account, type AdProvider, type CopyTarget, type MetricName, type NormalizedQuery, type Report, type ReportRow,
+  type StandardActions, type WriteGuard, type WriteOperation, type WritePlan, type WritePreview, type WriteResult,
+  writePlanFor,
 } from '@adport/core';
 import { z } from 'zod';
 import type { EbayClient } from './client.js';
@@ -13,7 +13,6 @@ import {
 } from './schemas.js';
 import { campaignReportTask, parseCampaignReport, reportWindow, runReportTask, type CampaignTotals, type FundingModel } from './report.js';
 
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute: () => Promise<WriteResult> };
 type Api = Pick<EbayClient, 'get' | 'post' | 'put' | 'delete' | 'download' | 'wait'>;
 
 /** Seller-facing explanations for SellerIneligibleReasonEnum (Account API). */
@@ -104,50 +103,42 @@ export class EbayProvider implements AdProvider {
   /** getCampaigns has no marketplace filter, so every page is read and filtered to the selected marketplace. */
   async listCampaigns(accountId: string, filter: { status?: string; fundingModel?: string } = {}): Promise<EbayCampaign[]> {
     const marketplace = this.assertAccount(accountId);
-    const campaigns: EbayCampaign[] = [];
-    const seen = new Set<string>();
-    for (let page = 0, offset = 0; ; page++) {
-      if (page >= MAX_PAGES) throw new AdportError('PROVIDER_ERROR', 'ebay: campaign pagination did not terminate; refusing incomplete results');
-      const response = await this.client.get('marketing', 'ad_campaign', campaignPageSchema, { params: {
-        limit: String(PAGE_SIZE), offset: String(offset), campaign_status: filter.status, funding_strategy: filter.fundingModel,
-      } });
-      const items = response.campaigns ?? [];
-      for (const campaign of items) {
-        if (seen.has(campaign.campaignId)) throw new AdportError('PROVIDER_ERROR', 'ebay: campaign pagination returned overlapping pages');
-        seen.add(campaign.campaignId);
-        if (campaign.marketplaceId === marketplace) campaigns.push(campaign);
-      }
-      offset += items.length;
-      const more = response.next !== undefined || (response.total !== undefined && offset < response.total);
-      if (!more) return campaigns;
-      if (!items.length) throw new AdportError('PROVIDER_ERROR', 'ebay: campaign pagination returned an empty intermediate page');
-    }
+    const { rows } = await this.pages('ad_campaign', campaignPageSchema, 'campaign', page => page.campaigns, campaign => campaign.campaignId, {
+      params: { campaign_status: filter.status, funding_strategy: filter.fundingModel },
+    });
+    return rows.filter(campaign => campaign.marketplaceId === marketplace);
   }
 
   async listAds(accountId: string, campaignId: string, limit: number) {
     const campaign = await this.campaign(accountId, campaignId);
-    const ads: z.infer<typeof adPageSchema>['ads'] & object = [];
+    const { rows, total, more } = await this.pages(`ad_campaign/${campaign.campaignId}/ad`, adPageSchema, 'ad', page => page.ads, ad => ad.adId, { limit });
+    return {
+      campaign_id: campaign.campaignId, funding_model: campaign.fundingStrategy.fundingModel,
+      items: rows.slice(0, limit), total, truncated: more || rows.length > limit,
+    };
+  }
+
+  /** Reads pages until the list or the limit ends, and refuses incomplete results. */
+  private async pages<P extends { total?: number; next?: string }, T>(
+    path: string, schema: z.ZodType<P>, what: string, items: (page: P) => T[] | undefined, id: (item: T) => string,
+    { limit = Infinity, params }: { limit?: number; params?: Record<string, string | undefined> },
+  ) {
+    const rows: T[] = [];
     const seen = new Set<string>();
-    for (let page = 0, offset = 0; ; page++) {
-      if (page >= MAX_PAGES) throw new AdportError('PROVIDER_ERROR', 'ebay: ad pagination did not terminate; refusing incomplete results');
-      const response = await this.client.get('marketing', `ad_campaign/${campaign.campaignId}/ad`, adPageSchema, {
-        params: { limit: String(Math.min(PAGE_SIZE, limit - ads.length)), offset: String(offset) },
+    for (let page = 0; ; page++) {
+      if (page >= MAX_PAGES) throw new AdportError('PROVIDER_ERROR', `ebay: ${what} pagination did not terminate; refusing incomplete results`);
+      const response = await this.client.get('marketing', path, schema, {
+        params: { limit: String(Math.min(PAGE_SIZE, limit - rows.length)), offset: String(rows.length), ...params },
       });
-      const items = response.ads ?? [];
-      for (const ad of items) {
-        if (seen.has(ad.adId)) throw new AdportError('PROVIDER_ERROR', 'ebay: ad pagination returned overlapping pages');
-        seen.add(ad.adId);
-        ads.push(ad);
+      const found = items(response) ?? [];
+      for (const item of found) {
+        if (seen.has(id(item))) throw new AdportError('PROVIDER_ERROR', `ebay: ${what} pagination returned overlapping pages`);
+        seen.add(id(item));
+        rows.push(item);
       }
-      offset += items.length;
-      const more = response.next !== undefined || (response.total !== undefined && offset < response.total);
-      if (ads.length >= limit || !more) {
-        return {
-          campaign_id: campaign.campaignId, funding_model: campaign.fundingStrategy.fundingModel,
-          items: ads.slice(0, limit), total: response.total ?? null, truncated: more || ads.length > limit,
-        };
-      }
-      if (!items.length) throw new AdportError('PROVIDER_ERROR', 'ebay: ad pagination returned an empty intermediate page');
+      const more = response.next !== undefined || (response.total !== undefined && rows.length < response.total);
+      if (rows.length >= limit || !more) return { rows, total: response.total ?? null, more };
+      if (!found.length) throw new AdportError('PROVIDER_ERROR', `ebay: ${what} pagination returned an empty intermediate page`);
     }
   }
 
@@ -222,7 +213,7 @@ export class EbayProvider implements AdProvider {
     return (await writePlanFor(guard, () => this.plan(op, guard))).execute();
   }
 
-  private async plan(op: WriteOperation, _guard: WriteGuard): Promise<Plan> {
+  private async plan(op: WriteOperation, _guard: WriteGuard): Promise<WritePlan<WriteResult>> {
     if (op.provider !== this.id) throw new AdportError('INVALID_INPUT', 'ebay: provider mismatch');
     this.assertAccount(op.accountId);
     if (op.kind === 'remove' && op.tool === 'ebay_end_campaign') return this.planEnd(op);
@@ -237,7 +228,7 @@ export class EbayProvider implements AdProvider {
     throw new AdportError('INVALID_INPUT', `ebay: unsupported write ${op.tool}`);
   }
 
-  private async planStatus(op: WriteOperation): Promise<Plan> {
+  private async planStatus(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const input = setCampaignStatusSchema.parse(op.payload);
     const current = await this.campaign(op.accountId, input.campaign_id);
     const from = input.status === 'paused' ? 'RUNNING' : 'PAUSED';
@@ -262,7 +253,7 @@ export class EbayProvider implements AdProvider {
     };
   }
 
-  private async planAdStatus(op: WriteOperation): Promise<Plan> {
+  private async planAdStatus(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const input = setAdStatusSchema.parse(op.payload), current = await this.campaign(op.accountId, input.campaign_id), id = input.ad_id;
     // Error 36160: eBay updates the status of single ads only in cost-per-click campaigns.
     if (current.fundingStrategy.fundingModel !== 'COST_PER_CLICK') {
@@ -296,7 +287,7 @@ export class EbayProvider implements AdProvider {
     };
   }
 
-  private async planSchedule(op: WriteOperation): Promise<Plan> {
+  private async planSchedule(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const input = setCampaignScheduleSchema.parse(op.payload), current = await this.campaign(op.accountId, input.campaign_id), id = current.campaignId;
     if (['ENDED', 'ENDING_SOON'].includes(current.campaignStatus)) throw new AdportError('INVALID_INPUT', `ebay: campaign ${id} is ${current.campaignStatus}; eBay no longer changes its dates. Create a new campaign on eBay instead`);
     if (input.start_time && !['SCHEDULED', 'PENDING', 'DRAFT'].includes(current.campaignStatus)) throw new AdportError('INVALID_INPUT', `ebay: campaign ${id} is ${current.campaignStatus}; eBay changes the start only before a campaign has started`);
@@ -321,7 +312,7 @@ export class EbayProvider implements AdProvider {
     };
   }
 
-  private async planRename(op: WriteOperation): Promise<Plan> {
+  private async planRename(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const input = renameCampaignSchema.parse(op.payload), current = await this.campaign(op.accountId, input.campaign_id), id = current.campaignId;
     if (!current.startDate) throw new AdportError('PROVIDER_ERROR', `ebay: campaign ${id} has no start date, which eBay requires for a new name`);
     // This call replaces name, start and end together: an end date left out would be removed.
@@ -337,7 +328,7 @@ export class EbayProvider implements AdProvider {
     };
   }
 
-  private async planEnd(op: WriteOperation): Promise<Plan> {
+  private async planEnd(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const current = await this.campaign(op.accountId, campaignIdSchema.parse(op.payload).campaign_id), id = current.campaignId;
     if (!['RUNNING', 'PAUSED'].includes(current.campaignStatus)) throw new AdportError('INVALID_INPUT', `ebay: only RUNNING or PAUSED campaigns can be ended; campaign ${id} is ${current.campaignStatus}`);
     return {
@@ -355,7 +346,7 @@ export class EbayProvider implements AdProvider {
     };
   }
 
-  private async planDelete(op: WriteOperation): Promise<Plan> {
+  private async planDelete(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const current = await this.campaign(op.accountId, campaignIdSchema.parse(op.payload).campaign_id), id = current.campaignId;
     if (current.campaignStatus !== 'ENDED') throw new AdportError('INVALID_INPUT', `ebay: only ENDED campaigns can be deleted; campaign ${id} is ${current.campaignStatus}. End it first with ebay_end_campaign.`);
     return {
@@ -370,7 +361,7 @@ export class EbayProvider implements AdProvider {
     };
   }
 
-  private async planBudget(op: WriteOperation): Promise<Plan> {
+  private async planBudget(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const input = setBudgetSchema.parse(op.payload);
     const current = await this.campaign(op.accountId, input.campaign_id);
     if (current.fundingStrategy.fundingModel !== 'COST_PER_CLICK') {
@@ -402,7 +393,7 @@ export class EbayProvider implements AdProvider {
     };
   }
 
-  private async planAdRate(op: WriteOperation): Promise<Plan> {
+  private async planAdRate(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const input = setAdRateSchema.parse(op.payload);
     const current = await this.campaign(op.accountId, input.campaign_id);
     if (current.fundingStrategy.fundingModel !== 'COST_PER_SALE') {
@@ -449,12 +440,7 @@ function normalize(totals: CampaignTotals, metrics: MetricName[]): Partial<Recor
     const value = totals[field];
     if (value !== undefined) mapped[metric] = value;
   }
-  for (const [metric, numerator, denominator, factor] of [
-    ['ctr', 'clicks', 'impressions', 100], ['cpc', 'spend', 'clicks', 1], ['cpm', 'spend', 'impressions', 1000],
-    ['cpa', 'spend', 'conversions', 1], ['roas', 'conversion_value', 'spend', 1],
-  ] as const) {
-    // A missing or zero denominator leaves the ratio absent rather than reporting a misleading 0.
-    if (mapped[numerator] !== undefined && mapped[denominator]) mapped[metric] = mapped[numerator]! / mapped[denominator]! * factor;
-  }
+  // A missing or zero denominator leaves the ratio absent rather than reporting a misleading 0.
+  addRatios(mapped);
   return Object.fromEntries(metrics.filter(metric => mapped[metric] !== undefined).map(metric => [metric, mapped[metric]]));
 }

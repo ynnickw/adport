@@ -1,9 +1,11 @@
 import { z } from 'zod';
-import { clientAddress } from '@/lib/http';
+import { clientAddress, readLimited } from '@/lib/http';
 import { enforceRateLimit } from '@/lib/repository';
+import { allowedOrigin, respond } from '@/lib/support/public-form';
 import { joinCloudWaitlist } from '@/lib/support/waitlist';
 
 export const runtime = 'nodejs';
+export { OPTIONS } from '@/lib/support/public-form';
 
 const payloadSchema = z.object({
   email: z.string().trim().toLowerCase().max(254).email(),
@@ -11,68 +13,17 @@ const payloadSchema = z.object({
   website: z.string().max(200).default(''),
 }).strict();
 
-function allowedOrigin(request: Request): string | null {
-  const origin = request.headers.get('origin');
-  if (!origin) return null;
-  if (['https://adport.dev', 'https://www.adport.dev', 'https://app.adport.dev'].includes(origin)) return origin;
-  if (process.env.NODE_ENV !== 'production' && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin)) return origin;
-  return null;
-}
-
-function respond(request: Request, body: unknown, status = 200): Response {
-  const origin = allowedOrigin(request);
-  return Response.json(body, {
-    status,
-    headers: {
-      'Cache-Control': 'no-store',
-      'Vary': 'Origin',
-      ...(origin ? { 'Access-Control-Allow-Origin': origin } : {}),
-      ...(status === 429 ? { 'Retry-After': '60' } : {}),
-    },
-  });
-}
-
-export function OPTIONS(request: Request): Response {
-  const origin = allowedOrigin(request);
-  if (!origin) return respond(request, { error: 'Origin not allowed.' }, 403);
-  return new Response(null, { status: 204, headers: {
-    'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
-    'Cache-Control': 'no-store',
-    'Vary': 'Origin',
-  } });
-}
-
 export async function POST(request: Request): Promise<Response> {
   if (!allowedOrigin(request)) return respond(request, { error: 'Origin not allowed.' }, 403);
   if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') {
     return respond(request, { error: 'JSON required.' }, 415);
   }
-  // Bound the streamed body too: Content-Length alone is controlled by the caller.
-  const reader = request.body?.getReader();
-  if (!reader) return respond(request, { error: 'Invalid signup.' }, 400);
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > 2048) {
-        await reader.cancel();
-        return respond(request, { error: 'Request too large.' }, 413);
-      }
-      chunks.push(value);
-    }
-  } catch {
-    return respond(request, { error: 'Invalid signup.' }, 400);
-  } finally {
-    reader.releaseLock();
-  }
+  if (!request.body) return respond(request, { error: 'Invalid signup.' }, 400);
   let payload;
   try {
-    payload = payloadSchema.safeParse(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+    const bytes = await readLimited(request.body, 2048);
+    if (!bytes) return respond(request, { error: 'Request too large.' }, 413);
+    payload = payloadSchema.safeParse(JSON.parse(bytes.toString('utf8')));
   } catch {
     return respond(request, { error: 'Invalid signup.' }, 400);
   }

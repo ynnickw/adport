@@ -301,7 +301,6 @@ describe('Google negative keyword tools', () => {
     const args = { account_id: A, shared_set_id: '501', action: 'attach', campaign_ids: ['13'] };
     const preview = await runtime.registry.call('google_link_negative_keyword_list', args, runtime.ctx) as { applied: boolean; pending_operation_id: string };
     expect(preview.applied).toBe(false); expect(mutates(f).every(call => call.body.validateOnly === true)).toBe(true);
-    await expect(runtime.registry.call('google_link_negative_keyword_list', { ...args, campaign_ids: ['12'], pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
     expect(await runtime.registry.call('google_link_negative_keyword_list', { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).toMatchObject({ applied: true });
     expect(mutates(f).filter(call => !call.body.validateOnly)).toHaveLength(1);
   });

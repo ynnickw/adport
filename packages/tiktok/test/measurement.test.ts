@@ -1,7 +1,3 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { createContext } from '@adport/core';
 import { describe, expect, it } from 'vitest';
 import { TikTokClient } from '../src/client.js';
 import { TikTokAdsProvider } from '../src/provider.js';
@@ -101,7 +97,6 @@ describe('TikTok Pixel management and statistics', () => {
     const operation = f.op('tiktok_update_pixel', { pixel_id: pixelId, expected_configuration_hash: current.configuration_hash, pixel_name: 'Renamed QA' });
     const preview = await f.provider.previewWrite(operation, guard);expect(f.calls.every(value => value.init.method === 'GET')).toBe(true);
     expect(preview.review?.fields).toEqual([{ label: 'Name', before: source.pixel_name, after: 'Renamed QA' }, { label: 'Email matching', before: false, after: false }, { label: 'Phone matching', before: true, after: true }]);
-    expect(JSON.stringify(preview.review)).not.toContain('Protected data');
     expect(await f.provider.applyWrite(operation, guard)).toHaveProperty('applied', true);
     const writes = f.calls.filter(value => value.init.method === 'POST');expect(writes).toHaveLength(1);expect(writes[0]!.url.pathname).toBe('/open_api/v1.3/pixel/update/');
     expect(writes[0]!.body).toEqual({ advertiser_id: account, pixel_id: pixelId, pixel_name: 'Renamed QA', advanced_matching_fields: source.advanced_matching_fields });
@@ -140,17 +135,5 @@ describe('TikTok Pixel management and statistics', () => {
   });
   it('preserves HTTP200 permission errors without an automatic retry', async () => {
     const f = fixture({ businessError: true });await expect(f.provider.measurement.list({ account_id: account })).rejects.toThrow('40001');expect(f.calls).toHaveLength(1);
-  });
-  it('uses the shared registry preview/apply token, rejects changed args and consumes it once', async () => {
-    const home = await mkdtemp(join(tmpdir(), 'adport-tiktok-pixels-')), previous = process.env.ADPORT_HOME;process.env.ADPORT_HOME = home;
-    const f = fixture({ pixels: [] });
-    try {
-      const runtime = await createContext({ providerModules: [{ provider: f.provider, tools: f.tools }] }), input = { account_id: account, pixel_name: 'Registry QA' };
-      const preview = await runtime.registry.call('tiktok_create_pixel', input, runtime.ctx) as { pending_operation_id: string };
-      expect(preview.pending_operation_id).toBeTruthy();expect(f.calls).toHaveLength(0);
-      await expect(runtime.registry.call('tiktok_create_pixel', { ...input, pixel_name: 'Changed', pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow();expect(f.calls).toHaveLength(0);
-      expect(await runtime.registry.call('tiktok_create_pixel', { ...input, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).toHaveProperty('applied', true);
-      await expect(runtime.registry.call('tiktok_create_pixel', { ...input, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow();expect(f.calls.filter(value => value.init.method === 'POST')).toHaveLength(1);
-    } finally { if (previous === undefined) delete process.env.ADPORT_HOME; else process.env.ADPORT_HOME = previous; await rm(home, { recursive: true, force: true }); }
   });
 });

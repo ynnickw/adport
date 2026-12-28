@@ -4,9 +4,9 @@ import { openPendingOperation, sealPendingOperation } from '@/lib/runtime/pendin
 
 const op: WriteOperation = { tool: 'pinterest_create_feed', provider: 'pinterest', accountId: '123', kind: 'create', payload: { location: 'sftp://merchant.invalid/private?token=synthetic-capability', credentials: { username: 'synthetic-user', password: 'synthetic-password' } } };
 describe('sealed pending write arguments', () => {
-  it('preserves cross-account policy binding in sealed and legacy operations', () => {
-    const cross = { ...op, affectedAccountIds: ['234', '345'] };expect(openPendingOperation('project-a', 'pending-a', sealPendingOperation('project-a', 'pending-a', cross))).toEqual(cross);expect(openPendingOperation('project-a', 'pending-a', cross)).toEqual(cross);
-    expect(() => openPendingOperation('project-a', 'pending-a', { ...op, affectedAccountIds: [123] })).toThrow('could not be verified');
+  it('preserves cross-account policy binding in sealed operations', () => {
+    const cross = { ...op, affectedAccountIds: ['234', '345'] };expect(openPendingOperation('project-a', 'pending-a', sealPendingOperation('project-a', 'pending-a', cross))).toEqual(cross);
+    expect(() => sealPendingOperation('project-a', 'pending-a', { ...op, affectedAccountIds: [123] } as never)).toThrow();
   });
   it('round-trips exact arguments without storing passwords or source capabilities as JSON', () => {
     const sealed = sealPendingOperation('project-a', 'pending-a', op);
@@ -19,8 +19,7 @@ describe('sealed pending write arguments', () => {
     expect(() => openPendingOperation('project-b', 'pending-a', sealed)).toThrow('could not be verified');
     expect(() => openPendingOperation('project-a', 'pending-b', sealed)).toThrow('could not be verified');
   });
-  it('accepts valid legacy approvals without falling back from corrupt sealed envelopes', () => {
-    expect(openPendingOperation('project-a', 'pending-a', op)).toEqual(op);
-    for (const value of [{ ...op, sealed_operation: 'invalid' }, { sealed_operation: '' }, { ...sealPendingOperation('project-a', 'pending-a', op), payload: op.payload }, null]) expect(() => openPendingOperation('project-a', 'pending-a', value)).toThrow('could not be verified');
+  it('rejects unsealed operations and corrupt sealed envelopes', () => {
+    for (const value of [op, { ...op, sealed_operation: 'invalid' }, { sealed_operation: '' }, { ...sealPendingOperation('project-a', 'pending-a', op), payload: op.payload }, null]) expect(() => openPendingOperation('project-a', 'pending-a', value)).toThrow('could not be verified');
   });
 });

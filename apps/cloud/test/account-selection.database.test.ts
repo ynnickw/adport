@@ -4,10 +4,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db, closeDbForTests } from '@/lib/db';
 import { resetEnvForTests } from '@/lib/env';
 import { rememberSelection, getAccountSelection, getConnectionRevision, saveAccountSelection, stageAccountSelection } from '@/lib/connections/account-selection';
-import { listConnections, listOrganizationAdAccounts, loadEnabledAccountIds, loadProviderCredentials, removeProviderConnection, removeUnactivatedProviderConnection, setOrganizationAdAccountEnabled, upsertProviderConnection } from '@/lib/repository';
+import { listConnections, listOrganizationAdAccounts, loadEnabledAccountIds, loadProviderCredential, loadProviderCredentials, removeProviderConnection, removeUnactivatedProviderConnection, setOrganizationAdAccountEnabled } from '@/lib/repository';
 import { appleUserDigest, shareAppleGrant } from '@/lib/connections/platforms/apple-shared-login';
 import type { TenantPrincipal } from '@/lib/types';
 import { createProject } from '@/lib/organizations/workspaces';
+import { connectProvider } from './connect-provider';
 import { isLocalAdportTestDatabase } from './local-adport-database';
 
 const databaseUrl = process.env.ADPORT_SELECTION_TEST_DATABASE_URL;
@@ -20,6 +21,9 @@ suite('one-time provider account selection (local database)', () => {
   let id: string;
   let connectionId: string;
   const accounts = [{ provider: 'google', id: 'chosen', name: 'Chosen account', currency: 'EUR' }, { provider: 'google', id: 'excluded', name: 'Do not import' }];
+  /** Stage a grant against the current connection, as both connection routes do. */
+  const stage = async (input: Omit<Parameters<typeof stageAccountSelection>[0], 'previous'>) =>
+    stageAccountSelection({ ...input, previous: await getConnectionRevision(input.principal.organizationId, input.provider) });
 
   beforeAll(async () => {
     const url = new URL(databaseUrl!);
@@ -45,17 +49,16 @@ suite('one-time provider account selection (local database)', () => {
     await closeDbForTests(); await admin.end();
   });
   beforeEach(async () => {
-    await db()`delete from public.connections where organization_id = ${principal.organizationId} and provider in ('google', 'gtm', 'openai')`;
+    await db()`delete from public.connections where organization_id = ${principal.organizationId} and provider in ('google', 'openai')`;
     id = randomUUID();
-    connectionId = await upsertProviderConnection({ organizationId: principal.organizationId, userId: principal.userId!, provider: 'google', credential: { refreshToken: 'fixture-only' }, selectionId: id });
-    await stageAccountSelection({ principal, id, connectionId, provider: 'google', accounts, returnPath: '/dashboard/accounts?select_provider=google' });
+    await stage({ principal, id, provider: 'google', accounts, grant: { credential: { refreshToken: 'fixture-only' }, scopes: [] }, returnPath: '/dashboard/accounts?select_provider=google' });
+    connectionId = (await getConnectionRevision(principal.organizationId, 'google'))!.id;
   });
 
   it('keeps discovered accounts private and disables runtime access until saved', async () => {
     expect(await listOrganizationAdAccounts(principal.organizationId)).toEqual([]);
     expect(await loadEnabledAccountIds(principal.organizationId)).toEqual({});
     expect(await loadProviderCredentials(principal.organizationId)).toEqual({});
-    expect(await loadProviderCredentials(principal.organizationId, true)).toHaveProperty('google');
     expect((await getAccountSelection(principal, id))?.accounts).toEqual(accounts);
     const [row] = await admin`select ciphertext from private.provider_account_selections where id = ${id}`;
     expect(row!.ciphertext).not.toContain('Do not import');
@@ -136,7 +139,7 @@ suite('one-time provider account selection (local database)', () => {
     }
     const [same, another, old] = projects as [string, string, string];
     const connect = (organizationId: string, userId: string, credential: { refreshToken: string; userDigest?: string }) =>
-      upsertProviderConnection({ organizationId, userId, provider: 'apple', credential });
+      connectProvider({ organizationId, userId, provider: 'apple', credential });
     const refreshToken = async (organizationId: string) => (await loadProviderCredentials(organizationId)).apple?.refreshToken;
     try {
       await connect(same, principal.userId!, { refreshToken: 'ended', userDigest: appleUserDigest(1) });
@@ -169,7 +172,7 @@ suite('one-time provider account selection (local database)', () => {
     const pendingId = randomUUID();
     await stageAccountSelection({ principal, id: pendingId, provider: 'openai', accounts: [], previous: undefined,
       grant: { credential: { apiKey: 'unactivated-only' }, scopes: [] }, returnPath: '/dashboard/connections' });
-    expect((await loadProviderCredentials(principal.organizationId, true)).openai).toBeUndefined();
+    expect(await loadProviderCredential(principal.organizationId, 'openai')).toBeUndefined();
     expect(await getAccountSelection(principal, pendingId)).toBeDefined();
     await expect(removeUnactivatedProviderConnection(principal, 'openai')).resolves.toBe(true);
     expect(await getAccountSelection(principal, pendingId)).toBeUndefined();
@@ -178,11 +181,16 @@ suite('one-time provider account selection (local database)', () => {
   it('keeps Matomo sites during reconnect and clears prior access for a different instance using the same site ID', async () => {
     const sites = [{ provider: 'matomo', id: '1', name: 'First site' }];
     const first = randomUUID();
+    const rotated = randomUUID();
     const second = randomUUID();
     await stageAccountSelection({ principal, id: first, provider: 'matomo', accounts: sites, previous: undefined,
       grant: { credential: { url: 'https://analytics.example.test', tokenAuth: 'old' }, scopes: [] }, returnPath: '/dashboard/analytics' });
     await saveAccountSelection(principal, first, ['1'], undefined, { maxActiveAccounts: 0, currentPlan: 'Free', currentPlanId: 'free' });
     try {
+      await stage({ principal, id: rotated, provider: 'matomo', accounts: sites,
+        grant: { credential: { url: 'https://analytics.example.test', tokenAuth: 'rotated' }, scopes: [] }, returnPath: '/dashboard/analytics' });
+      await saveAccountSelection(principal, rotated, ['1']);
+      expect((await loadEnabledAccountIds(principal.organizationId)).matomo).toEqual(new Set(['1']));
       const previous = await getConnectionRevision(principal.organizationId, 'matomo');
       await stageAccountSelection({ principal, id: second, provider: 'matomo', accounts: sites, previous,
         grant: { credential: { url: 'https://other.example.test', tokenAuth: 'new' }, scopes: [] }, returnPath: '/dashboard/analytics' });
@@ -219,28 +227,10 @@ suite('one-time provider account selection (local database)', () => {
     }
   });
 
-  it('stores a GTM grant with tenant-bound encryption and enables only the chosen GTM account', async () => {
-    const selectionId = randomUUID();
-    const connectionId = await upsertProviderConnection({ organizationId: principal.organizationId, userId: principal.userId!,
-      provider: 'gtm', credential: { refreshToken: 'gtm-fixture-only' }, selectionId });
-    await stageAccountSelection({ principal, id: selectionId, connectionId, provider: 'gtm',
-      accounts: [{ provider: 'gtm', id: '101', name: 'Tracking account' }], returnPath: '/dashboard/accounts' });
-    await expect(getAccountSelection(other, selectionId)).resolves.toBeUndefined();
-    await saveAccountSelection(principal, selectionId, ['101'], undefined,
-      { maxActiveAccounts: 3, currentPlan: 'Free', currentPlanId: 'free' });
-    expect((await loadEnabledAccountIds(principal.organizationId)).gtm).toEqual(new Set(['101']));
-    expect((await loadProviderCredentials(principal.organizationId)).gtm).toMatchObject({ refreshToken: 'gtm-fixture-only' });
-    expect((await loadProviderCredentials(other.organizationId)).gtm).toBeUndefined();
-    const [credential] = await admin`select ciphertext from private.provider_credentials where connection_id = ${connectionId}`;
-    expect(credential!.ciphertext).not.toContain('gtm-fixture-only');
-  });
-
   it('encrypts OpenAI keys, isolates tenants, and requires selection before runtime access', async () => {
     const selectionId = randomUUID();
-    const connectionId = await upsertProviderConnection({ organizationId: principal.organizationId, userId: principal.userId!,
-      provider: 'openai', credential: { apiKey: 'openai-fixture-only' }, selectionId });
-    await stageAccountSelection({ principal, id: selectionId, connectionId, provider: 'openai',
-      accounts: [{ provider: 'openai', id: 'adacct_selected', name: 'Advertiser account' }], returnPath: '/dashboard/connections' });
+    await stage({ principal, id: selectionId, provider: 'openai', accounts: [{ provider: 'openai', id: 'adacct_selected', name: 'Advertiser account' }],
+      grant: { credential: { apiKey: 'openai-fixture-only' }, scopes: [] }, returnPath: '/dashboard/connections' });
     expect((await loadProviderCredentials(principal.organizationId)).openai).toBeUndefined();
     await expect(getAccountSelection(other, selectionId)).resolves.toBeUndefined();
     await saveAccountSelection(principal, selectionId, ['adacct_selected'], undefined,
@@ -248,12 +238,12 @@ suite('one-time provider account selection (local database)', () => {
     expect((await loadEnabledAccountIds(principal.organizationId)).openai).toEqual(new Set(['adacct_selected']));
     expect((await loadProviderCredentials(principal.organizationId)).openai).toMatchObject({ apiKey: 'openai-fixture-only' });
     expect((await loadProviderCredentials(other.organizationId)).openai).toBeUndefined();
-    const [credential] = await admin`select ciphertext from private.provider_credentials where connection_id = ${connectionId}`;
+    const [credential] = await admin`select ciphertext from private.provider_credentials where organization_id = ${principal.organizationId} and provider = 'openai'`;
     expect(credential!.ciphertext).not.toContain('openai-fixture-only');
   });
 
   it('saves only the selected subset, removes the snapshot and rejects replay', async () => {
-    expect(await saveAccountSelection(principal, id, ['chosen'])).toMatchObject({ count: 1, returnPath: '/dashboard/accounts?select_provider=google&accounts_saved=google' });
+    expect(await saveAccountSelection(principal, id, ['chosen'])).toMatchObject({ count: 1, returnPath: '/dashboard/accounts?select_provider=google' });
     expect(await listOrganizationAdAccounts(principal.organizationId)).toMatchObject([{ accountId: 'chosen', enabled: false }]);
     expect(await getAccountSelection(principal, id)).toBeUndefined();
     expect(await admin`select id from private.provider_account_selections where id = ${id}`).toHaveLength(0);
@@ -276,8 +266,7 @@ suite('one-time provider account selection (local database)', () => {
     try {
       const second = { ...principal, organizationId: nextProject };
       const secondId = randomUUID();
-      const connection = await upsertProviderConnection({ organizationId: nextProject, userId: principal.userId!, provider: 'google', credential: { refreshToken: 'fixture-only' }, selectionId: secondId });
-      await stageAccountSelection({ principal: second, id: secondId, connectionId: connection, provider: 'google', accounts, returnPath: '/onboarding' });
+      await stage({ principal: second, id: secondId, provider: 'google', accounts, grant: { credential: { refreshToken: 'fixture-only' }, scopes: [] }, returnPath: '/onboarding' });
       const results = await Promise.allSettled([
         saveAccountSelection(principal, id, ['chosen', 'excluded'], undefined, activation),
         saveAccountSelection(second, secondId, ['chosen', 'excluded'], undefined, activation),
@@ -312,14 +301,14 @@ suite('one-time provider account selection (local database)', () => {
     await expect(saveAccountSelection(principal, id, ['chosen'])).rejects.toThrow(/expired/);
   });
 
-  it('invalidates old selections on reauthorization and preserves selected active access', async () => {
+  it('blocks access while a failed connection is reauthorized and restores the selected accounts after saving', async () => {
     await saveAccountSelection(principal, id, ['chosen']);
     await setOrganizationAdAccountEnabled({ principal, provider: 'google', accountId: 'chosen', enabled: true, maxActiveAccounts: 3, currentPlan: 'Reader', recommendedPlan: 'pro' });
+    await admin`update public.connections set status = 'error' where id = ${connectionId}`;
     const nextId = randomUUID();
-    await upsertProviderConnection({ organizationId: principal.organizationId, userId: principal.userId!, provider: 'google', credential: { refreshToken: 'next-fixture' }, selectionId: nextId });
+    await stage({ principal, id: nextId, provider: 'google', accounts, grant: { credential: { refreshToken: 'next-fixture' }, scopes: [] }, returnPath: '/onboarding' });
     expect(await loadEnabledAccountIds(principal.organizationId)).toEqual({});
-    await expect(stageAccountSelection({ principal, id, connectionId, provider: 'google', accounts, returnPath: '/dashboard/accounts' })).rejects.toThrow(/replaced/);
-    await stageAccountSelection({ principal, id: nextId, connectionId, provider: 'google', accounts, returnPath: '/onboarding' });
+    expect(await loadProviderCredentials(principal.organizationId)).toEqual({});
     await saveAccountSelection(principal, nextId, ['chosen']);
     expect((await loadEnabledAccountIds(principal.organizationId)).google).toEqual(new Set(['chosen']));
   });
@@ -327,8 +316,7 @@ suite('one-time provider account selection (local database)', () => {
   it('supports selecting none and removes previously added accounts', async () => {
     await saveAccountSelection(principal, id, ['chosen']);
     const nextId = randomUUID();
-    await upsertProviderConnection({ organizationId: principal.organizationId, userId: principal.userId!, provider: 'google', credential: { refreshToken: 'next-fixture' }, selectionId: nextId });
-    await stageAccountSelection({ principal, id: nextId, connectionId, provider: 'google', accounts, returnPath: '/dashboard/accounts' });
+    await stage({ principal, id: nextId, provider: 'google', accounts, grant: { credential: { refreshToken: 'next-fixture' }, scopes: [] }, returnPath: '/dashboard/accounts' });
     await saveAccountSelection(principal, nextId, []);
     expect(await listOrganizationAdAccounts(principal.organizationId)).toEqual([]);
     const [connection] = await admin`select external_label, external_subject, account_selection_id from public.connections where id = ${connectionId}`;
@@ -352,9 +340,7 @@ suite('one-time provider account selection (local database)', () => {
 
   it('atomically saves Meta Page scope and rejects omitted, duplicate or invented Pages', async () => {
     const metaId = randomUUID();
-    const metaConnection = await upsertProviderConnection({ organizationId: principal.organizationId, userId: principal.userId!,
-      provider: 'meta', credential: { accessToken: 'fixture-meta' }, selectionId: metaId });
-    await stageAccountSelection({ principal, id: metaId, connectionId: metaConnection, provider: 'meta',
+    await stage({ principal, id: metaId, provider: 'meta', grant: { credential: { accessToken: 'fixture-meta' }, scopes: [] },
       accounts: [{ provider: 'meta', id: 'ad', name: 'Meta account' }],
       pages: [{ id: '123', name: 'Chosen Page' }, { id: '456', name: 'Excluded Page' }], returnPath: '/dashboard/accounts' });
     expect((await getAccountSelection(principal, metaId))?.pages).toHaveLength(2);
@@ -374,8 +360,7 @@ suite('one-time provider account selection (local database)', () => {
     expect((await getAccountSelection(principal, renewal))?.initialPageIds).toEqual(['123']);
     await saveAccountSelection(principal, renewal, [], ['123']);
     const nextId = randomUUID();
-    await upsertProviderConnection({ organizationId: principal.organizationId, userId: principal.userId!, provider: 'meta', credential: { accessToken: 'next-meta' }, selectionId: nextId });
-    await stageAccountSelection({ principal, id: nextId, connectionId: metaConnection, provider: 'meta', accounts: [], pages: [{ id: '123', name: 'Page' }], returnPath: '/dashboard/accounts' });
+    await stage({ principal, id: nextId, provider: 'meta', grant: { credential: { accessToken: 'next-meta' }, scopes: [] }, accounts: [], pages: [{ id: '123', name: 'Page' }], returnPath: '/dashboard/accounts' });
     await saveAccountSelection(principal, nextId, [], []);
     expect((await loadProviderCredentials(principal.organizationId)).meta).toMatchObject({ selectedPageIds: [] });
   });

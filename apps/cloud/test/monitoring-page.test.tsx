@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh, push: vi.fn() }), usePathname: () => '/dashboard/alerts' }));
 vi.mock('@/components/billing/plan-limit-modal', () => ({ PlanLimitModal: ({ limit }: { limit?: { message: string } }) => limit ? <div role="dialog" aria-label="Plan limit">{limit.message}</div> : null }));
-vi.mock('@/components/billing/upgrade-button', () => ({ UpgradeButton: ({ label }: { label: string }) => <button>{label} (upgrade)</button> }));
+vi.mock('@/components/billing/upgrade-button', () => ({ UpgradeButton: () => <button>Compare plans (upgrade)</button> }));
 
 import { MonitoringManager, type AlertItem, type ScheduleItem } from '@/app/dashboard/alerts/monitoring-manager';
 
@@ -21,8 +21,6 @@ const fetchMock = vi.fn();
 const body = (call = 0) => JSON.parse(fetchMock.mock.calls[call]![1].body);
 
 beforeEach(() => {
-  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
-  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false; };
   fetchMock.mockReset().mockImplementation(async () => Response.json({ message: 'Saved.' })); refresh.mockReset();
   vi.stubGlobal('fetch', fetchMock);
 });

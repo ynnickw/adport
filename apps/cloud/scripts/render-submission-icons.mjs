@@ -1,11 +1,8 @@
 import { mkdir, readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
 
 // Render the existing brand SVG exactly; do not substitute a generated logo.
-const require = createRequire(import.meta.url);
-const nextRequire = createRequire(require.resolve('next/package.json'));
-const sharp = nextRequire('sharp');
 const source = await readFile(new URL('../app/icon.svg', import.meta.url));
 const output = new URL('../../../artifacts/connectors/icons/', import.meta.url);
 await mkdir(output, { recursive: true });

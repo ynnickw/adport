@@ -13,7 +13,6 @@ const asset = source(1, { name: 'Launch.png' });
 const props = { projectId, projectName: 'QA', connectedPlatforms: ['meta', 'apple'] as const, initialAssets: [asset], truncated: false, canUpload: true, acceptedTypes: ['image/png'], maxBytes: 50 * 1024 * 1024, storageOrigin: 'https://qa.supabase.co' };
 beforeEach(() => {
   vi.resetAllMocks(); vi.stubGlobal('fetch', vi.fn(async () => Response.json({ assets: [asset], truncated: false })));
-  HTMLDialogElement.prototype.showModal = function() { this.setAttribute('open', ''); }; HTMLDialogElement.prototype.close = function() { this.removeAttribute('open'); };
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 

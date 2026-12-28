@@ -1,13 +1,11 @@
-import { AdportError, entityName, type CopyInto, type CopyLevel, type CopySource, type CopyTarget } from '@adport/core';
+import { AdportError, asRecord as record, batches, entityName, invalid, type CopyInto, type CopyLevel, type CopySource, type CopyTarget } from '@adport/core';
 import { z } from 'zod';
 import type { PinterestAdsClient } from './client.js';
 import type { PinterestCreativeService } from './creatives.js';
-import { pinterestId } from './schemas.js';
+import { createCampaignSchema, pinterestId } from './schemas.js';
 
 type Row = Record<string, unknown>;
 type Budgets = NonNullable<CopySource['budgets']>;
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
-const record = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 const isSet = (value: unknown) => value !== undefined && value !== null && value !== '' && !(Array.isArray(value) && !value.length) && !(typeof value === 'object' && !Object.keys(value).length);
 /** Pinterest returns unset fields as null, also inside objects, but does not take null for all of them. */
@@ -17,7 +15,6 @@ const PATHS = { campaign: 'campaigns', ad_group: 'ad_groups', ad: 'ads' } as con
 
 /** Create and read schemas of Pinterest's OpenAPI 5.32.0 (github.com/pinterest/api-description, v5), read on 2026-12-26. */
 const CAMPAIGN = ['objective_type', 'is_campaign_budget_optimization', 'is_flexible_daily_budgets', 'is_automated_campaign', 'is_performance_plus', 'is_top_of_search', 'is_ltv_optimized', 'intended_promotion_type', 'order_line_id', 'tracking_urls', 'bid_options', 'app_id', 'app_platform', 'app_skan_version'] as const;
-const OBJECTIVES = ['AWARENESS', 'CONSIDERATION', 'WEB_CONVERSION', 'CATALOG_SALES', 'VIDEO_COMPLETION', 'APP_INSTALL', 'SALES', 'LEADS', 'CTV_CONSIDERATION'];
 const AD_GROUP = ['billable_event', 'bid_strategy_type', 'optimization_goal_metadata', 'lifetime_frequency_cap', 'enable_offsite_placement', 'is_creative_optimization', 'promotion_application_level', 'feed_profile_id', 'use_performance_plus_dynamic_retargeting', 'performance_plus_value_strategies', 'placement_traffic_type', 'ext_features', 'is_local_inventory', 'overlay_ids', 'overlay_application_level', 'overlay_smart_adjust_settings', 'pacing_delivery_type', 'bid_multiplier'] as const;
 /** A targeting template replaces these. */
 const AD_GROUP_TARGETING = ['tracking_urls', 'auto_targeting_enabled', 'placement_group'] as const;
@@ -40,7 +37,6 @@ const iso = (seconds: unknown) => typeof seconds === 'number' && seconds > 0 ? n
 const seconds = (time: string) => Math.floor(Date.parse(time) / 1000);
 const chosen = (value: unknown) => isSet(value) && String(value) !== '0';
 const reasons = (value: unknown) => list(value).flatMap(item => typeof item === 'string' ? [item] : [record(item).message, ...list(record(item).error_messages)]).filter(text => typeof text === 'string' && text).join(' ').slice(0, 500);
-const chunks = <T>(items: T[], size: number) => Array.from({ length: Math.ceil(items.length / size) }, (_, index) => items.slice(index * size, (index + 1) * size));
 
 export function pinterestCopies(client: PinterestAdsClient, creatives: PinterestCreativeService): (accountId: string) => CopyTarget {
   return accountId => {
@@ -69,7 +65,7 @@ export function pinterestCopies(client: PinterestAdsClient, creatives: Pinterest
       const id = String(row.id), name = String(row.name ?? id), notices: string[] = [], start = iso(row.start_time), end = iso(row.end_time) ?? null;
       let settings: Row, budgets: Budgets = [], parentId: string | undefined, dated = true;
       if (level === 'campaign') {
-        if (!OBJECTIVES.includes(String(row.objective_type))) invalid(`Pinterest no longer creates campaigns with the objective ${String(row.objective_type)}.`);
+        if (!createCampaignSchema.shape.objective_type.safeParse(row.objective_type).success) invalid(`Pinterest no longer creates campaigns with the objective ${String(row.objective_type)}.`);
         const daily = micros(row.daily_spend_cap, 'daily_spend_cap'), total = micros(row.lifetime_spend_cap, 'lifetime_spend_cap'), words = await keywords('campaign_id', id);
         settings = { ...pick(row, CAMPAIGN), ...(daily ? { daily_spend_cap: daily } : {}), ...(total ? { lifetime_spend_cap: total } : {}), ...(words.length ? { keywords: words } : {}) };
         budgets = [...money('daily', daily), ...money('total', total)];
@@ -118,7 +114,7 @@ export function pinterestCopies(client: PinterestAdsClient, creatives: Pinterest
     const attach = async (level: CopyLevel, id: string, words: unknown[], groups: unknown[]) => {
       const missing = (what: string, done: number, of: number, error: unknown): never => { throw new AdportError('PROVIDER_ERROR', `Pinterest created ${LABELS[level]} ${id}, but only ${done} of ${of} ${what}. Add the rest there or archive it.${error instanceof AdportError ? ` ${error.message}` : ''}`, { resource_ids: [id] }); };
       let done = 0;
-      for (const part of chunks(words, KEYWORDS_PER_REQUEST)) {
+      for (const part of batches(words, KEYWORDS_PER_REQUEST)) {
         try {
           const answer = await client.mutate(`${base}/keywords`, 'POST', { parent_id: id, keywords: part }, z.object({ keywords: z.array(z.unknown()), errors: z.array(z.unknown()).nullish() }));
           done += answer.keywords.length;
@@ -126,7 +122,7 @@ export function pinterestCopies(client: PinterestAdsClient, creatives: Pinterest
         } catch (error) { missing('keywords', done, words.length, error); }
       }
       done = 0;
-      for (const part of chunks(groups, PRODUCT_GROUPS_PER_REQUEST)) {
+      for (const part of batches(groups, PRODUCT_GROUPS_PER_REQUEST)) {
         try {
           const answer = await client.mutate(`${base}/product_group_promotions`, 'POST', { ad_group_id: id, product_group_promotion: part }, z.object({ items: z.array(z.looseObject({ data: z.unknown().optional(), exceptions: z.unknown().optional() })) })), good = answer.items.filter(item => isSet(record(item.data).id) && !isSet(item.exceptions));
           done += good.length;

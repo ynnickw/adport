@@ -1,5 +1,6 @@
 import { canonicalAccountId } from '../account-id.js';
 import { monthProgress, type BriefFreeze } from '../brief.js';
+import { isRecord } from '../json.js';
 import { budgetKind, type WriteOperation, type WritePreview } from '../provider.js';
 import type { ChangeReview, ChangeReviewer } from './engine.js';
 
@@ -40,8 +41,6 @@ const growth = ({ fromMicros, toMicros, additional }: BudgetDelta) => additional
 /** What a change adds to one day of spend, counting daily budgets whose previous amount is known. */
 export const dailyBudgetChange = (deltas: readonly BudgetDelta[]): number =>
   deltas.reduce((sum, delta) => budgetKind(delta) === 'daily' ? sum + (growth(delta) ?? 0) : sum, 0);
-
-const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** Tools whose text fields describe lists, labels or tracking. Nobody sees them in an ad. */
 const NOT_AD_TEXT = /audience|keyword|label|experiment|conversion|targeting|remarketing|uet_tag|location_group|board|product_group|signals|lookalike|ad_group$|adsquad/;

@@ -1,6 +1,7 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
 import { AdportError, hostFileSchema, MAX_PROJECT_MEDIA_BYTES, PROJECT_MEDIA_TYPES, verifyMedia, type HostFile } from '@adport/core';
+import { readLimited } from '@/lib/http';
 
 /** ChatGPT fileParams contract reviewed against OpenAI's reference 2026-11-20. */
 export async function readHostFile(input: HostFile, fetchImpl: typeof fetch = fetch) {
@@ -24,19 +25,11 @@ export async function readHostFile(input: HostFile, fetchImpl: typeof fetch = fe
     await response.body.cancel();
     throw new AdportError('INVALID_INPUT', 'The host attachment is empty or exceeds the 50 MiB project limit.');
   }
-  const reader = response.body.getReader(), chunks: Uint8Array[] = []; let size = 0;
-  try {
-    while (true) {
-      const part = await reader.read(); if (part.done) break;
-      size += part.value.byteLength;
-      if (size > MAX_PROJECT_MEDIA_BYTES) { await reader.cancel(); throw new AdportError('INVALID_INPUT', 'The host attachment exceeds the 50 MiB project limit.'); }
-      chunks.push(part.value);
-    }
-  } catch (error) {
-    if (error instanceof AdportError) throw error;
-    throw new AdportError('PROVIDER_ERROR', 'The host attachment download was interrupted. No project import was started.');
-  } finally { reader.releaseLock(); }
-  if (length !== null && size !== Number(length)) throw new AdportError('PROVIDER_ERROR', 'The host attachment download was incomplete.');
-  const bytes = Buffer.concat(chunks, size), name = (file.file_name?.trim() || 'attachment').replace(/[\\/\x00-\x1f\x7f]/g, '_');
+  let bytes;
+  try { bytes = await readLimited(response.body, MAX_PROJECT_MEDIA_BYTES); }
+  catch { throw new AdportError('PROVIDER_ERROR', 'The host attachment download was interrupted. No project import was started.'); }
+  if (!bytes) throw new AdportError('INVALID_INPUT', 'The host attachment exceeds the 50 MiB project limit.');
+  if (length !== null && bytes.byteLength !== Number(length)) throw new AdportError('PROVIDER_ERROR', 'The host attachment download was incomplete.');
+  const name = (file.file_name?.trim() || 'attachment').replace(/[\\/\x00-\x1f\x7f]/g, '_');
   return verifyMedia(bytes, name, createHash('sha256').update(bytes).digest('hex'), { maxBytes: MAX_PROJECT_MEDIA_BYTES, contentTypes: PROJECT_MEDIA_TYPES, contentType: file.mime_type });
 }

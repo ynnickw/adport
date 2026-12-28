@@ -3,17 +3,14 @@ import { z } from 'zod';
 import { MicrosoftNativeService, microsoftId as id, microsoftNativeId as nativeId, microsoftRow as row, microsoftRows as rows, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
 import type { MicrosoftAdsProvider } from './provider.js';
 
-import { criterionType, target, add, reference, remove, bid, intentUpdate, nativeTarget } from './targeting-schemas.js';
+import { criterionKind, criterionType, identityFields, add, reference, remove, bid, intentUpdate, nativeTarget } from './targeting-schemas.js';
 
 export const MICROSOFT_TARGETING_WRITES = new Set(['microsoft_add_campaign_targets', 'microsoft_set_campaign_target_bid', 'microsoft_set_campaign_location_intent', 'microsoft_remove_campaign_targets']);
 
 /** Native REST uses concrete read selectors, Targets mutation selector and percentage bid adjustments. */
 export class MicrosoftTargetingService extends MicrosoftNativeService {
-  private subtype(value: Row) { return criterionType.parse(String(row(value.Criterion).Type).replace(/Criterion$/, '')); }
-
   private key(type: z.infer<typeof criterionType>, criterion: Row) {
-    const keys: Record<z.infer<typeof criterionType>, string[]> = { Age: ['AgeRange'], Gender: ['GenderType'], Device: ['DeviceName'], DayTime: ['Day', 'FromHour', 'FromMinute', 'ToHour', 'ToMinute'], Location: ['LocationId'], LocationIntent: [], Radius: ['LatitudeDegrees', 'LongitudeDegrees', 'Radius', 'RadiusUnit'] };
-    return JSON.stringify(keys[type].map(key => String(criterion[key] ?? '')));
+    return JSON.stringify(identityFields[type].map(key => String(criterion[key] ?? '')));
   }
 
   private async confirm(criterion: string | string[], change: string, check: () => Promise<boolean>) {
@@ -25,7 +22,7 @@ export class MicrosoftTargetingService extends MicrosoftNativeService {
     const result = await this.request(account, 'CampaignCriterions/QueryByIds', { CampaignId: campaign, CampaignCriterionIds: null, CriterionType: type });
     if (!Object.hasOwn(result, 'CampaignCriterions')) throw new AdportError('PROVIDER_ERROR', 'microsoft: campaign targeting was not returned');
     const values = rows(result.CampaignCriterions);
-    if (values.some(value => nativeId(value.CampaignId) !== campaign || this.subtype(value) !== type || !['BiddableCampaignCriterion', 'NegativeCampaignCriterion'].includes(String(value.Type)))) throw new AdportError('PROVIDER_ERROR', 'microsoft: campaign target identity mismatch');
+    if (values.some(value => nativeId(value.CampaignId) !== campaign || criterionKind(value) !== type || !['BiddableCampaignCriterion', 'NegativeCampaignCriterion'].includes(String(value.Type)))) throw new AdportError('PROVIDER_ERROR', 'microsoft: campaign target identity mismatch');
     if (new Set(values.map(value => nativeId(value.Id))).size !== values.length) throw new AdportError('PROVIDER_ERROR', 'microsoft: duplicate campaign criterion IDs');
     return values;
   }

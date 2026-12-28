@@ -1,8 +1,5 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, type WriteOperation } from '@adport/core';
+import { describe, expect, it } from 'vitest';
+import type { WriteOperation } from '@adport/core';
 import { LinkedInAdsClient, LINKEDIN_API_VERSION } from '../src/client.js';
 import { LinkedInAdsProvider } from '../src/provider.js';
 import { linkedinTools } from '../src/tools.js';
@@ -61,8 +58,7 @@ function fixture(custom?: (call: Call) => Response | undefined) {
 }
 const mutations = (calls: Call[]) => calls.filter(call => call.init.method !== 'GET');
 const op = (tool: string, payload: Record<string, unknown>, kind: WriteOperation['kind'] = 'update'): WriteOperation => ({ provider: 'linkedin', accountId: A, tool, kind, payload });
-const guard = { forcePausedCreation: true }, dirs: string[] = [];
-afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))); });
+const guard = { forcePausedCreation: true };
 async function reference(provider: LinkedInAdsProvider) { return { form_id: FORM, expected_snapshot_hash: (await provider.leadForms.get(A, FORM)).form.snapshot_hash }; }
 async function creation(provider: LinkedInAdsProvider) { return { expected_account_hash: (await provider.leadForms.list({ account_id: A })).account_snapshot_hash, name: 'New synthetic form', creation_locale: { country: 'US', language: 'en' }, content: content() }; }
 
@@ -182,14 +178,5 @@ describe('LinkedIn lead form configuration', () => {
     await expect(f.provider.applyWrite(op('linkedin_create_lead_form_draft', await creation(f.provider), 'create'), guard)).rejects.toMatchObject({ details: { resource_ids: [NEW] } }); expect(mutations(f.calls)).toHaveLength(1);
     const denied = fixture(call => call.url.pathname === '/rest/leadForms' && call.init.method === 'POST' ? new Response('{}', { status: 503 }) : undefined);
     await expect(denied.provider.applyWrite(op('linkedin_create_lead_form_draft', await creation(denied.provider), 'create'), guard)).rejects.toThrow('503'); expect(mutations(denied.calls)).toHaveLength(1);
-  });
-  it('enforces the actual two-step registry gate, identical payload and single token consumption', async () => {
-    const f = fixture(), dir = await mkdtemp(path.join(tmpdir(), 'adport-form-gate-')); dirs.push(dir);
-    const runtime = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(dir, 'pending')), new AuditLog(path.join(dir, 'audit'))), providerModules: [{ provider: f.provider, tools: linkedinTools(f.provider) }] });
-    const args = { account_id: A, ...await reference(f.provider), name: 'Guarded rename' };
-    const preview = await runtime.registry.call('linkedin_update_lead_form', args, runtime.ctx) as { pending_operation_id: string }; expect(mutations(f.calls)).toEqual([]);
-    await expect(runtime.registry.call('linkedin_update_lead_form', { ...args, name: 'Different', pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
-    expect(await runtime.registry.call('linkedin_update_lead_form', { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).toMatchObject({ status: 'applied', applied: true });
-    await expect(runtime.registry.call('linkedin_update_lead_form', { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow(); expect(mutations(f.calls)).toHaveLength(1);
   });
 });

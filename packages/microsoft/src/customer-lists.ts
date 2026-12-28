@@ -1,8 +1,7 @@
-import { AdportError, NOT_A_CUSTOMER_LIST, batches, type CustomerListTarget } from '@adport/core';
+import { AdportError, NOT_A_CUSTOMER_LIST, batches, invalid, type CustomerListTarget } from '@adport/core';
 import { microsoftAudienceType } from './audiences.js';
 import { MicrosoftNativeService, microsoftNativeId as nativeId, microsoftRow as row, microsoftRows as rows, type MicrosoftRow as Row } from './native.js';
 
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
 /** Microsoft takes this many people in one request. */
 const BATCH = 1000;
 const TERMS = 'https://go.microsoft.com/fwlink/?linkid=2106709';

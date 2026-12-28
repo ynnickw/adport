@@ -2,8 +2,8 @@ import readline from 'node:readline/promises';
 import { AdportError, CredentialStore } from '@adport/core';
 import { SpotifyAdsClient, SpotifyAdsProvider, buildSpotifyAuthUrl, exchangeSpotifyCode } from '@adport/provider-spotify';
 import type { ProgramIO } from '../program.js';
+import { authorizeInBrowser, parseLocalRedirect } from './authorize.js';
 import { printLocalConnectionIntro, printLocalConnectionSaved } from './local.js';
-import { generateOAuthState, openInBrowser, startLoopbackServer } from './oauth.js';
 
 export async function connectSpotify(input: { openBrowser: boolean; io: ProgramIO }): Promise<void> {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -19,27 +19,16 @@ export async function connectSpotify(input: { openBrowser: boolean; io: ProgramI
       throw new AdportError('INVALID_INPUT', 'Set SPOTIFY_CLIENT_SECRET securely in your terminal environment and provide a client ID. Secrets are not requested through echoed terminal prompts.');
     }
     const redirectUri = (await rl.question('Exact local redirect URI [http://127.0.0.1:53685/callback]: ')).trim() || 'http://127.0.0.1:53685/callback';
-    const redirect = new URL(redirectUri);
-    if (redirect.protocol !== 'http:' || redirect.hostname !== '127.0.0.1' || !redirect.port || redirect.username || redirect.password || redirect.search || redirect.hash) {
-      throw new AdportError('INVALID_INPUT', 'Use an http://127.0.0.1:<port> loopback callback registered on your Spotify app.');
-    }
-    const state = generateOAuthState();
-    const loopback = await startLoopbackServer('127.0.0.1', state, Number(redirect.port), redirect.pathname);
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    let refreshToken: string;
-    try {
-      const authUrl = buildSpotifyAuthUrl(clientId, redirectUri, state);
-      input.io.out(`Authorize your own Spotify Ads app:\n  ${authUrl}`);
-      if (input.openBrowser) openInBrowser(authUrl);
-      const code = await Promise.race([
-        loopback.waitForCode,
-        new Promise<never>((_resolve, reject) => { timeout = setTimeout(() => reject(new Error('Spotify authorization timed out after five minutes.')), 300_000); }),
-      ]);
-      refreshToken = await exchangeSpotifyCode({ clientId, clientSecret, code, redirectUri });
-    } finally {
-      clearTimeout(timeout);
-      loopback.close();
-    }
+    const redirect = parseLocalRedirect(redirectUri, 'Use an http://127.0.0.1:<port> loopback callback registered on your Spotify app.', ['127.0.0.1']);
+    let refreshToken = await authorizeInBrowser({
+      platform: 'Spotify',
+      prompt: 'Authorize your own Spotify Ads app',
+      openBrowser: input.openBrowser,
+      io: input.io,
+      redirect,
+      authUrl: (state) => buildSpotifyAuthUrl(clientId, redirectUri, state),
+      exchange: (code) => exchangeSpotifyCode({ clientId, clientSecret, code, redirectUri }),
+    });
     const client = new SpotifyAdsClient({ clientId, clientSecret, refreshToken, onRefreshToken: async token => { refreshToken = token; } });
     const accounts = await new SpotifyAdsProvider(client).listAccounts();
     await store.set({ provider: 'spotify', source: 'byo', data: { client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken, redirect_uri: redirectUri } });

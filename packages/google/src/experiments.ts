@@ -1,13 +1,10 @@
-import { createHash } from 'node:crypto';
-import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, asRecord as object, canonicalHash as digest, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
 import { z } from 'zod';
-import { GoogleAdsRestClient, normalizeCustomerId } from './client.js';
+import { GoogleAdsRestClient, camel, normalizeCustomerId, type Row } from './client.js';
 import type { GoogleAdsProvider } from './provider.js';
 
-type Row = Record<string, unknown>;
 type Campaign = { campaign: Row; budget: Row; budget_micros: number };
-type ExperimentPlan = Omit<WritePreview, 'serverValidated'> & { serverValidated?: boolean; execute: (validateOnly: boolean) => Promise<string[]>; resultDetails?: () => unknown; resultWarnings?: () => string[] };
-const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
+export type WritePlan = Omit<WritePreview, 'serverValidated'> & { serverValidated?: boolean; execute: (validateOnly: boolean) => Promise<string[]>; resultDetails?: () => unknown; resultWarnings?: () => string[] };
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 const id = z.string().regex(/^[1-9]\d*$/), hash = z.string().regex(/^[a-f0-9]{64}$/), name = z.string().trim().min(1).max(1024), date = z.iso.date();
 const systemType = z.enum(['SEARCH_CUSTOM', 'DISPLAY_CUSTOM', 'HOTEL_CUSTOM', 'YOUTUBE_CUSTOM', 'PMAX_REPLACEMENT_SHOPPING']);
@@ -40,13 +37,6 @@ const budgetFields = 'campaign_budget.resource_name, campaign_budget.id, campaig
 const campaignFields = `campaign.resource_name, campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type, campaign.experiment_type, campaign.base_campaign, campaign.campaign_budget, campaign.bidding_strategy_type, campaign.bidding_strategy, campaign.manual_cpc.enhanced_cpc_enabled, campaign.maximize_conversions.target_cpa_micros, campaign.maximize_conversion_value.target_roas, campaign.target_cpa.target_cpa_micros, campaign.target_roas.target_roas, campaign.target_spend.cpc_bid_ceiling_micros, ${budgetFields}`;
 const kinds = { google_create_experiment: 'create', google_update_experiment: 'update', google_add_experiment_arms: 'create', google_update_experiment_arms: 'update', google_remove_experiment_arms: 'remove', google_remove_experiment: 'remove', google_schedule_experiment: 'update', google_end_experiment: 'update', google_promote_experiment: 'update', google_graduate_experiment: 'update' } as const;
 export const GOOGLE_EXPERIMENT_WRITES = new Set(Object.keys(kinds));
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)]));
-  return value;
-}
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
-const camel = (key: string) => key.replace(/_([a-z])/g, (_match, char: string) => char.toUpperCase());
 function micros(value: unknown): number {
   if (typeof value !== 'string' || !/^\d+$/.test(value) || BigInt(value) > BigInt(Number.MAX_SAFE_INTEGER)) throw new AdportError('PROVIDER_ERROR', 'google: experiment budget micros are missing or outside the shared policy integer range');
   return Number(value);
@@ -130,13 +120,13 @@ export class GoogleExperimentService {
     return context;
   }
   private fields(value: Row) { return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [camel(key), item])); }
-  private mutation(selected: string, service: 'experiments' | 'experimentArms', operations: Row[], summary: string, changes: string[], expected?: string[]): ExperimentPlan {
+  private mutation(selected: string, service: 'experiments' | 'experimentArms', operations: Row[], summary: string, changes: string[]): WritePlan {
     return { summary, changes, coercions: [], budgetDeltas: [], notes: ['Native validateOnly previews make no changes. Experiment removal/arm removal may also remove their draft or treatment copies; control campaigns are preserved.', 'Metadata and draft setup are separate from serving. Native type/state/date restrictions remain authoritative.'], execute: async validateOnly => {
       const result = await this.client.mutate(selected, service, operations, { validateOnly });
       if (validateOnly) return [];
       const ids = result.results?.map(value => value.resourceName);
       if (!ids || ids.length !== operations.length || ids.some((value, index) => {
-        const operation = operations[index]!, target = expected?.[index] ?? object(operation.update).resourceName ?? operation.remove;
+        const operation = operations[index]!, target = object(operation.update).resourceName ?? operation.remove;
         const armExperiment = String(object(operation.create).experiment ?? '').split('/').at(-1);
         const pattern = service === 'experiments' ? `^customers/${selected}/experiments/[1-9]\\d*$` : `^customers/${selected}/experimentArms/${target ? '[1-9]\\d*' : armExperiment}~[1-9]\\d*$`;
         return typeof value !== 'string' || !new RegExp(pattern).test(value) || target !== undefined && value !== target;
@@ -164,25 +154,24 @@ export class GoogleExperimentService {
     if (after.some(value => forcePaused && value.campaign.status !== 'PAUSED' || value.budget_micros > treatmentBounds[drafts.indexOf(String(value.campaign.resourceName))]!)) throw new AdportError('PROVIDER_ERROR', 'google: copied draft status or budget exceeds the approved plan; the experiment remains unscheduled', { resource_ids: drafts });
     return drafts;
   }
-  async plan(op: WriteOperation, guard: WriteGuard): Promise<ExperimentPlan> {
+  async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan> {
     if (!GOOGLE_EXPERIMENT_WRITES.has(op.tool) || op.provider !== 'google' || op.kind !== kinds[op.tool as keyof typeof kinds]) throw new AdportError('INVALID_INPUT', 'google: invalid experiment operation kind');
     const selected = normalizeCustomerId(op.accountId);
     if (op.tool === 'google_create_experiment') return this.create(selected, create.parse(op.payload), guard);
     if (['google_add_experiment_arms', 'google_update_experiment_arms', 'google_remove_experiment_arms'].includes(op.tool)) return this.changeArms(selected, op, guard);
     const input = op.tool === 'google_update_experiment' ? update.parse(op.payload) : op.tool === 'google_graduate_experiment' ? graduate.parse(op.payload) : ['google_schedule_experiment', 'google_promote_experiment'].includes(op.tool) ? action.parse(op.payload) : z.object(experimentRef).strict().parse(op.payload);
     const context = await this.checked(selected, input), experiment = context.experiment!, resource = String(experiment.resourceName);
-    if (op.tool === 'google_remove_experiment') return this.mutation(selected, 'experiments', [{ remove: resource }], `Remove Google experiment “${String(experiment.name)}”`, [`- ${resource}; arms ${context.arms!.map(value => value.resourceName).join(', ')}. Native removal may also remove its draft/treatment copies; base campaigns are retained.`], [resource]);
+    if (op.tool === 'google_remove_experiment') return this.mutation(selected, 'experiments', [{ remove: resource }], `Remove Google experiment “${String(experiment.name)}”`, [`- ${resource}; arms ${context.arms!.map(value => value.resourceName).join(', ')}. Native removal may also remove its draft/treatment copies; base campaigns are retained.`]);
     if (op.tool === 'google_update_experiment') {
       const { experiment_id: _id, expected_experiment_hash: _hash, ...settings } = update.parse(input), fields = this.fields(settings), masks = Object.keys(settings).filter(key => settings[key as keyof typeof settings] !== undefined);
       const start = fields.startDate ?? experiment.startDate, end = fields.endDate ?? experiment.endDate;
       if (typeof start === 'string' && typeof end === 'string' && start > end) throw new AdportError('INVALID_INPUT', 'google: end date precedes start date');
-      const plan = this.mutation(selected, 'experiments', [{ update: { resourceName: resource, ...fields }, updateMask: masks.join(',') }], `Update Google experiment “${String(experiment.name)}”`, masks.map(key => `~ ${key}: ${JSON.stringify(experiment[camel(key)] ?? null)} → ${JSON.stringify(fields[camel(key)])}`), [resource]);
+      const plan = this.mutation(selected, 'experiments', [{ update: { resourceName: resource, ...fields }, updateMask: masks.join(',') }], `Update Google experiment “${String(experiment.name)}”`, masks.map(key => `~ ${key}: ${JSON.stringify(experiment[camel(key)] ?? null)} → ${JSON.stringify(fields[camel(key)])}`));
       return { ...plan, fieldChanges: masks.map(key => ({ field: key, before: JSON.stringify(experiment[camel(key)] ?? null), after: JSON.stringify(fields[camel(key)]) })) };
     }
     if (op.tool === 'google_schedule_experiment' && guard.forcePausedCreation) throw new AdportError('POLICY_VIOLATION', 'google: ScheduleExperiment can materialize serving campaigns and exposes no paused-creation flag. paused_creation blocks this native active workflow; no schedule request was sent.');
     const methods = { google_schedule_experiment: 'scheduleExperiment', google_end_experiment: 'endExperiment', google_promote_experiment: 'promoteExperiment', google_graduate_experiment: 'graduateExperiment' } as const;
     const method = methods[op.tool as keyof typeof methods];
-    if (!method) throw new AdportError('INVALID_INPUT', 'google: unsupported experiment lifecycle action');
     let payload: Row = {}, deltas: WritePreview['budgetDeltas'] = [];
     if (op.tool === 'google_graduate_experiment') {
       const value = graduate.parse(input), target = `customers/${selected}/campaigns/${value.campaign_id}`, campaign = context.campaigns!.find(value => value.campaign.resourceName === target), treatmentNames = context.arms!.filter(value => !value.control).flatMap(value => list(value.campaigns));
@@ -208,7 +197,7 @@ export class GoogleExperimentService {
     } };
   }
 
-  private async create(selected: string, input: z.infer<typeof create>, guard: WriteGuard): Promise<ExperimentPlan> {
+  private async create(selected: string, input: z.infer<typeof create>, guard: WriteGuard): Promise<WritePlan> {
     const context = await this.context({ account_id: selected, base_campaign_id: input.base_campaign_id }), base = context.base_campaign!;
     if (context.base_snapshot_hash !== input.expected_base_hash) throw new AdportError('PENDING_MISMATCH', 'google: experiment base campaign or budget changed; read its context again');
     const channels: Record<z.infer<typeof systemType>, string[]> = { SEARCH_CUSTOM: ['SEARCH'], DISPLAY_CUSTOM: ['DISPLAY'], HOTEL_CUSTOM: ['HOTEL'], YOUTUBE_CUSTOM: ['VIDEO', 'DEMAND_GEN'], PMAX_REPLACEMENT_SHOPPING: ['SHOPPING'] };
@@ -251,7 +240,7 @@ export class GoogleExperimentService {
   private validArms(arms: Row[]) {
     if (arms.length && (arms.filter(value => value.control).length !== 1 || arms.reduce((sum, value) => sum + Number(value.trafficSplit), 0) !== 100 || new Set(arms.map(value => value.name)).size !== arms.length)) throw new AdportError('INVALID_INPUT', 'google: final arm set must have one control, unique names and traffic totaling 100');
   }
-  private async changeArms(selected: string, op: WriteOperation, guard: WriteGuard): Promise<ExperimentPlan> {
+  private async changeArms(selected: string, op: WriteOperation, guard: WriteGuard): Promise<WritePlan> {
     const input = op.tool === 'google_add_experiment_arms' ? addArms.parse(op.payload) : op.tool === 'google_remove_experiment_arms' ? removeArms.parse(op.payload) : patchArms.parse(op.payload), context = await this.checked(selected, input), experiment = context.experiment!, arms = context.arms!;
     if (experiment.status !== 'SETUP' || !systemType.safeParse(experiment.type).success) throw new AdportError('INVALID_INPUT', 'google: arm setup tools require an unscheduled system-managed SETUP experiment');
     const patches = 'existing_arms' in input ? input.existing_arms : 'remaining_arms' in input ? input.remaining_arms : input.arms;

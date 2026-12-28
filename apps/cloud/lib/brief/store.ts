@@ -1,11 +1,10 @@
 import 'server-only';
 import type postgres from 'postgres';
-import { activeFreeze, AdportError, BRIEF_LIMITS, dailyBudgetChange, monthProgress, type BriefBudgetView, type BriefFreeze, type BriefGoal, type BriefNoteAddInput, type BriefRulesSaveInput, type BriefSaveInput, type BriefView, type ProjectRules, type WritePreview } from '@adport/core';
+import { activeFreeze, AdportError, BRIEF_LIMITS, canonicalAccountId, dailyBudgetChange, monthProgress, type BriefBudgetView, type BriefFreeze, type BriefGoal, type BriefNoteAddInput, type BriefNoteView, type BriefRulesSaveInput, type BriefSaveInput, type BriefView, type ProjectRules, type WritePreview } from '@adport/core';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
 import { getDashboardEntitlement } from '../billing/usage';
 import { canWriteOnPlan } from '../billing/plans';
-import { canonicalAccountId } from '../connections/account-scope';
 import { isAdPlatform, providerLabel } from '../connections/providers';
 import { emailReady } from '../email/send';
 import { formatMetric, isMoney, METRIC_LABELS } from '../monitoring/options';
@@ -48,10 +47,9 @@ const readBudgets = (projectId: string, sql: Sql) => sql<BudgetRow[]>`select id,
 const inScope = (provider: string | null, scope: PlatformScope) => !scope || provider === null || scope.includes(provider);
 const planned = (row: BudgetRow): PlannedAmount => ({ provider: row.provider, ad_account_id: row.accountId, currency: row.currency, amount: row.amount });
 
-export interface BriefNoteRow { id: string; date: string; text: string; author: string | null }
-async function readNotes(projectId: string, limit: number, search: string | undefined, sql: Sql): Promise<{ notes: BriefNoteRow[]; total: number }> {
+async function readNotes(projectId: string, limit: number, search: string | undefined, sql: Sql): Promise<{ notes: BriefNoteView[]; total: number }> {
   const filter = search ? sql`and note.body ilike ${`%${search.replace(/[\\%_]/g, '\\$&')}%`}` : sql``;
-  const rows = await sql<Array<BriefNoteRow & { total: number }>>`
+  const rows = await sql<Array<BriefNoteView & { total: number }>>`
     select note.id, note.noted_on::text as date, note.body as text, member.email as author, count(*) over ()::int as total
     from private.brief_notes note left join private.organization_member_directory(${projectId}) member on member.user_id = note.created_by
     where note.organization_id = ${projectId} ${filter} order by note.noted_on desc, note.created_at desc limit ${limit}`;

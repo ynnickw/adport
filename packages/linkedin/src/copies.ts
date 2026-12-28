@@ -1,9 +1,9 @@
-import { AdportError, type CopySource, type CopyTarget } from '@adport/core';
+import { AdportError, invalid, type CopySource, type CopyTarget } from '@adport/core';
 import { z } from 'zod';
 import type { LinkedInAdsClient } from './client.js';
 import { creativeUrn } from './creative-tools.js';
 import { decimalToMicros, type LinkedInAdsProvider } from './provider.js';
-import { groupSchema, linkedinId, moneySchema, NON_DISCRIMINATION_NOTICE, NON_POLITICAL_CONSENT } from './schemas.js';
+import { groupSchema, linkedinId, moneySchema, NON_DISCRIMINATION_NOTICE, NON_POLITICAL_CONSENT, sponsoredAccountUrn } from './schemas.js';
 
 type Row = Record<string, unknown>;
 type Campaign = Awaited<ReturnType<LinkedInAdsProvider['getCampaign']>>;
@@ -22,7 +22,6 @@ const DERIVED = ['contentAuthor', 'directSponsoredContent', 'preEventRegistratio
 const GONE = ['ARCHIVED', 'CANCELED', 'CANCELLED', 'PENDING_DELETION', 'REMOVED'];
 const STATEMENT = `The copy repeats this statement to LinkedIn: ${NON_POLITICAL_CONSENT}`;
 
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
 const isSet = (value: unknown) => value !== undefined && value !== null && value !== '' && !(Array.isArray(value) && !value.length);
 const pick = (value: unknown, keys: readonly string[]) => { const row = value as Row; return Object.fromEntries(keys.filter(key => isSet(row[key])).map(key => [key, row[key]])); };
 const last = (urn: string) => urn.split(':').at(-1)!;
@@ -36,7 +35,7 @@ const sharedGroup = groupSchema.extend({ buyingType: z.string().nullish(), total
 export function linkedinCopies(client: Pick<LinkedInAdsClient, 'get' | 'create' | 'createCreative' | 'setCampaignConversion'>, provider: LinkedInAdsProvider): (accountId: string) => CopyTarget {
   return accountId => {
     let root: string | undefined, draftAccount = false;
-    const drafts = new Set<string>(), unnamed = new Set<string>(), account = `urn:li:sponsoredAccount:${accountId}`;
+    const drafts = new Set<string>(), unnamed = new Set<string>(), account = sponsoredAccountUrn(accountId);
     // Core reads everything again when the copy is approved.
     const mark = (set: Set<string>, id: string, on: boolean) => { if (on) set.add(id); else set.delete(id); };
 

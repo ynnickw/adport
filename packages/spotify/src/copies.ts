@@ -1,4 +1,4 @@
-import { AdportError, type CopySource, type CopyTarget } from '@adport/core';
+import { AdportError, invalid, type CopySource, type CopyTarget } from '@adport/core';
 import type { SpotifyAdsClient } from './client.js';
 import { draftResponse } from './creative-schemas.js';
 import type { SpotifyCreativeService } from './creatives.js';
@@ -11,7 +11,6 @@ const GEO = ['country_code', 'country_codes', 'city_ids', 'postal_code_ids', 're
 const AD = ['advertiser_name', 'tagline', 'assets', 'call_to_action', 'third_party_tracking'] as const;
 const ENTITY = { campaign: 'campaigns', ad_group: 'ad_sets', ad: 'ads' } as const;
 
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
 const isSet = (value: unknown) => value !== undefined && value !== null && value !== '' && value !== 'UNSET' && !(Array.isArray(value) && !value.length);
 const pick = (value: unknown, keys: readonly string[]) => { const row = (value ?? {}) as Row; return Object.fromEntries(keys.filter(key => isSet(row[key])).map(key => [key, row[key]])); };
 const unknown = (value: unknown, keys: readonly string[]) => Object.entries((value ?? {}) as Row).filter(([key, item]) => isSet(item) && !keys.includes(key)).map(([key]) => key);

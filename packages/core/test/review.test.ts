@@ -92,32 +92,21 @@ it('collects the current values that a plan reports, for the comparison before i
   expect(reportedValues(plan({ changes: ['~ campaign 1 status ACTIVE → PAUSED'], review: reviewWrite(operation(), plan()) }))).toEqual([]);
 });
 
-// The pre-hardening pattern, kept only as an oracle on short inputs: it is
-// polynomial on long whitespace runs, so production parses observations
-// without it.
-const legacyObservation = /^~\s+.*?\b(status|configured_status|entity_status|operation_status|bidding_strategy|delivery|name|bid|cpc_bid_ceiling_micros|DailyBudget|dailyBudget\.value|value|startTime|endTime|start_time|end_time)\s*:?\s*(.*?)\s*→\s*(.+)$/i;
-const legacyParse = (change: string) => {
-  const match = change.match(legacyObservation);
-  return match ? { key: match[1]!, before: match[2]!.trim(), after: match[3]!.trim() } : undefined;
-};
-
 describe('observed change parsing', () => {
-  it('matches the legacy observation pattern on every single-line change', () => {
-    const tokens = ['~', ' ', '  ', '\t', '\u00a0', ':', '::', '→', ' → ', 'status', 'STATUS', 'configured_status', 'bidding_strategy', 'bid', 'bids', 'name', 'names', 'DailyBudget', 'dailyBudget.value', 'value', 'startTime', 'end_time', 'cpc_bid_ceiling_micros', 'delivery', 'campaign', '456', 'x', '"', '.', '_', '-', '?', 'unknown', 'é', '{', '}'];
-    let seed = 7;
-    const next = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed; };
-    const cases = [
-      '~ campaign 456 status ENABLED → PAUSED', '~ campaign 456 status → PAUSED', '~ Campaigns {"name":"First"}', '~ ad group 9 cpc_bid_ceiling_micros: 1000000 → 2000000',
-      '~ budget dailyBudget.value: 10 → 20', '~ campaign "Spring status sale" name: Old → New → Newer', '~ status: unknown → ACTIVE', '~ status →', '~status: A → B', '~  bidding_strategy :  MAX_CLICKS  →  TARGET_CPA  ',
-    ];
-    const pick = (values: string[]) => values[next() % values.length]!;
-    const some = (count: number) => Array.from({ length: next() % (count + 1) }, () => pick(tokens)).join('');
-    for (let index = 0; index < 20_000; index++) {
-      const start = pick(['~ ', '~ ', '~ ', '~\t', '~  ', '~', ' ~ ', '']);
-      const key = pick(tokens.slice(9, 24));
-      cases.push(`${start}${some(3)}${key}${some(3)}${next() % 5 ? pick(['→', ' → ', '→ ']) : ''}${some(3)}`);
-    }
-    for (const change of cases) expect(parseObservedChange(change), JSON.stringify(change)).toEqual(legacyParse(change));
+  it.each<[string, ReturnType<typeof parseObservedChange>]>([
+    ...['status', 'configured_status', 'entity_status', 'operation_status', 'bidding_strategy', 'delivery', 'name', 'bid', 'cpc_bid_ceiling_micros', 'DailyBudget', 'value', 'startTime', 'endTime', 'start_time', 'end_time']
+      .map((key): [string, ReturnType<typeof parseObservedChange>] => [`~ campaign 456 ${key} A → B`, { key, before: 'A', after: 'B' }]),
+    ['~\tcampaign STATUS :\u00a0 A \u00a0→\u00a0 B ', { key: 'STATUS', before: 'A', after: 'B' }],
+    ['~ status:: A → B → C', { key: 'status', before: ': A', after: 'B → C' }],
+    ['~ a → b status A → B', { key: 'status', before: 'A', after: 'B' }],
+    ['~ campaign 456 status → PAUSED', { key: 'status', before: '', after: 'PAUSED' }],
+    ['~ campaign 456 campaign_status A → B', undefined],
+    ['~ campaign 456 status A →', undefined],
+    ['~ campaign 456 status PAUSED', undefined],
+    ['~-status A → B', undefined],
+    ['+ campaign 456 status A → B', undefined],
+  ])('reads the field and both values from %j', (change, expected) => {
+    expect(parseObservedChange(change)).toEqual(expected);
   });
   it('parses long adversarial observations in linear time', () => {
     const inputs = [

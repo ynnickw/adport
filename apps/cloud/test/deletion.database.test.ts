@@ -19,7 +19,8 @@ import { loginUsedElsewhere } from '@/lib/connections/shared-login';
 import { closeDbForTests, db } from '@/lib/db';
 import { editingMemberCapacity } from '@/lib/organizations/member-capacity';
 import { createOrganization, createProject, leaveCompany, saveOrganizationMember } from '@/lib/organizations/workspaces';
-import { createApiKey, resolveMembership, upsertProviderConnection } from '@/lib/repository';
+import { connectProvider } from './connect-provider';
+import { createApiKey, resolveMembership } from '@/lib/repository';
 import type { CloudProvider, ProviderCredentialMap } from '@/lib/types';
 
 const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
@@ -42,7 +43,7 @@ describeDatabase('deleting projects and organizations', () => {
     return POST(new Request('https://app.adport.test/api/deletion', { method: 'POST', body: JSON.stringify({ organization_id: projectId, confirmation: 'DELETE' }) }));
   };
   const connect = <P extends CloudProvider>(organizationId: string, provider: P, credential: ProviderCredentialMap[P], userId = owner) =>
-    upsertProviderConnection({ organizationId, userId, provider, credential });
+    connectProvider({ organizationId, userId, provider, credential });
   async function payingOrganization() {
     const id = await createOrganization(owner, 'Paying organization');
     const customer = `cus_${randomUUID()}`;

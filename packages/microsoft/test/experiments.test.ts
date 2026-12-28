@@ -1,27 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { WriteOperation } from '@adport/core';
-import { MicrosoftAdsClient } from '../src/client.js';
 import { MicrosoftAdsProvider } from '../src/provider.js';
 import { microsoftTools } from '../src/tools.js';
+import { fakeMicrosoft, op as operation, type Call, type Row } from './fake-microsoft.js';
 
 // Official MicrosoftDocs/Advertising@fdee2fcf experiment REST contracts:
 // required Active setup -> async Creating, inherited base settings, coupled deletion.
-type Row = Record<string, unknown>;
-type Call = { path: string; method: string; body: Row; headers: RequestInit['headers'] };
 const account = '777', guard = { forcePausedCreation: true };
 const start = { Day: 10, Month: 11, Year: 2026 }, end = { Day: 17, Month: 11, Year: 2026 };
 const experiment = (extra: Row = {}): Row => ({ Id: '900', BaseCampaignId: '123', ExperimentCampaignId: '124', Name: 'Experiment', ExperimentStatus: 'Scheduled', ExperimentType: 'TrafficBased', TrafficSplitPercent: 50, StartDate: start, EndDate: end, ...extra });
-const operation = (tool: string, payload: Row, kind: WriteOperation['kind'] = 'update'): WriteOperation => ({ tool, provider: 'microsoft', accountId: account, payload, kind });
 function fixture(override?: (call: Call) => unknown) {
-  const calls: Call[] = [], base: Row = { Id: '123', Name: 'Base campaign', Status: 'Paused', DailyBudget: 10, BudgetType: 'DailyBudgetStandard', BudgetId: null, CampaignType: 'Search', SubType: null, ExperimentId: null, TimeZone: 'PacificTimeUSCanadaTijuana', Settings: [] };
+  const base: Row = { Id: '123', Name: 'Base campaign', Status: 'Paused', DailyBudget: 10, BudgetType: 'DailyBudgetStandard', BudgetId: null, CampaignType: 'Search', SubType: null, ExperimentId: null, TimeZone: 'PacificTimeUSCanadaTijuana', Settings: [] };
   const state = { campaigns: [base], experiments: [] as Row[], createBranch: false };
-  const client = new MicrosoftAdsClient({ developerToken: 'fixture-dev', clientId: 'fixture-client', refreshToken: 'fixture-refresh' }, undefined, async (input, init = {}) => {
-    const url = new URL(String(input));
-    if (url.hostname === 'login.microsoftonline.com') return Response.json({ access_token: 'fixture-token', expires_in: 3600 });
-    const call = { path: url.pathname.replace(/^.*\/v13\//, ''), method: init.method ?? 'POST', body: JSON.parse(String(init.body ?? '{}')) as Row, headers: init.headers }; calls.push(call);
-    const custom = override?.(call); if (custom !== undefined) return Response.json(custom);
-    if (call.path === 'User/Query') return Response.json({ User: { Id: '1' } });
-    if (call.path === 'Accounts/Search') return Response.json({ Accounts: [{ Id: account, ParentCustomerId: '9001', CurrencyCode: 'USD' }] });
+  const { client, calls } = fakeMicrosoft({ accounts: () => [{ Id: account, ParentCustomerId: '9001', CurrencyCode: 'USD' }], override }, call => {
     if (call.path === 'Campaigns/QueryByAccountId') return Response.json({ Campaigns: state.campaigns });
     if (call.path === 'Campaigns/QueryByIds') return Response.json({ Campaigns: (call.body.CampaignIds as string[]).map(Id => state.campaigns.find(row => row.Id === Id) ?? null) });
     if (call.path === 'Experiments/QueryByIds') return Response.json({ Experiments: call.body.ExperimentIds === null ? state.experiments.filter(row => !['Ended', 'Deleted'].includes(String(row.ExperimentStatus))) : (call.body.ExperimentIds as string[]).map(Id => state.experiments.find(row => row.Id === Id) ?? null), PartialErrors: [] });

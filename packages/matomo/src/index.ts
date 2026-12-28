@@ -23,8 +23,5 @@ export async function resolveMatomoCredentials(store: CredentialStore): Promise<
 export async function createMatomoModule(store: CredentialStore): Promise<ProviderModule | undefined> {
   const credentials = await resolveMatomoCredentials(store);
   if (!credentials) return undefined;
-  let client: MatomoClient;
-  try { client = new MatomoClient(credentials); } catch { return undefined; }
-  const provider = new MatomoProvider(client);
-  return { provider, tools: [] };
+  return { provider: new MatomoProvider(new MatomoClient(credentials)), tools: [] };
 }

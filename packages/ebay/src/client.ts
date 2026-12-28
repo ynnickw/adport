@@ -1,5 +1,5 @@
 import { gunzipSync } from 'node:zlib';
-import { AdportError, isRefusedStatus, statusCode, trackWriteRequest } from '@adport/core';
+import { AdportError, isRefusedStatus, OAuthGrant, statusCode, trackWriteRequest, type OAuthToken } from '@adport/core';
 import { z } from 'zod';
 
 // OAuth contract verified 2026-12 against
@@ -176,8 +176,7 @@ const REFUSALS: Record<number, string> = {
 };
 
 export class EbayClient {
-  private token?: { value: string; expiresAt: number };
-  private refreshing?: Promise<string>;
+  private readonly grant: OAuthGrant;
   readonly environment: EbayEnvironment;
   constructor(private readonly credentials: EbayCredentials, private readonly fetchImpl: typeof fetch = fetch,
     private readonly sleep: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms))) {
@@ -185,6 +184,7 @@ export class EbayClient {
       throw new AdportError('INVALID_INPUT', 'ebay: client ID, client secret and refresh token are required');
     }
     this.environment = credentials.environment ?? 'production';
+    this.grant = new OAuthGrant(credentials.refreshToken, refreshToken => this.refresh(refreshToken));
   }
 
   wait(ms: number): Promise<void> { return this.sleep(ms); }
@@ -221,7 +221,7 @@ export class EbayClient {
   }
 
   private redact(value: string): string {
-    const secrets = [this.credentials.clientSecret, this.credentials.refreshToken, this.token?.value].filter((secret): secret is string => Boolean(secret));
+    const secrets = [this.credentials.clientSecret, this.credentials.refreshToken, this.grant.token?.access_token].filter((secret): secret is string => Boolean(secret));
     return secrets.reduce((text, secret) => text.replaceAll(secret, '[redacted]'), value).slice(0, 1000);
   }
 
@@ -242,7 +242,7 @@ export class EbayClient {
 
   private async raw(api: EbayApi, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, request: EbayRequest, accept: string, retry = true): Promise<Response> {
     const url = this.url(api, path, request.params);
-    const token = await this.accessToken();
+    const token = await this.grant.accessToken();
     // Reports are requested with POST and change nothing.
     const refuse = method === 'GET' || path === 'ad_report_task' ? undefined : trackWriteRequest();
     let response: Response;
@@ -263,7 +263,7 @@ export class EbayClient {
     }
     // eBay rejects an expired User access token with 401 before acting, so one refresh and retry is safe.
     if (response.status === 401 && retry) {
-      if (this.token?.value === token) this.token = undefined;
+      if (this.grant.token?.access_token === token) this.grant.token = undefined;
       refuse?.([statusCode(401)]);
       return this.raw(api, method, path, request, accept, false);
     }
@@ -286,18 +286,11 @@ export class EbayClient {
     });
   }
 
-  private async accessToken(): Promise<string> {
-    if (this.token && this.token.expiresAt > Date.now() + 60_000) return this.token.value;
-    this.refreshing ??= this.refresh().finally(() => { this.refreshing = undefined; });
-    return this.refreshing;
-  }
-
-  private async refresh(): Promise<string> {
+  private async refresh(refreshToken: string): Promise<OAuthToken> {
     // eBay does not rotate refresh tokens; the refresh response carries only the new access token.
-    const token = await tokenRequest(this.credentials, new URLSearchParams({
-      grant_type: 'refresh_token', refresh_token: this.credentials.refreshToken, scope: EBAY_SCOPES.join(' '),
+    const { access_token, expires_in } = await tokenRequest(this.credentials, new URLSearchParams({
+      grant_type: 'refresh_token', refresh_token: refreshToken, scope: EBAY_SCOPES.join(' '),
     }), this.fetchImpl);
-    this.token = { value: token.access_token, expiresAt: Date.now() + token.expires_in * 1000 };
-    return token.access_token;
+    return { access_token, expires_in };
   }
 }

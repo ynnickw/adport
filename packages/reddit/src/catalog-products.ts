@@ -1,6 +1,5 @@
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { AdportError, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, canonicalHash as digest, canonicalJson as canonical, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import type { RedditAdsClient } from './client.js';
 import type { RedditCatalogService } from './catalogs.js';
 import { redditCatalogId } from './catalog-access.js';
@@ -9,12 +8,9 @@ import { catalogProduct, completeCatalogProduct, productContext, productsCreate,
 import { productId } from './catalog-content-schemas.js';
 
 type Scope = z.infer<typeof catalogInput>;
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<WriteResult> };
 const nativeProduct = z.object({ id: productId, reddit: z.object({ id: redditCatalogId.optional(), catalog_id: redditCatalogId }).passthrough() }).catchall(z.json());
 type Product = z.infer<typeof nativeProduct>;
 const keys = new Set(Object.keys(catalogProduct.shape));
-const canonical = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
-const digest = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex');
 const config = (row: Product) => Object.fromEntries(Object.entries(row).filter(([key]) => keys.has(key)));
 const snapshot = (row: Product) => ({ ...config(row), reddit_id: row.reddit.id, created_at: row.created_at, modified_at: row.modified_at, unknown: Object.fromEntries(Object.entries(row).filter(([key]) => !keys.has(key) && !['reddit', 'created_at', 'modified_at'].includes(key))) });
 const normalized = (row: Record<string, unknown>) => Object.fromEntries(Object.entries(row).filter(([, value]) => value != null));
@@ -48,7 +44,7 @@ export class RedditCatalogProducts {
     const input = productContext.parse(value), selected = { account_id: input.account_id, business_id: input.business_id, catalog_id: input.catalog_id }, result = await this.selection(selected, input.product_ids);
     return { selection_hash: result.selection_hash, records: input.product_ids.map(id => { const row = result.products.find(row => row.id === id);return { id, name: typeof row?.title === 'string' ? row.title : id, state: row ? 'Present' : 'Absent' }; }), products: result.products.map(row => ({ ...config(row), reddit_id: row.reddit.id })), missing_product_ids: input.product_ids.filter(id => !result.products.some(row => row.id === id)), complete: true, truncated: false, notes: ['External product SKUs are distinct from Reddit-assigned internal product IDs. The hash binds this exact account/Business/catalog and exhausted selected-product snapshot; it is not a frozen global inventory.', ...notes] };
   }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const create = op.tool === 'reddit_create_catalog_products', update = op.tool === 'reddit_update_catalog_products', remove = op.tool === 'reddit_delete_catalog_products';
     if (op.provider !== 'reddit' || !(create && op.kind === 'create' || update && op.kind === 'update' || remove && op.kind === 'remove')) throw new AdportError('INVALID_INPUT', 'Reddit product operation/provider kind mismatch.');
     const input = create ? productsCreate.parse(op.payload) : update ? productsUpdate.parse(op.payload) : productsDelete.parse(op.payload), scope = { account_id: op.accountId, business_id: input.business_id, catalog_id: input.catalog_id }, ids = 'products' in input ? input.products.map(row => row.id) : input.product_ids;

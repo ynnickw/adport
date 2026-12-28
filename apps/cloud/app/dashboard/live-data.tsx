@@ -29,7 +29,7 @@ function partial(data: Summary) {
 }
 
 /** The Overview with its report. The period and currency of the whole page stand in its header, above `children`. */
-export function LiveData({ organizationId, connected, initialRange = 'last_7_days', children }: { organizationId: string; connected: boolean; initialRange?: OverviewRange; children?: ReactNode }) {
+export function LiveData({ organizationId, initialRange = 'last_7_days', children }: { organizationId: string; initialRange?: OverviewRange; children?: ReactNode }) {
   const [range, setRange] = useState<OverviewRange>(initialRange);
   const rangeQuery = overviewRangeParams(range).toString();
   const [result, setResult] = useState<{ query: string; data: Summary }>();
@@ -40,7 +40,6 @@ export function LiveData({ organizationId, connected, initialRange = 'last_7_day
   const [groupKey, setGroupKey] = useState('');
   useEffect(() => {
     setFailure(undefined);
-    if (!connected) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       controller.abort();
@@ -55,7 +54,7 @@ export function LiveData({ organizationId, connected, initialRange = 'last_7_day
         if (!controller.signal.aborted) setFailure({ query: rangeQuery, message: reason instanceof Error ? reason.message : 'Unable to load campaign data.' });
       }).finally(() => clearTimeout(timer));
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [connected, organizationId, rangeQuery, attempt]);
+  }, [organizationId, rangeQuery, attempt]);
 
   function changeRange(next: OverviewRange) {
     setRange(next);
@@ -85,7 +84,7 @@ export function LiveData({ organizationId, connected, initialRange = 'last_7_day
   const group = groups.find(item => item.key === groupKey) ?? groups[0];
   const rows = (summary?.rows ?? []).filter(row => !group || (group.currency ? row.currency === group.currency : group.accounts.some(account => account.provider === row.provider && account.account_id === row.accountId)));
   const totals = group?.metrics;
-  const loading = connected && !summary && !error;
+  const loading = !summary && !error;
   const compared = comparison?.source === summary ? comparison : undefined;
   const prior = compared?.prior?.summary?.groups.find(item => item.key === group?.key && item.currency === group?.currency);
   const change = (key: 'spend' | 'clicks' | 'conversions' | 'roas') =>
@@ -117,7 +116,7 @@ export function LiveData({ organizationId, connected, initialRange = 'last_7_day
       {loading ? <div className="card-body"><LoadingStatus className="sr-only">Loading campaign activity…</LoadingStatus><SkeletonRows /></div>
         : error ? <div className="empty"><h3>Campaign activity unavailable</h3><Button type="button" className="button secondary small" onClick={() => { setFailure(undefined); setAttempt(current => current + 1); }}>Retry report</Button></div>
         : rows.length === 0 ? <Empty title={summary && partial(summary) ? 'No rows from available sources' : 'No campaign activity in this range'} copy={summary && partial(summary) ? 'Some data could not be read. Check your connections.' : 'Try a different date range or check that your ad accounts are enabled.'} />
-        : <><CampaignTable rows={rows.slice(0, 12)} responsive />{rows.length > 12 ? <div className="table-footnote">{`Showing 12 of ${rows.length} loaded campaigns${group?.currency ? ` in ${group.currency}` : ''}`}</div> : null}</>}
+        : <><CampaignTable rows={rows.slice(0, 12)} />{rows.length > 12 ? <div className="table-footnote">{`Showing 12 of ${rows.length} loaded campaigns${group?.currency ? ` in ${group.currency}` : ''}`}</div> : null}</>}
     </section>
   </>;
 }

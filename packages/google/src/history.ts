@@ -1,11 +1,7 @@
-import { AdportError, defineTool, type AnyToolDefinition } from '@adport/core';
+import { AdportError, type AnyToolDefinition, asRecord as object, defineTool, historyChange, historyOutput } from '@adport/core';
 import { z } from 'zod';
-import { normalizeCustomerId, type GoogleAdsRestClient } from './client.js';
+import { normalizeCustomerId, text, type GoogleAdsRestClient, type Row } from './client.js';
 import type { GoogleAdsProvider } from './provider.js';
-
-type Row = Record<string, unknown>;
-const text = (value: unknown): string => typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '';
-const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 
 const DAY_MS = 86_400_000, KEPT_DAYS = 30, MAX_TEXT = 400;
 const KINDS = {
@@ -36,12 +32,9 @@ const input = z.object({
   limit: z.number().int().min(1).max(200).default(50),
   cursor: z.string().max(100).optional(),
 }).refine(value => !(value.campaign_id && value.ad_group_id), 'Choose campaign_id or ad_group_id');
-const change = z.object({
-  time: z.string(), by: z.string(), with: z.string().optional(), change: z.string(), object: z.string(), id: z.string().optional(), name: z.string().optional(),
-  campaign: z.string().optional(), ad_group: z.string().optional(), before: z.string().optional(), after: z.string().optional(),
-});
+const change = historyChange.extend({ object: z.string(), campaign: z.string().optional(), ad_group: z.string().optional() });
 type Change = z.infer<typeof change>;
-const output = z.object({ changes: z.array(change), time_zone: z.string(), since: z.string(), until: z.string(), truncated: z.boolean(), next_cursor: z.string().optional() });
+const output = historyOutput.extend({ changes: z.array(change) });
 
 const FIELDS = ['change_date_time', 'change_resource_type', 'change_resource_name', 'client_type', 'user_email', 'old_resource', 'new_resource', 'resource_change_operation', 'changed_fields'].map(field => `change_event.${field}`).join(', ');
 const CURSOR = /^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\|(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d{1,6})?)\|(\d{1,4})$/;

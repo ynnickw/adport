@@ -23,9 +23,6 @@ type Budget = BriefView['budgets'][number];
 type Form = 'budgets' | 'goals' | 'rules' | 'background' | 'agent';
 const NOTES_SHOWN = 10;
 
-/** Rendered in the project's time zone, so server and browser agree. */
-const when = dateAndTime;
-
 function agentPrompt(projectId: string, canEditRules: boolean) {
   return [
     `Use Adport MCP to fill in the project brief for project ${projectId}. Never change my campaigns.`,
@@ -181,7 +178,7 @@ function BudgetRow({ budget, name, logo, timeZone }: { budget: Budget; name: str
   const [label, tone] = PACE_STATUS[budget.status];
   const { amount, spent, projected, currency } = budget;
   const width = (value: number) => `${Math.min(100, value / amount * 100)}%`;
-  const checked = budget.checked_at && when(budget.checked_at, timeZone);
+  const checked = budget.checked_at && dateAndTime(budget.checked_at, timeZone);
   const stale = budget.status === 'error';
   const amountOrNA = (value: number | null) => value === null ? 'N/A' : money(value, currency);
   const identity = <span className="monitoring-identity">{logo}<span><strong>{name}</strong><span className="cell-sub">{money(amount, currency)} a month</span></span></span>;

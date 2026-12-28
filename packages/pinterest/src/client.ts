@@ -1,4 +1,4 @@
-import { AdportError, isRefusedStatus, statusCode, trackWriteRequest } from '@adport/core';
+import { AdportError, asRecord, isRecord as isObject, isRefusedStatus, OAuthGrant, oauthTokenSchema, requestOAuthToken, statusCode, trackWriteRequest } from '@adport/core';
 import { z } from 'zod';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
@@ -22,11 +22,7 @@ export interface PinterestCredentials {
   refreshToken: string;
   onRefreshToken?: (refreshToken: string) => Promise<void>;
 }
-const tokenSchema = z.object({
-  access_token: z.string().min(1), expires_in: z.number().positive(),
-  refresh_token: z.string().min(1).optional(),
-  scope: z.string().optional(),
-});
+const tokenSchema = oauthTokenSchema.extend({ scope: z.string().optional() });
 
 export function buildPinterestAuthUrl(clientId: string, redirectUri: string, state: string, options: PinterestAuthorizationOptions = {}): string {
   return `https://www.pinterest.com/oauth/?${new URLSearchParams({
@@ -34,21 +30,8 @@ export function buildPinterestAuthUrl(clientId: string, redirectUri: string, sta
   })}`;
 }
 
-async function tokenRequest(credentials: Pick<PinterestCredentials, 'clientId' | 'clientSecret'>, body: URLSearchParams, fetchImpl: typeof fetch) {
-  const response = await fetchImpl(PINTEREST_TOKEN_URL, {
-    method: 'POST', headers: {
-      authorization: `Basic ${Buffer.from(`${credentials.clientId}:${credentials.clientSecret}`).toString('base64')}`,
-      'content-type': 'application/x-www-form-urlencoded',
-    }, body, redirect: 'error', signal: AbortSignal.timeout(30_000),
-  });
-  if (!response.ok) throw new AdportError('PROVIDER_ERROR', `pinterest: OAuth ${body.get('grant_type')} failed (HTTP ${response.status})`);
-  const parsed = tokenSchema.safeParse(await response.json());
-  if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'pinterest: malformed OAuth response');
-  return parsed.data;
-}
-
 export async function exchangePinterestCode(input: { clientId: string; clientSecret: string; code: string; redirectUri: string } & PinterestAuthorizationOptions, fetchImpl: typeof fetch = fetch): Promise<string> {
-  const token = await tokenRequest(input, new URLSearchParams({
+  const token = await requestOAuthToken('pinterest', PINTEREST_TOKEN_URL, tokenSchema, input, new URLSearchParams({
     grant_type: 'authorization_code', code: input.code, redirect_uri: input.redirectUri, continuous_refresh: 'true',
   }), fetchImpl);
   if (!token.refresh_token) throw new AdportError('PROVIDER_ERROR', 'pinterest: OAuth exchange did not return a refresh token');
@@ -62,7 +45,6 @@ export async function exchangePinterestCode(input: { clientId: string; clientSec
 
 /** These paths read with POST. */
 const POST_READS = /^catalogs\/items$|\/(?:query|audience_sizing)$/;
-const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 /**
  * Batches answer 200 and put a failed item's error into `exceptions`, as a list or one object
@@ -78,11 +60,13 @@ function batchRefusal(raw: unknown): unknown[] | undefined {
 }
 
 export class PinterestAdsClient {
-  private token?: { value: string; expiresAt: number; scopes?: ReadonlySet<string> };
-  private refreshToken: string;
-  private refreshing?: Promise<string>;
+  private readonly grant: OAuthGrant<z.infer<typeof tokenSchema>>;
   constructor(private readonly credentials: PinterestCredentials, private readonly fetchImpl: typeof fetch = fetch) {
-    this.refreshToken = credentials.refreshToken;
+    this.grant = new OAuthGrant(
+      credentials.refreshToken,
+      refreshToken => requestOAuthToken('pinterest', PINTEREST_TOKEN_URL, tokenSchema, credentials, new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken }), fetchImpl),
+      credentials.onRefreshToken,
+    );
   }
   catalogBatchReceipt(value: unknown): string {
     const encoded = Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -119,16 +103,16 @@ export class PinterestAdsClient {
     if (!/^[a-z_]+(?:\/[a-zA-Z0-9_-]+)*$/.test(path)) throw new AdportError('INVALID_INPUT', 'pinterest: invalid API resource path');
     const url = new URL(path, PINTEREST_API_BASE);
     url.search = params.toString();
-    const token = await this.accessToken();
-    const missingCatalogScope = method === 'GET' && (path === 'catalogs' || path.startsWith('catalogs/'))
-      && this.token?.value === token && this.token.scopes !== undefined && !this.token.scopes.has('catalogs:read');
+    const token = await this.grant.accessToken();
+    const scopes = this.grant.token?.scope?.match(/[^\s,]+/g);
+    const missingCatalogScope = method === 'GET' && (path === 'catalogs' || path.startsWith('catalogs/')) && scopes?.includes('catalogs:read') === false;
     const refuse = method === 'GET' || method === 'POST' && POST_READS.test(path) ? undefined : trackWriteRequest();
     const response = await this.fetchImpl(url.href, {
       method, headers: { authorization: `Bearer ${token}`, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}), redirect: 'error', signal: AbortSignal.timeout(30_000),
     });
     if (response.status === 401 && method === 'GET' && retry && !missingCatalogScope) {
-      if (this.token?.value === token) this.token = undefined;
+      if (this.grant.token?.access_token === token) this.grant.token = undefined;
       return this.request(path, method, schema, body, params, false);
     }
     if (!response.ok) {
@@ -143,10 +127,10 @@ export class PinterestAdsClient {
         const error = z.object({ code: z.union([z.string(), z.number()]).optional(), message: z.string().max(2000).optional() }).safeParse(answer);
         if (error.success) {
           if (error.data.code !== undefined) details.api_code = error.data.code;
-          const payload = body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : {};
+          const payload = asRecord(body);
           const auth = payload.credentials && typeof payload.credentials === 'object' ? payload.credentials as Record<string, unknown> : {};
           const sourceSecrets = path.startsWith('catalogs/') ? [payload.location, auth.username, auth.password].filter((value): value is string => typeof value === 'string' && value.length > 0) : [];
-          if (error.data.message) details.api_message = [...sourceSecrets, this.credentials.clientId, this.credentials.clientSecret, this.credentials.refreshToken, this.refreshToken, token].reduce((text, secret) => secret ? text.replaceAll(secret, '[redacted]') : text, error.data.message);
+          if (error.data.message) details.api_message = [...sourceSecrets, this.credentials.clientId, this.credentials.clientSecret, this.credentials.refreshToken, this.grant.refreshToken, token].reduce((text, secret) => secret ? text.replaceAll(secret, '[redacted]') : text, error.data.message);
         }
       }
       throw new AdportError('PROVIDER_ERROR', `pinterest: HTTP ${response.status}.${advice}${details.api_message ? ` ${details.api_message}` : ''}`, details);
@@ -162,20 +146,5 @@ export class PinterestAdsClient {
       throw new AdportError('PROVIDER_ERROR', 'pinterest: malformed API response', { api_path: path, response_issues: parsed.error.issues.map(issue => ({ path: issue.path, code: issue.code })), ...(method !== 'GET' && resourceIds.length ? { resource_ids: [...new Set(resourceIds)] } : {}) });
     }
     return parsed.data;
-  }
-  private async accessToken(): Promise<string> {
-    if (this.token && this.token.expiresAt > Date.now() + 60_000) return this.token.value;
-    if (!this.refreshing) this.refreshing = this.refresh().finally(() => { this.refreshing = undefined; });
-    return this.refreshing;
-  }
-  private async refresh(): Promise<string> {
-    const token = await tokenRequest(this.credentials, new URLSearchParams({ grant_type: 'refresh_token', refresh_token: this.refreshToken }), this.fetchImpl);
-    if (token.refresh_token && token.refresh_token !== this.refreshToken) {
-      this.refreshToken = token.refresh_token;
-      await this.credentials.onRefreshToken?.(token.refresh_token);
-    }
-    this.token = { value: token.access_token, expiresAt: Date.now() + token.expires_in * 1000,
-      ...(token.scope?.trim() ? { scopes: new Set(token.scope.split(/[\s,]+/).filter(Boolean)) } : {}) };
-    return token.access_token;
   }
 }

@@ -5,8 +5,10 @@ import {
   AdportError,
   AuditLog,
   CredentialStore,
+  TOOL_PROVIDERS,
   type AdportRuntime,
   type AnyToolDefinition,
+  type ToolProvider,
 } from '@adport/core';
 
 export interface ProgramIO {
@@ -35,6 +37,41 @@ async function runtime(includeRawTools = false, catalog?: import('@adport/core')
   const { assembleRuntime } = await import('@adport/mcp');
   return assembleRuntime({ includeRawTools, catalog });
 }
+
+function isProvider(id: string): id is ToolProvider {
+  return TOOL_PROVIDERS.some((provider) => provider === id);
+}
+
+interface ConnectScopes {
+  dataManager?: boolean;
+  conversions?: boolean;
+  pinManagement?: boolean;
+  secretPins?: boolean;
+  catalogManagement?: boolean;
+}
+
+/** One wizard per provider, loaded only when it is chosen. */
+const connectors: Record<ToolProvider, (input: ConnectScopes & { openBrowser: boolean; io: ProgramIO }) => Promise<void>> = {
+  ga4: async (input) => (await import('./connect/analytics.js')).connectAnalytics('ga4', input),
+  gsc: async (input) => (await import('./connect/analytics.js')).connectAnalytics('gsc', input),
+  gtm: async (input) => (await import('./connect/gtm.js')).connectGtm(input),
+  google: async (input) => (await import('./connect/google.js')).connectGoogle(input),
+  meta: async (input) => (await import('./connect/meta.js')).connectMeta(input),
+  tiktok: async (input) => (await import('./connect/tiktok.js')).connectTikTok(input),
+  apple: async (input) => (await import('./connect/apple.js')).connectApple(input),
+  microsoft: async (input) => (await import('./connect/microsoft.js')).connectMicrosoft(input),
+  reddit: async (input) => (await import('./connect/reddit.js')).connectReddit(input),
+  snapchat: async (input) => (await import('./connect/snapchat.js')).connectSnapchat(input),
+  spotify: async (input) => (await import('./connect/spotify.js')).connectSpotify(input),
+  pinterest: async (input) => (await import('./connect/pinterest.js')).connectPinterest(input),
+  linkedin: async (input) => (await import('./connect/linkedin.js')).connectLinkedIn(input),
+  x: async (input) => (await import('./connect/x.js')).connectX(input),
+  openai: async (input) => (await import('./connect/openai.js')).connectOpenAI(input),
+  gravity: async (input) => (await import('./connect/gravity.js')).connectGravity(input),
+  ebay: async (input) => (await import('./connect/ebay.js')).connectEbay(input),
+  matomo: async (input) => (await import('./connect/matomo.js')).connectMatomo(input),
+  posthog: async (input) => (await import('./connect/posthog.js')).connectPostHog(input),
+};
 
 export function buildProgram(io: ProgramIO = defaultIO): Command {
   const program = new Command('adport');
@@ -243,112 +280,27 @@ export function buildProgram(io: ProgramIO = defaultIO): Command {
     .option('--pin-management', 'Pinterest only: explicitly request public board, Pin and native media permissions')
     .option('--secret-pins', 'Pinterest only: additionally authorize secret boards and Pins (includes --pin-management permissions)')
     .option('--catalog-management', 'Pinterest only: explicitly request catalog and feed management permissions')
-    .action(async (provider: string, opts: { browser: boolean; dataManager?: boolean; conversions?: boolean; pinManagement?: boolean; secretPins?: boolean; catalogManagement?: boolean }) => {
+    .action(async (provider: string, opts: { browser: boolean } & ConnectScopes) => {
       if (opts.dataManager && provider !== 'google') throw new Error('--data-manager is supported only for Google');
       if (opts.conversions && provider !== 'reddit') throw new Error('--conversions is supported only for Reddit');
       if (opts.pinManagement && provider !== 'pinterest') throw new Error('--pin-management is supported only for Pinterest');
       if (opts.secretPins && provider !== 'pinterest') throw new Error('--secret-pins is supported only for Pinterest');
       if (opts.catalogManagement && provider !== 'pinterest') throw new Error('--catalog-management is supported only for Pinterest');
-      if (provider === 'ga4' || provider === 'gsc') {
-        const { connectAnalytics } = await import('./connect/analytics.js');
-        await connectAnalytics(provider, { openBrowser: opts.browser, io });
+      if (!isProvider(provider)) {
+        io.err(`Provider "${provider}" is not supported. Available: ${TOOL_PROVIDERS.join(', ')}.`);
+        process.exitCode = 1;
         return;
       }
-      if (provider === 'gtm') {
-        const { connectGtm } = await import('./connect/gtm.js');
-        await connectGtm({ openBrowser: opts.browser, io });
-        return;
-      }
-      if (provider === 'google') {
-        const { connectGoogle } = await import('./connect/google.js');
-        await connectGoogle({ openBrowser: opts.browser, dataManager: opts.dataManager, io });
-        return;
-      }
-      if (provider === 'meta') {
-        const { connectMeta } = await import('./connect/meta.js');
-        await connectMeta({ io });
-        return;
-      }
-      if (provider === 'tiktok') {
-        const { connectTikTok } = await import('./connect/tiktok.js');
-        await connectTikTok({ io });
-        return;
-      }
-      if (provider === 'apple') {
-        const { connectApple } = await import('./connect/apple.js');
-        await connectApple({ io });
-        return;
-      }
-      if (provider === 'microsoft') {
-        const { connectMicrosoft } = await import('./connect/microsoft.js');
-        await connectMicrosoft({ openBrowser: opts.browser, io });
-        return;
-      }
-      if (provider === 'reddit') {
-        const { connectReddit } = await import('./connect/reddit.js');
-        await connectReddit({ openBrowser: opts.browser, conversions: opts.conversions, io });
-        return;
-      }
-      if (provider === 'snapchat') {
-        const { connectSnapchat } = await import('./connect/snapchat.js');
-        await connectSnapchat({ openBrowser: opts.browser, io });
-        return;
-      }
-      if (provider === 'spotify') {
-        const { connectSpotify } = await import('./connect/spotify.js');
-        await connectSpotify({ openBrowser: opts.browser, io });
-        return;
-      }
-      if (provider === 'pinterest') {
-        const { connectPinterest } = await import('./connect/pinterest.js');
-        await connectPinterest({ openBrowser: opts.browser, pinManagement: opts.pinManagement, secretPins: opts.secretPins, catalogManagement: opts.catalogManagement, io });
-        return;
-      }
-      if (provider === 'linkedin') {
-        const { connectLinkedIn } = await import('./connect/linkedin.js');
-        await connectLinkedIn({ openBrowser: opts.browser, io });
-        return;
-      }
-      if (provider === 'x') {
-        const { connectX } = await import('./connect/x.js');
-        await connectX({ openBrowser: opts.browser, io });
-        return;
-      }
-      if (provider === 'openai') {
-        const { connectOpenAI } = await import('./connect/openai.js');
-        await connectOpenAI({ io });
-        return;
-      }
-      if (provider === 'gravity') {
-        const { connectGravity } = await import('./connect/gravity.js');
-        await connectGravity({ io });
-        return;
-      }
-      if (provider === 'ebay') {
-        const { connectEbay } = await import('./connect/ebay.js');
-        await connectEbay({ openBrowser: opts.browser, io });
-        return;
-      }
-      if (provider === 'matomo') {
-        const { connectMatomo } = await import('./connect/matomo.js');
-        await connectMatomo({ io });
-        return;
-      }
-      if (provider === 'posthog') {
-        const { connectPostHog } = await import('./connect/posthog.js');
-        await connectPostHog({ io });
-        return;
-      }
-      io.err(`Provider "${provider}" is not supported. Available: ga4, gsc, gtm, google, meta, tiktok, apple, microsoft, reddit, snapchat, spotify, pinterest, linkedin, x, openai, gravity, ebay, matomo, posthog, mock.`);
-      process.exitCode = 1;
+      const { browser: openBrowser, ...scopes } = opts;
+      await connectors[provider]({ ...scopes, openBrowser, io });
     });
 
   program
     .command('disconnect <provider>')
     .description('Remove a provider connection from this machine')
     .action(async (provider: string) => {
-      if (!['ga4', 'gsc', 'gtm', 'google', 'meta', 'tiktok', 'apple', 'microsoft', 'reddit', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'openai', 'gravity', 'ebay', 'matomo', 'posthog'].includes(provider)) {
-        io.err(`Provider "${provider}" is not supported. Available: ga4, gsc, gtm, google, meta, tiktok, apple, microsoft, reddit, snapchat, spotify, pinterest, linkedin, x, openai, gravity, ebay, matomo, posthog.`);
+      if (!isProvider(provider)) {
+        io.err(`Provider "${provider}" is not supported. Available: ${TOOL_PROVIDERS.join(', ')}.`);
         process.exitCode = 1;
         return;
       }
@@ -423,7 +375,7 @@ export function buildProgram(io: ProgramIO = defaultIO): Command {
       for (const record of records) {
         io.out(`${record.provider}: credentials stored (source: ${record.source}, updated ${record.updatedAt})`);
       }
-      for (const id of ['ga4', 'gsc', 'gtm', 'google', 'meta', 'tiktok', 'apple', 'microsoft', 'reddit', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'openai', 'gravity', 'ebay', 'matomo', 'posthog'] as const) {
+      for (const id of TOOL_PROVIDERS) {
         const provider = rt.ctx.providers.list().find((p) => p.id === id);
         if (!provider) {
           io.out(`${id}: not connected (run \`adport connect ${id}\`)`);

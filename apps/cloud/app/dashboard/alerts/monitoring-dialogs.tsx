@@ -5,7 +5,7 @@ import { useEffect, useId, useState } from 'react';
 import type { AlertSaveInput, AlertWindow, MetricName, ReportFrequency, ScheduledReportSaveInput } from '@adport/core';
 import { PiBellRinging, PiCalendarDots, PiStack } from 'react-icons/pi';
 import { SetupButton } from '@/components/dashboard/agent-prompt';
-import { accountBrand, accountKey, accountOptions, FormActions, Recipients, TimeZoneInput, useSubmit, type Mutate } from '@/components/dashboard/project-form';
+import { accountBrand, accountKey, accountOptions, FormActions, Recipients, TimeZoneInput, useSubmit, type Mutate, type ProjectAccount } from '@/components/dashboard/project-form';
 import { Button, Input } from '@/components/ui/controls';
 import { Dialog } from '@/components/ui/dialog';
 import { LoadingStatus, Notice } from '@/components/ui/feedback';
@@ -14,7 +14,7 @@ import { Field, Provider } from '@/components/ui/ui';
 import { dependsOnConversions, describeCondition, describeSchedule, FREQUENCY_LABELS, isMoney, isRatio, METRIC_LABELS, supportsToday, WEEKDAYS, WINDOW_LABELS } from '@/lib/monitoring/options';
 import { alertRange, isTimeZone, nextRun, reportPeriod } from '@/lib/monitoring/timing';
 import { SetupDialog } from './monitoring-setup';
-import type { AlertItem, MonitoringAccount, ScheduleItem } from './monitoring-manager';
+import type { AlertItem, ScheduleItem } from './monitoring-manager';
 
 const METRICS = Object.keys(METRIC_LABELS) as MetricName[], ALERT_WINDOWS = Object.keys(WINDOW_LABELS) as AlertWindow[], REPORT_FREQUENCIES = Object.keys(FREQUENCY_LABELS) as ReportFrequency[];
 function usePreviewTime() {
@@ -33,7 +33,7 @@ function dates(range: { start: string; end: string }) {
 }
 
 export function AlertDialog({ alert, preset, projectId, accounts, members, userEmail, mutate, onClose }: {
-  alert?: AlertItem; preset?: 'spend' | 'roas' | 'cpa'; projectId: string; accounts: MonitoringAccount[]; members: string[]; userEmail: string; mutate: Mutate; onClose: () => void;
+  alert?: AlertItem; preset?: 'spend' | 'roas' | 'cpa'; projectId: string; accounts: ProjectAccount[]; members: string[]; userEmail: string; mutate: Mutate; onClose: () => void;
 }) {
   const id = useId();
   const { error, saving, submit } = useSubmit(mutate, onClose);
@@ -156,7 +156,7 @@ export function AlertDialog({ alert, preset, projectId, accounts, members, userE
 }
 
 export function ReportDialog({ schedule, projectId, accounts, members, userEmail, mutate, onClose }: {
-  schedule?: ScheduleItem; projectId: string; accounts: MonitoringAccount[]; members: string[]; userEmail: string; mutate: Mutate; onClose: () => void;
+  schedule?: ScheduleItem; projectId: string; accounts: ProjectAccount[]; members: string[]; userEmail: string; mutate: Mutate; onClose: () => void;
 }) {
   const id = useId();
   const { error, saving, submit } = useSubmit(mutate, onClose);

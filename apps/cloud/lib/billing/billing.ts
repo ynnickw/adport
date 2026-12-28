@@ -1,6 +1,5 @@
 import 'server-only';
 import { parsePlanId, storedPlanId } from './plan-ids';
-import { databasePlan } from './database-plan';
 import Stripe from 'stripe';
 import type postgres from 'postgres';
 import { alertVatReview } from './alerts';
@@ -186,7 +185,7 @@ async function syncLockedSubscription(sql: BillingSql, organizationId: string, d
     || time(previous.cancelAt) !== time(cancelAt) || time(previous.canceledAt) !== time(canceledAt)
     || previous.cancellationReason !== cancellationReason;
   await sql`
-    update public.organization_subscriptions set plan = ${databasePlan(sql, plan)}, status = ${status}, billing_provider = 'stripe',
+    update public.organization_subscriptions set plan = ${plan}, status = ${status}, billing_provider = 'stripe',
       provider_customer_id = ${customerId}, provider_subscription_id = ${subscription.id}, current_period_end = ${currentPeriodEnd},
       cancel_at_period_end = ${subscription.cancel_at_period_end}, cancel_at = ${cancelAt}, canceled_at = ${canceledAt},
       cancellation_reason = ${cancellationReason}, last_synced_at = now()
@@ -228,11 +227,7 @@ export async function applyOrganizationPlanLimits(sql: BillingSql, organizationI
   return maxActiveAccounts;
 }
 
-export async function reconcileOrganizationSubscription(organizationId: string, customerId: string): Promise<boolean> {
-  return (await reconcileSubscription(organizationId, customerId)).updated;
-}
-
-async function reconcileSubscription(organizationId: string, customerId: string) {
+export async function reconcileSubscription(organizationId: string, customerId: string) {
   return db().begin(async sql => {
     const defaultProjectId = await lockBillingOrganization(sql, organizationId);
     return syncLockedSubscription(sql, organizationId, defaultProjectId, customerId);

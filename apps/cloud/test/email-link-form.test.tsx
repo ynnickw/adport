@@ -3,13 +3,14 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ request: vi.fn() }));
+const mocks = vi.hoisted(() => ({ request: vi.fn(), reset: vi.fn() }));
 vi.mock('@/app/login/email-link/actions', () => ({ requestEmailLink: mocks.request }));
 vi.mock('@/app/login/sso/actions', () => ({ continueWithEmail: async (_state: unknown, form: FormData) => ({ email: form.get('email') }) }));
-vi.mock('@/app/login/forgot-password/actions', () => ({ requestPasswordReset: vi.fn() }));
+vi.mock('@/app/login/forgot-password/actions', () => ({ requestPasswordReset: mocks.reset }));
 vi.mock('@/app/login/actions', () => ({ signIn: vi.fn(), signUp: vi.fn(), signInWithSocialProvider: vi.fn() }));
 import { EmailLinkForm } from '@/app/login/email-link/email-link-form';
 import EmailLinkPage from '@/app/login/email-link/page';
+import ForgotPasswordPage from '@/app/login/forgot-password/page';
 import { AuthScreen } from '@/components/auth/auth-screen';
 
 beforeEach(() => { vi.resetAllMocks(); });
@@ -48,15 +49,19 @@ describe('returning without a password', () => {
     expect(container.querySelector('form')).toBeNull();
   });
 
-  it('shows a recoverable error and allows another request', async () => {
-    mocks.request.mockResolvedValueOnce({ error: 'Wait a minute and try again.' }).mockResolvedValueOnce({ sent: true });
-    render(<EmailLinkForm returnTo="/dashboard" />);
+  it.each([
+    [EmailLinkPage, mocks.request, 'Send sign-in link', 'sign-in link'],
+    [ForgotPasswordPage, mocks.reset, 'Send reset link', 'password-reset link'],
+  ])('keeps the address after an error and allows another request (%#)', async (page, request, label, confirmation) => {
+    request.mockResolvedValueOnce({ error: 'Wait a minute and try again.' }).mockResolvedValueOnce({ sent: true });
+    render(await page({ searchParams: Promise.resolve({ return_to: '/dashboard/team' }) }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'member@example.test' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send sign-in link' }));
+    fireEvent.click(screen.getByRole('button', { name: label }));
     expect((await screen.findByRole('alert')).textContent).toBe('Wait a minute and try again.');
-    fireEvent.click(screen.getByRole('button', { name: 'Send sign-in link' }));
-    await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(2));
-    expect(await screen.findByRole('status')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    expect(Object.fromEntries(request.mock.calls[1]![1])).toEqual({ email: 'member@example.test', return_to: '/dashboard/team' });
+    expect((await screen.findByRole('status')).textContent).toContain(confirmation);
   });
 });
 

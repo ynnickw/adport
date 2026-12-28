@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { AdportError, LocalMediaResolver, creativesOutput, defineTool, guardedWriteTool, mediaSourceFields, type AnyToolDefinition, type Creative, type MediaResolver, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, LocalMediaResolver, creativesOutput, defineTool, guardedWriteTool, landingUrl, mediaSourceFields, type AnyToolDefinition, type Creative, type MediaResolver, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import type { PinterestAdsClient } from './client.js';
 import type { PinterestAdsProvider } from './provider.js';
@@ -13,7 +13,7 @@ const boardSchema = z.looseObject({ id, name: z.string(), description: z.string(
 const pinSchema = z.looseObject({ id, board_id: id, title: z.string().nullable().optional(), description: z.string().nullable().optional(), alt_text: z.string().nullable().optional(), link: z.string().nullable().optional(), is_owner: z.boolean().optional(), has_been_promoted: z.boolean().optional() });
 const mediaSchema = z.object({ media_id: id, media_type: z.literal('video'), status: z.enum(['registered', 'processing', 'succeeded', 'failed']) });
 const source = z.object(mediaSourceFields).refine(v => Boolean(v.media_id) !== Boolean(v.file_path), 'Choose project media_id or local file_path');
-const link = z.string().max(2048).url().refine(value => { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password; }, 'Use an HTTP(S) destination without credentials');
+const link = landingUrl.max(2048);
 const copy = { title: z.string().max(100).nullable().optional(), description: z.string().max(800).nullable().optional(), alt_text: z.string().max(500).nullable().optional(), link: link.nullable().optional() };
 const pinCreation = { board_id: id, expected_board_privacy: privacy, original_content: z.literal(true), confirm_publication: z.boolean().default(false), ...copy };
 const createImage = source.safeExtend(pinCreation);
@@ -26,7 +26,6 @@ const updatePin = z.object({ pin_id: id, expected_snapshot_hash: hash, ...copy }
 const deletePin = z.object({ pin_id: id, expected_snapshot_hash: hash }).strict();
 const kinds = { pinterest_create_board: 'create', pinterest_update_board: 'update', pinterest_delete_empty_board: 'remove', pinterest_create_image_pin: 'create', pinterest_upload_video: 'create', pinterest_create_video_pin: 'create', pinterest_update_pin: 'update', pinterest_delete_pin: 'remove' } as const;
 export const PINTEREST_ASSET_WRITES = new Set(Object.keys(kinds));
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute: () => Promise<string[]> };
 type Page = { account_id: string; page_size: number; bookmark?: string };
 type Pin = z.infer<typeof pinSchema>;
 type Board = z.infer<typeof boardSchema>;
@@ -37,7 +36,7 @@ function snapshot(pin: Pin, board: z.infer<typeof boardSchema>) {
   return createHash('sha256').update(JSON.stringify({ id: pin.id, board_id: pin.board_id, title: pin.title ?? null, description: pin.description ?? null, alt_text: pin.alt_text ?? null, link: pin.link ?? null, is_owner: pin.is_owner, has_been_promoted: pin.has_been_promoted, privacy: board.privacy, owner: board.owner.username, is_ads_only: board.is_ads_only ?? false })).digest('hex');
 }
 function copyFields(input: Record<string, unknown>) { return Object.fromEntries(Object.keys(copy).filter(key => input[key] !== undefined).map(key => [key, input[key]])); }
-function plan(summary: string, changes: string[], execute: Plan['execute']): Plan { return { summary, changes, coercions: [], budgetDeltas: [], notes: ['Preview is local. Pinterest permissions and app access are checked by the native API; there is no server dry-run.'], execute }; }
+function plan(summary: string, changes: string[], execute: WritePlan['execute']): WritePlan { return { summary, changes, coercions: [], budgetDeltas: [], notes: ['Preview is local. Pinterest permissions and app access are checked by the native API; there is no server dry-run.'], execute }; }
 
 /** Contracts from Pinterest-owned v5 OpenAPI 5.28.0, fetched 2026-11-04. */
 export class PinterestAssetService {
@@ -115,7 +114,7 @@ export class PinterestAssetService {
     if (pinId && pin.id !== pinId || pin.board_id !== boardId || Object.entries(fields).some(([key, value]) => (pin[key] ?? null) !== value)) throw new AdportError('PROVIDER_ERROR', 'pinterest: Pin write receipt differs from approved content; reconcile before retrying', { resource_ids: [pin.id] });
     return [pin.id];
   }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan> {
     if (op.provider !== 'pinterest' || !PINTEREST_ASSET_WRITES.has(op.tool) || op.kind !== kinds[op.tool as keyof typeof kinds]) throw new AdportError('INVALID_INPUT', 'pinterest: invalid asset operation kind');
     const account = pinterestId.parse(op.accountId), params = this.params(account);
     if (op.tool === 'pinterest_create_board') {
@@ -132,7 +131,7 @@ export class PinterestAssetService {
     if (op.tool === 'pinterest_update_board' || op.tool === 'pinterest_delete_empty_board') {
       const input = op.tool === 'pinterest_update_board' ? updateBoard.parse(op.payload) : deleteEmptyBoard.parse(op.payload), board = await this.ownedBoard(account, input.board_id);
       if (boardSnapshot(board) !== input.expected_snapshot_hash) throw new AdportError('PENDING_MISMATCH', 'pinterest: board copy, privacy or ownership changed; read the board again');
-      if (op.tool === 'pinterest_delete_empty_board') {
+      if ('confirm_permanent_deletion' in input) {
         await this.requireEmptyBoard(account, board);
         return plan(`Permanently delete empty Pinterest board “${board.name}”`, [`Board ${board.id}; SECRET; native counts, Pins and sections checked empty.`, 'No ad, Pin or project media is removed. Pinterest has no documented atomic empty-board conditional delete: stop other board writers until the operation completes.'], async () => {
           // Recheck immediately before DELETE as well as when the apply plan is built.
@@ -144,12 +143,11 @@ export class PinterestAssetService {
           return [board.id];
         });
       }
-      const patch = updateBoard.parse(input);
-      if (patch.name !== undefined && (board.is_ads_only === true || board.privacy === 'PROTECTED')) throw new AdportError('INVALID_INPUT', 'pinterest: ad-only board names are assigned by Pinterest; edit only the description');
-      const fields = { ...(patch.name !== undefined ? { name: patch.name } : {}), ...(patch.description !== undefined ? { description: patch.description } : {}) };
+      if (input.name !== undefined && (board.is_ads_only === true || board.privacy === 'PROTECTED')) throw new AdportError('INVALID_INPUT', 'pinterest: ad-only board names are assigned by Pinterest; edit only the description');
+      const fields = { ...(input.name !== undefined ? { name: input.name } : {}), ...(input.description !== undefined ? { description: input.description } : {}) };
       const edit = plan(`Edit Pinterest board “${board.name}”`, [`Board ${board.id}; visibility ${board.privacy} is preserved. Pins, sections and delivery are unchanged.`, ...Object.entries(fields).map(([key, value]) => `${key}: ${JSON.stringify(board[key] ?? null)} → ${JSON.stringify(value)}`), 'Pinterest provides no documented conditional-write version; the current snapshot is rechecked on apply, without claiming an atomic provider compare-and-swap.'], async () => {
         const receipt = await this.client.mutate(`boards/${board.id}`, 'PATCH', fields, boardSchema, params);
-        if (receipt.id !== board.id || receipt.privacy !== board.privacy || receipt.owner.username.toLowerCase() !== board.owner.username.toLowerCase() || receipt.is_ads_only !== board.is_ads_only || Object.entries(fields).some(([key, value]) => (receipt[key] ?? null) !== value) || patch.name === undefined && receipt.name !== board.name || patch.description === undefined && (receipt.description ?? null) !== (board.description ?? null)) throw new AdportError('PROVIDER_ERROR', 'pinterest: board update receipt differs from approved copy or preserved visibility/ownership; reconcile before retrying', { resource_ids: [board.id] });
+        if (receipt.id !== board.id || receipt.privacy !== board.privacy || receipt.owner.username.toLowerCase() !== board.owner.username.toLowerCase() || receipt.is_ads_only !== board.is_ads_only || Object.entries(fields).some(([key, value]) => (receipt[key] ?? null) !== value) || input.name === undefined && receipt.name !== board.name || input.description === undefined && (receipt.description ?? null) !== (board.description ?? null)) throw new AdportError('PROVIDER_ERROR', 'pinterest: board update receipt differs from approved copy or preserved visibility/ownership; reconcile before retrying', { resource_ids: [board.id] });
         return [board.id];
       });
       return { ...edit, fieldChanges: Object.entries(fields).filter(([key, value]) => (board[key] ?? null) !== value).map(([key, value]) => ({ field: key === 'name' ? 'Name' : 'Description', before: String(board[key] ?? '(not set)'), after: String(value ?? '(cleared)') })) };

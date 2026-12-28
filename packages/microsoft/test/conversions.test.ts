@@ -1,24 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import type { WriteOperation } from '@adport/core';
-import { MicrosoftAdsClient } from '../src/client.js';
 import { MicrosoftAdsProvider } from '../src/provider.js';
 import { microsoftTools } from '../src/tools.js';
+import { fakeMicrosoft, op, type Call, type Row } from './fake-microsoft.js';
 
 // MicrosoftDocs/Advertising@fdee2fcf: native scopes, automatic MSCLKID setting and EventGoal omission semantics.
-type Row = Record<string, unknown>;
-type Call = { path: string; method: string; body: Row; init: RequestInit };
 const account = '777', guard = { forcePausedCreation: true };
 const offline = { type: 'OfflineConversion', name: 'Owned QA goal', goal_category: 'Other', expected_auto_tagging_enabled: true };
 const existing = (Type = 'OfflineConversion', extra: Row = {}): Row => ({ Id: '100', Type, Name: 'Existing goal', Scope: 'Account', Status: 'Paused', ExcludeFromBidding: true, ConversionWindowInMinutes: 43200, CountType: 'All', GoalCategory: 'Other', Revenue: { Type: 'NoValue', Value: null, CurrencyCode: null }, TrackingStatus: 'NoRecentConversions', IsExternallyAttributed: false, ...extra });
 function fixture(override?: (call: Call, calls: Call[]) => unknown) {
-  const calls: Call[] = [], state = { goals: [] as Row[], autoTagging: true, tags: [{ Id: '200', Name: 'Existing customer UET' }] as Row[], parentCustomer: '9001', accountAvailable: true };
-  const client = new MicrosoftAdsClient({ developerToken: 'dev', clientId: 'client', refreshToken: 'refresh' }, undefined, async (input, init = {}) => {
-    const url = new URL(String(input));
-    if (url.hostname === 'login.microsoftonline.com') return Response.json({ access_token: 'token', expires_in: 3600 });
-    const call = { path: url.pathname.replace(/^.*\/v13\//, ''), method: init.method ?? 'POST', body: JSON.parse(String(init.body ?? '{}')) as Row, init }; calls.push(call);
-    const custom = override?.(call, calls); if (custom !== undefined) return custom instanceof Response ? custom : Response.json(custom);
-    if (call.path === 'User/Query') return Response.json({ User: { Id: '1' } });
-    if (call.path === 'Accounts/Search') return Response.json({ Accounts: state.accountAvailable ? [{ Id: account, ParentCustomerId: state.parentCustomer }] : [] });
+  const state = { goals: [] as Row[], autoTagging: true, tags: [{ Id: '200', Name: 'Existing customer UET' }] as Row[], parentCustomer: '9001', accountAvailable: true };
+  const { client, calls } = fakeMicrosoft({ accounts: () => state.accountAvailable ? [{ Id: account, ParentCustomerId: state.parentCustomer }] : [], override }, call => {
     if (call.path === 'AccountProperties/Query') return Response.json({ AccountProperties: [{ Name: 'MSCLKIDAutoTaggingEnabled', Value: String(state.autoTagging) }], PartialErrors: null });
     if (call.path === 'ConversionGoals/QueryByIds') return Response.json({ ConversionGoals: state.goals.filter(value => String(call.body.ConversionGoalTypes).split(', ').includes(String(value.Type))), PartialErrors: [] });
     if (call.path === 'UetTags/QueryByIds') return Response.json({ UetTags: state.tags.filter(value => (call.body.TagIds as string[]).includes(String(value.Id))), PartialErrors: [] });
@@ -34,7 +25,6 @@ function fixture(override?: (call: Call, calls: Call[]) => unknown) {
   });
   return { provider: new MicrosoftAdsProvider(client), state, calls };
 }
-const op = (tool: string, payload: Row, kind: WriteOperation['kind'] = 'update'): WriteOperation => ({ tool, provider: 'microsoft', accountId: account, payload, kind });
 const writes = (calls: Call[]) => calls.filter(value => value.path === 'ConversionGoals');
 
 describe('Microsoft conversion goal setup', () => {

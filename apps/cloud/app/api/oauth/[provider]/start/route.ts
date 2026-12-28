@@ -11,7 +11,7 @@ import { matomoApplication } from '@/lib/connections/platforms/matomo-oauth';
 import { isPostHogRegion } from '@/lib/connections/platforms/posthog-oauth';
 import { loadProviderCredential, createOAuthTransaction } from '@/lib/repository';
 import { isOAuthProvider } from '@/lib/types';
-import { apiError, noStoreJson } from '@/lib/http';
+import { apiError, isSameOrigin, noStoreJson } from '@/lib/http';
 import { safeReturnPath } from '@/lib/auth/return-path';
 import { popupDestination, popupReturnPath, validPopupId } from '@/lib/connections/oauth-popup';
 import { env } from '@/lib/env';
@@ -91,7 +91,7 @@ const matomoStart = z.object({
 /** Instance registrations are confidential. Receive them in a same-origin POST and bind them to the one-time transaction. */
 export async function POST(request: Request, { params }: RouteContext<'/api/oauth/[provider]/start'>) {
   if ((await params).provider !== 'matomo') return noStoreJson({ error: 'Unsupported provider.' }, 405);
-  if (request.headers.get('origin') !== new URL(env().ADPORT_CLOUD_BASE_URL).origin) return noStoreJson({ error: 'Same-origin request required.' }, 403);
+  if (!isSameOrigin(request)) return noStoreJson({ error: 'Same-origin request required.' }, 403);
   const raw = await request.text();
   if (raw.length > 12000) return noStoreJson({ error: 'Request is too large.' }, 413);
   let input: z.infer<typeof matomoStart>;

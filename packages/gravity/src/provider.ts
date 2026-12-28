@@ -1,10 +1,10 @@
-import { writePlanFor } from '@adport/core';
 import { z } from 'zod';
 import {
   renamePreview,
-  AdportError, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CopyTarget, type EntityLevel, type MediaResolver, type MetricName,
+  AdportError, addRatios, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CopyTarget, type EntityLevel, type MediaResolver, type MetricName,
   type NormalizedQuery, type Report, type ReportRow, type StandardActions,
-  type WriteGuard, type WriteOperation, type WritePreview, type WriteResult,
+  type WriteGuard, type WriteOperation, type WritePlan, type WritePreview, type WriteResult,
+  writePlanFor,
 } from '@adport/core';
 import type { GravityClient } from './client.js';
 import { gravityCopies } from './copies.js';
@@ -26,7 +26,6 @@ const STATUS_TOOLS = {
   gravity_set_ad_status: { path: 'ads', label: 'ad', schema: setAdStatusSchema, key: 'ad_id', entity: adSchema, id: (value: { id: string }) => value.id },
 } as const;
 
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute: () => Promise<WriteResult> };
 type Named = { name?: string | null; status?: string | null; source?: string | null; headline?: string | null };
 
 export class GravityProvider implements AdProvider {
@@ -147,7 +146,7 @@ export class GravityProvider implements AdProvider {
     return (await writePlanFor(guard, () => this.plan(op, guard))).execute();
   }
 
-  private async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
+  private async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan<WriteResult>> {
     if (op.provider !== this.id) throw new AdportError('INVALID_INPUT', 'gravity: provider mismatch');
     this.requireScope('write');
     const advertiser = await this.assertAccount(op.accountId);
@@ -168,7 +167,7 @@ export class GravityProvider implements AdProvider {
     if (this.oauthScopes && !this.oauthScopes.includes(scope)) throw new AdportError('POLICY_VIOLATION', 'Reconnect Gravity with the ' + scope + ' permission for this change.');
   }
 
-  private planCreate(op: WriteOperation, guard: WriteGuard): Plan {
+  private planCreate(op: WriteOperation, guard: WriteGuard): WritePlan<WriteResult> {
     const input = createCampaignSchema.parse(op.payload);
     // A draft never serves; only an active request is coerced.
     const status = guard.forcePausedCreation && input.status === 'active' ? 'paused' : input.status;
@@ -211,7 +210,7 @@ export class GravityProvider implements AdProvider {
     };
   }
 
-  private async planAdGroup(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
+  private async planAdGroup(op: WriteOperation, guard: WriteGuard): Promise<WritePlan<WriteResult>> {
     const input = createAdGroupSchema.parse(op.payload);
     if (!guard.forcePausedCreation && input.status === 'active') this.requireScope('spend');
     const campaign = await this.client.get(`campaigns/${input.campaign_id}`, campaignSchema);
@@ -225,7 +224,7 @@ export class GravityProvider implements AdProvider {
     });
   }
 
-  private async planAd(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
+  private async planAd(op: WriteOperation, guard: WriteGuard): Promise<WritePlan<WriteResult>> {
     const { ad_group_id, ...input } = createAdSchema.parse(op.payload);
     if (!guard.forcePausedCreation && input.status === 'active') this.requireScope('spend');
     const group = await this.client.get(`ad-groups/${ad_group_id}`, adGroupSchema);
@@ -241,7 +240,7 @@ export class GravityProvider implements AdProvider {
     });
   }
 
-  private planPixel(op: WriteOperation): Plan {
+  private planPixel(op: WriteOperation): WritePlan<WriteResult> {
     const body = createPixelSchema.parse(op.payload);
     return {
       summary: `Register Gravity conversion pixel for ${body.url}`, changes: [`+ ${JSON.stringify(body)}`], coercions: [], budgetDeltas: [],
@@ -255,7 +254,7 @@ export class GravityProvider implements AdProvider {
     };
   }
 
-  private async planBudget(op: WriteOperation): Promise<Plan> {
+  private async planBudget(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const input = setBudgetSchema.parse(op.payload);
     const current = await this.client.get(`campaigns/${input.campaign_id}`, campaignSchema);
     if (current.campaign_id !== input.campaign_id) throw new AdportError('PROVIDER_ERROR', 'gravity: campaign response does not match the requested campaign');
@@ -286,7 +285,7 @@ export class GravityProvider implements AdProvider {
     };
   }
 
-  private async planSchedule(op: WriteOperation): Promise<Plan> {
+  private async planSchedule(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const { campaign_id, ...body } = setCampaignScheduleSchema.parse(op.payload);
     const current = await this.client.get(`campaigns/${campaign_id}`, campaignSchema);
     if (current.campaign_id !== campaign_id) throw new AdportError('PROVIDER_ERROR', 'gravity: campaign response does not match the requested campaign');
@@ -309,7 +308,7 @@ export class GravityProvider implements AdProvider {
     };
   }
 
-  private async planRename(tool: 'gravity_set_campaign_status' | 'gravity_set_ad_group_status', id: string, name: string): Promise<Plan> {
+  private async planRename(tool: 'gravity_set_campaign_status' | 'gravity_set_ad_group_status', id: string, name: string): Promise<WritePlan<WriteResult>> {
     const spec = STATUS_TOOLS[tool], entity = spec.entity as z.ZodType<Named & Record<string, unknown>>, readId = spec.id as (value: unknown) => string;
     const current = await this.client.get(`${spec.path}/${id}`, entity);
     if (readId(current) !== id) throw new AdportError('PROVIDER_ERROR', `gravity: ${spec.label} response does not match the requested ${spec.label}`);
@@ -323,7 +322,7 @@ export class GravityProvider implements AdProvider {
     };
   }
 
-  private async planStatus(op: WriteOperation): Promise<Plan> {
+  private async planStatus(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const spec = STATUS_TOOLS[op.tool as keyof typeof STATUS_TOOLS];
     const input = spec.schema.parse(op.payload) as Record<string, string>;
     const id = input[spec.key]!, status = input.status!;
@@ -349,7 +348,7 @@ export class GravityProvider implements AdProvider {
   }
 }
 
-function creativePlan<T extends { status: 'active' | 'paused' }>(label: string, input: T, guard: WriteGuard, submit: (body: T) => Promise<WriteResult>): Plan {
+function creativePlan<T extends { status: 'active' | 'paused' }>(label: string, input: T, guard: WriteGuard, submit: (body: T) => Promise<WriteResult>): WritePlan<WriteResult> {
   const status = guard.forcePausedCreation ? 'paused' : input.status;
   const body = { ...input, status };
   return {
@@ -374,12 +373,7 @@ function normalize(totals: GravityTotals, metrics: MetricName[]): Partial<Record
     const value = totals[field];
     if (typeof value === 'number') mapped[metric as MetricName] = value;
   }
-  for (const [metric, numerator, denominator, factor] of [
-    ['ctr', 'clicks', 'impressions', 100], ['cpc', 'spend', 'clicks', 1], ['cpm', 'spend', 'impressions', 1000],
-    ['cpa', 'spend', 'conversions', 1], ['roas', 'conversion_value', 'spend', 1],
-  ] as const) {
-    // A zero denominator leaves the ratio absent rather than reporting a misleading 0.
-    if (mapped[numerator] !== undefined && mapped[denominator]) mapped[metric] = mapped[numerator]! / mapped[denominator]! * factor;
-  }
+  // A zero denominator leaves the ratio absent rather than reporting a misleading 0.
+  addRatios(mapped);
   return Object.fromEntries(metrics.filter(metric => mapped[metric] !== undefined).map(metric => [metric, mapped[metric]]));
 }

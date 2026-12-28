@@ -1,12 +1,17 @@
-import { writePlanFor } from '@adport/core';
 import {
   AdportError,
+  collectBudgets,
+  collectIds,
+  hasField,
+  isRecord,
   LocalMediaResolver,
   type MediaResolver,
+  addRatios,
   resolveDateRange,
+  trimSlashes,
+  roundMetrics,
   type Account,
   type AdProvider, type CopyTarget, type CustomerListTarget,
-  type MetricName,
   type NormalizedQuery,
   type ProviderCapabilities,
   type Report,
@@ -14,8 +19,10 @@ import {
   type StandardActions,
   type WriteGuard,
   type WriteOperation,
+  type WritePlan,
   type WritePreview,
   type WriteResult,
+  writePlanFor,
 } from '@adport/core';
 import { TikTokClient } from './client.js';
 import { changeHistory, type TikTokHistoryQuery } from './history.js';
@@ -37,6 +44,8 @@ import type { TikTokCatalogAccessStore } from './catalog-access.js';
 
 /** TikTok budgets are floats in whole account-currency units. */
 export const UNITS_TO_MICROS = 1_000_000;
+
+const TIKTOK_ID = /(?:^|_)ids?$/;
 
 const DATA_LEVEL = {
   account: 'AUCTION_ADVERTISER',
@@ -67,8 +76,6 @@ interface TikTokCampaign {
 /** Create something that can deliver but accept no status for it, so it could start running at once. */
 const ALWAYS_ACTIVE = ['campaign/gmv_max/create', 'campaign/gmv_max/session/create', 'business/spark_ad/create', 'ad/aco/create', 'adgroup/rf/create'];
 
-type WritePlan = Omit<WritePreview, 'serverValidated'> & { execute: () => Promise<string[] | WriteResult> };
-
 type AdvertiserDetails = { advertiser_id: string; name?: string; currency?: string; status?: string; timezone?: string; display_timezone?: string };
 /** display_timezone is a place such as Europe/Berlin, timezone only an offset. */
 const timeZoneOf = (details?: AdvertiserDetails) => { const timezone = details?.display_timezone || details?.timezone; return timezone ? { timezone } : {}; };
@@ -95,7 +102,7 @@ export class TikTokAdsProvider implements AdProvider {
     catalogAccess?: TikTokCatalogAccessStore,
   ) {
     const authorizeAccounts = async (ids: string[]) => {
-      const authorized = await client.get<{ list?: Array<{ advertiser_id: string }> }>('oauth2/advertiser/get', { app_id: this.appId(), secret: this.secret() });
+      const authorized = await client.get<{ list?: Array<{ advertiser_id: string }> }>('oauth2/advertiser/get', { app_id: this.app.appId, secret: this.app.secret });
       if (!Array.isArray(authorized.list) || authorized.list.some(row => typeof row.advertiser_id !== 'string') || ids.some(id => !authorized.list!.some(row => row.advertiser_id === id))) throw new AdportError('POLICY_VIOLATION', 'Every selected advertiser must be in the current native authorization.');
     };
     this.creatives = new TikTokCreativeService(client, media);
@@ -140,7 +147,7 @@ export class TikTokAdsProvider implements AdProvider {
   async listAccounts(): Promise<Account[]> {
     const authorized = await this.client.get<{ list?: Array<{ advertiser_id: string; advertiser_name: string }> }>(
       'oauth2/advertiser/get',
-      { app_id: this.appId(), secret: this.secret() },
+      { app_id: this.app.appId, secret: this.app.secret },
     );
     const ids = (authorized.list ?? []).map((a) => a.advertiser_id);
     if (ids.length === 0) return [];
@@ -213,18 +220,8 @@ export class TikTokAdsProvider implements AdProvider {
     const conversions = num('conversion');
     // total_complete_payment_rate is (despite the name) total purchase VALUE.
     const conversionValue = num('total_complete_payment_rate');
-    const all: Record<MetricName, number> = {
-      spend: round2(spend),
-      impressions,
-      clicks,
-      conversions,
-      conversion_value: round2(conversionValue),
-      ctr: impressions > 0 ? round2((clicks / impressions) * 100) : 0,
-      cpc: clicks > 0 ? round2(spend / clicks) : 0,
-      cpm: impressions > 0 ? round2((spend / impressions) * 1000) : 0,
-      cpa: conversions > 0 ? round2(spend / conversions) : 0,
-      roas: spend > 0 ? round2(conversionValue / spend) : 0,
-    };
+    const base = { spend, impressions, clicks, conversions, conversion_value: conversionValue };
+    const all = { ...roundMetrics(addRatios(base, 0)), conversions };
     const entityId = row.dimensions[idDim] ?? '';
     return {
       provider: this.id,
@@ -309,35 +306,13 @@ export class TikTokAdsProvider implements AdProvider {
     return { applied: true, resourceIds };
   }
 
-  private async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan> {
+  private async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan<string[] | WriteResult>> {
     if (audienceSharingWrites.has(op.tool)) return this.audienceSharing.plan(op);
     if (['tiktok_create_rule_audience', 'tiktok_create_lookalike_audience', 'tiktok_refresh_lookalike_audiences'].includes(op.tool)) return this.audienceAuthoring.plan(op);
     if (['tiktok_upload_audience_file', 'tiktok_create_customer_audience', 'tiktok_update_customer_audience_users', 'tiktok_rename_custom_audience', 'tiktok_delete_custom_audiences'].includes(op.tool)) return this.customAudiences.plan(op);
+    if (/_(catalog|product_set)/.test(op.tool)) return this.catalogs.plan(op);
     const payload = op.payload as never;
     switch (op.tool) {
-      case 'tiktok_migrate_catalog':
-      case 'tiktok_create_catalog':
-      case 'tiktok_delete_catalog':
-      case 'tiktok_bind_catalog_event_sources':
-      case 'tiktok_unbind_catalog_event_sources':
-      case 'tiktok_upload_catalog_videos':
-      case 'tiktok_delete_catalog_video':
-      case 'tiktok_upsert_catalog_products':
-      case 'tiktok_update_catalog_products':
-      case 'tiktok_delete_catalog_products':
-      case 'tiktok_create_catalog_feed':
-      case 'tiktok_import_catalog_file':
-      case 'tiktok_update_catalog_feed':
-      case 'tiktok_set_catalog_feed_schedule_status':
-      case 'tiktok_delete_catalog_feed':
-      case 'tiktok_rename_product_set':
-      case 'tiktok_create_product_set':
-      case 'tiktok_upload_product_set':
-      case 'tiktok_update_product_set_conditions':
-      case 'tiktok_delete_product_sets':
-      case 'tiktok_update_catalog':
-      case 'tiktok_set_catalog_access':
-        return this.catalogs.plan(op);
       case 'tiktok_create_pixel':
       case 'tiktok_update_pixel':
         return this.measurement.plan(op);
@@ -383,7 +358,7 @@ export class TikTokAdsProvider implements AdProvider {
     accountId: string,
     payload: { path: string; body: Record<string, unknown> },
     guard: WriteGuard,
-  ): Promise<WritePlan> {
+  ): Promise<WritePlan<string[] | WriteResult>> {
     const path = validateTikTokMutationPath(payload.path, 'create');
     const body = structuredClone(payload.body);
     body.advertiser_id = accountId;
@@ -407,20 +382,20 @@ export class TikTokAdsProvider implements AdProvider {
       summary: `Create TikTok resource via /${path}`,
       changes: [`+ POST /${path} ${JSON.stringify(body)}`],
       coercions,
-      budgetDeltas: collectTikTokBudgets(body),
-      execute: async () => extractTikTokIds(await this.client.post(path, body)),
+      budgetDeltas: collectBudgets(body, key => /budget|^(?:bid_price|conversion_bid_price|deep_cpa_bid)$/i.test(key), UNITS_TO_MICROS),
+      execute: async () => collectIds(await this.client.post(path, body), TIKTOK_ID),
     };
   }
 
   private async planApiUpdate(
     accountId: string,
     payload: { path: string; body: Record<string, unknown> },
-  ): Promise<WritePlan> {
+  ): Promise<WritePlan<string[] | WriteResult>> {
     const path = validateTikTokMutationPath(payload.path, 'update');
     if (payload.body.operation_status === 'DELETE') {
       throw new AdportError('INVALID_INPUT', 'tiktok: deleting is not an update; use tiktok_delete_entity');
     }
-    if (containsTikTokBudget(payload.body)) {
+    if (hasField(payload.body, /budget|^(?:bid_price|conversion_bid_price|deep_cpa_bid|roas_bid)$/i)) {
       throw new AdportError('INVALID_INPUT', 'tiktok: budget updates require a typed budget tool for policy checks');
     }
     const body = { ...payload.body, advertiser_id: accountId };
@@ -429,14 +404,14 @@ export class TikTokAdsProvider implements AdProvider {
       changes: [`~ POST /${path} ${JSON.stringify(body)}`],
       coercions: [],
       budgetDeltas: [],
-      execute: async () => extractTikTokIds(await this.client.post(path, body)),
+      execute: async () => collectIds(await this.client.post(path, body), TIKTOK_ID),
     };
   }
 
   private async planApiDelete(
     accountId: string,
     payload: { path: string; body: Record<string, unknown> },
-  ): Promise<WritePlan> {
+  ): Promise<WritePlan<string[] | WriteResult>> {
     const path = validateTikTokMutationPath(payload.path, 'delete');
     const body = { ...payload.body, advertiser_id: accountId };
     return {
@@ -444,7 +419,7 @@ export class TikTokAdsProvider implements AdProvider {
       changes: [`- POST /${path} ${JSON.stringify(body)}`],
       coercions: [],
       budgetDeltas: [],
-      execute: async () => extractTikTokIds(await this.client.post(path, body)),
+      execute: async () => collectIds(await this.client.post(path, body), TIKTOK_ID),
     };
   }
 
@@ -452,7 +427,7 @@ export class TikTokAdsProvider implements AdProvider {
     accountId: string,
     payload: { campaign_name: string; objective_type: string; app_promotion_type?: string; catalog_enabled?: boolean; budget_mode: string; budget?: number; budget_optimize_on?: boolean; operation_status?: string },
     guard: WriteGuard,
-  ): Promise<WritePlan> {
+  ): Promise<WritePlan<string[] | WriteResult>> {
     const coercions: string[] = [];
     // TikTok creates campaigns ENABLED by default; DISABLE is its "paused".
     let operationStatus = payload.operation_status ?? 'ENABLE';
@@ -507,7 +482,7 @@ export class TikTokAdsProvider implements AdProvider {
   private async planSetStatus(
     accountId: string,
     payload: { campaign_ids: string[]; operation_status: 'ENABLE' | 'DISABLE' },
-  ): Promise<WritePlan> {
+  ): Promise<WritePlan<string[] | WriteResult>> {
     const campaigns = await this.listCampaigns(accountId, payload.campaign_ids);
     if (payload.campaign_ids.some(id => !campaigns.some(campaign => campaign.campaign_id === id && (campaign.advertiser_id === undefined || campaign.advertiser_id === accountId)))) throw new AdportError('INVALID_INPUT', 'tiktok: campaign was not found in the selected advertiser');
     const changes = payload.campaign_ids.map((id) => {
@@ -526,7 +501,7 @@ export class TikTokAdsProvider implements AdProvider {
   private async planSetBudget(
     accountId: string,
     payload: { campaign_id: string; budget: number },
-  ): Promise<WritePlan> {
+  ): Promise<WritePlan<string[] | WriteResult>> {
     const campaigns = await this.listCampaigns(accountId, [payload.campaign_id]);
     const campaign = campaigns.find(campaign => campaign.campaign_id === payload.campaign_id);
     if (!campaign || (campaign.advertiser_id !== undefined && campaign.advertiser_id !== accountId)) {
@@ -559,27 +534,6 @@ export class TikTokAdsProvider implements AdProvider {
       },
     };
   }
-
-  private appId(): string {
-    return this.app.appId;
-  }
-
-  private secret(): string {
-    return this.app.secret;
-  }
-}
-
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
-}
-
-/** Strip surrounding slashes in linear time; a `/^\/+|\/+$/g` replace is quadratic on long slash runs. */
-function trimSlashes(value: string): string {
-  let start = 0;
-  let end = value.length;
-  while (start < end && value[start] === '/') start++;
-  while (end > start && value[end - 1] === '/') end--;
-  return value.slice(start, end);
 }
 
 function validateTikTokPath(path: string): string {
@@ -604,10 +558,6 @@ function validateTikTokMutationPath(path: string, kind: 'create' | 'update' | 'd
   return normalized;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
-
 function coerceTikTokCreatedStatuses(value: unknown, coercions: string[], path = 'body'): void {
   if (Array.isArray(value)) return value.forEach((item, index) => coerceTikTokCreatedStatuses(item, coercions, `${path}[${index}]`));
   if (!isRecord(value)) return;
@@ -619,46 +569,4 @@ function coerceTikTokCreatedStatuses(value: unknown, coercions: string[], path =
       coerceTikTokCreatedStatuses(child, coercions, `${path}.${key}`);
     }
   }
-}
-
-function containsTikTokBudget(value: unknown): boolean {
-  if (Array.isArray(value)) return value.some(containsTikTokBudget);
-  if (!isRecord(value)) return false;
-  return Object.entries(value).some(([key, child]) => /budget|^(?:bid_price|conversion_bid_price|deep_cpa_bid|roas_bid)$/i.test(key) || containsTikTokBudget(child));
-}
-
-function collectTikTokBudgets(value: unknown, path = 'body'): WritePreview['budgetDeltas'] {
-  const deltas: WritePreview['budgetDeltas'] = [];
-  if (Array.isArray(value)) {
-    value.forEach((item, index) => deltas.push(...collectTikTokBudgets(item, `${path}[${index}]`)));
-    return deltas;
-  }
-  if (!isRecord(value)) return deltas;
-  for (const [key, child] of Object.entries(value)) {
-    const childPath = `${path}.${key}`;
-    if (/budget|^(?:bid_price|conversion_bid_price|deep_cpa_bid)$/i.test(key)) {
-      const amount = Number(child);
-      if (Number.isFinite(amount) && amount > 0) {
-        deltas.push({ target: childPath, toMicros: Math.round(amount * UNITS_TO_MICROS) });
-      }
-    }
-    deltas.push(...collectTikTokBudgets(child, childPath));
-  }
-  return deltas;
-}
-
-function extractTikTokIds(value: unknown): string[] {
-  const ids: string[] = [];
-  const visit = (item: unknown): void => {
-    if (Array.isArray(item)) return item.forEach(visit);
-    if (!isRecord(item)) return;
-    for (const [key, child] of Object.entries(item)) {
-      if (/(?:^|_)ids?$/.test(key)) {
-        if (Array.isArray(child)) child.forEach((id) => ids.push(String(id)));
-        else if (typeof child === 'string' || typeof child === 'number') ids.push(String(child));
-      } else visit(child);
-    }
-  };
-  visit(value);
-  return [...new Set(ids)];
 }

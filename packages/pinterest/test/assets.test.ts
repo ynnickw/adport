@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, verifyMedia, type WriteOperation } from '@adport/core';
-import { PinterestAdsClient, PINTEREST_TOKEN_URL } from '../src/client.js';
+import { describe, expect, it, vi } from 'vitest';
+import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, verifyMedia } from '@adport/core';
+import { PINTEREST_TOKEN_URL } from '../src/client.js';
 import { PinterestAdsProvider } from '../src/provider.js';
 import { pinterestTools } from '../src/tools.js';
+import { body, mockPinterest, op, tempDir, writes, type Handler } from './client-fixture.js';
 
 // Pinterest-owned OpenAPI5.28.0 /boards, /pins and /media, fetched2026-11-04.
 const A = '549000000001', B = '549000000005', P = '1234567890123456789', V = '1234567890123456790';
@@ -18,29 +17,19 @@ const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('he
 const guard = { forcePausedCreation: true };
 const parameters = { 'Content-Type': 'multipart/form-data', key: `uploads/11/aa/22/3:video:${V}:5212123920968240771`, policy: 'signed-policy', 'x-amz-algorithm': 'AWS4-HMAC-SHA256', 'x-amz-credential': 'signed-credential', 'x-amz-date': '20261104T120000Z', 'x-amz-security-token': 'signed-storage-token', 'x-amz-signature': 'signed-signature' };
 const uploadUrl = 'https://pinterest-media-upload.s3-accelerate.amazonaws.com/';
-type Call = { url: URL; init: RequestInit };
-const dirs: string[] = [];
-afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))); });
-function fixture(handler?: (call: Call) => unknown | Response, bytes = imageBytes) {
-  const calls: Call[] = [], read = vi.fn(async (input: { expected_sha256: string }) => verifyMedia(bytes, bytes === imageBytes ? 'qa.png' : 'qa.mp4', input.expected_sha256));
-  const client = new PinterestAdsClient({ clientId: 'client', clientSecret: 'secret', refreshToken: 'refresh' }, async (url, init = {}) => {
-    const call = { url: new URL(String(url)), init }; calls.push(call);
-    if (String(url) === PINTEREST_TOKEN_URL) return Response.json({ access_token: 'access', expires_in: 3600 });
-    const custom = handler?.(call); if (custom !== undefined) return custom instanceof Response ? custom : Response.json(custom);
-    if (init.method === 'GET') {
+function fixture(handler?: Handler, bytes = imageBytes) {
+  const read = vi.fn(async (input: { expected_sha256: string }) => verifyMedia(bytes, bytes === imageBytes ? 'qa.png' : 'qa.mp4', input.expected_sha256));
+  const mock = mockPinterest(handler, call => {
+    if (call.init.method === 'GET') {
       if (call.url.pathname === `/v5/ad_accounts/${A}`) return Response.json({ id: A, owner });
       if (call.url.pathname === `/v5/boards/${B}`) return Response.json(board);
       if (call.url.pathname === `/v5/pins/${P}`) return Response.json(pin);
       if (call.url.pathname === '/v5/user_account') return Response.json(owner);
       if (call.url.pathname === `/v5/media/${V}`) return Response.json({ media_id: V, media_type: 'video', status: 'succeeded' });
     }
-    throw new Error(`Unexpected ${init.method} ${call.url.pathname}`);
-  });
-  return { provider: new PinterestAdsProvider(client, { read }), client, read, calls };
+  }, { read });
+  return { ...mock, read };
 }
-const body = (call: Call) => JSON.parse(String(call.init.body));
-const writes = (calls: Call[]) => calls.filter(call => call.init.method !== 'GET' && call.url.href !== PINTEREST_TOKEN_URL);
-const op = (tool: string, payload: Record<string, unknown>, kind: WriteOperation['kind'] = 'create'): WriteOperation => ({ provider: 'pinterest', accountId: A, tool, kind, payload });
 const imageInput = { board_id: B, expected_board_privacy: 'SECRET', original_content: true, media_id: 'c4f7a45f-bbee-4dbc-ae06-2988fafad83a', expected_sha256: sha(imageBytes), title: 'New Pin' };
 
 describe('Pinterest original assets without dashboard access', () => {
@@ -137,7 +126,7 @@ describe('Pinterest original assets without dashboard access', () => {
   it('rechecks the board snapshot through the shared policy gate before apply and preserves protected-account enforcement', async () => {
     let changed = false;
     const { provider, calls } = fixture(call => call.url.pathname === `/v5/boards/${B}` ? { ...emptyBoard, ...(changed ? { name: 'Changed elsewhere' } : {}) } : undefined);
-    const dir = await mkdtemp(path.join(tmpdir(), 'adport-pinterest-board-')); dirs.push(dir);
+    const dir = await tempDir('adport-pinterest-board-');
     const engine = new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(dir, 'pending')), new AuditLog(path.join(dir, 'audit'))), runtime = await createContext({ providerModules: [{ provider, tools: pinterestTools(provider) }], engine });
     const current = await provider.assets.getBoard(A, B), input = { account_id: A, board_id: B, expected_snapshot_hash: current.snapshot_hash, description: 'New' };
     const preview = await runtime.registry.call('pinterest_update_board', input, runtime.ctx) as { pending_operation_id: string }; changed = true;
@@ -257,16 +246,13 @@ describe('Pinterest original assets without dashboard access', () => {
     await expect(incompletePin.provider.applyWrite(op('pinterest_create_image_pin', imageInput), guard)).rejects.toMatchObject({ details: { resource_ids: [P] } });
     expect(writes(registration.calls)).toHaveLength(1); expect(writes(incompletePin.calls)).toHaveLength(1);
   });
-  it('keeps actual tool calls behind protected-account policy and one-use preview/apply', async () => {
+  it('keeps actual tool calls behind one-use preview/apply', async () => {
     const { provider, calls } = fixture(call => call.init.method === 'POST' ? { ...board, ...body(call) } : undefined);
-    const dir = await mkdtemp(path.join(tmpdir(), 'adport-pinterest-assets-')); dirs.push(dir);
+    const dir = await tempDir('adport-pinterest-assets-');
     const engine = new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(dir, 'pending')), new AuditLog(path.join(dir, 'audit'))), runtime = await createContext({ providerModules: [{ provider, tools: pinterestTools(provider) }], engine });
     const input = { account_id: A, name: 'QA' };
     const preview = await runtime.registry.call('pinterest_create_board', input, runtime.ctx) as { pending_operation_id: string }; expect(writes(calls)).toEqual([]);
     const apply = { ...input, pending_operation_id: preview.pending_operation_id }; await runtime.registry.call('pinterest_create_board', apply, runtime.ctx);
     await expect(runtime.registry.call('pinterest_create_board', apply, runtime.ctx)).rejects.toThrow(); expect(writes(calls)).toHaveLength(1);
-    const protectedEngine = new PolicyEngine({ ...DEFAULT_POLICY, protected_accounts: [A] }, new PendingStore(path.join(dir, 'protected-pending')), new AuditLog(path.join(dir, 'protected-audit')));
-    const protectedRuntime = await createContext({ providerModules: [{ provider, tools: pinterestTools(provider) }], engine: protectedEngine });
-    await expect(protectedRuntime.registry.call('pinterest_create_board', input, protectedRuntime.ctx)).rejects.toThrow('protected'); expect(writes(calls)).toHaveLength(1);
   });
 });

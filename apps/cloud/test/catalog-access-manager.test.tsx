@@ -11,7 +11,6 @@ const project = 'b310e750-d001-4427-8184-09bd05920e01', account = { accountId: '
 const grants = Array.from({ length: 14 }, (_, index) => ({ scope: { accountId: '123', businessId: '456', resourceId: String(700 + index), kind: 'catalog' }, mode: 'read', hash: 'a'.repeat(64) }));
 beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);fetchMock.mockReset();
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value() { this.setAttribute('open', ''); } });Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value() { this.removeAttribute('open'); } });
   fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
     if (init?.method !== 'POST') { const params = new URLSearchParams(_url.split('?')[1]);return Response.json({ grants, organizationId: params.get('organizationId'), account_id: params.get('account_id') }); }
     const args = JSON.parse(String(init.body));

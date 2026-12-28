@@ -1,11 +1,9 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, type WriteOperation } from '@adport/core';
-import { PinterestAdsClient, PINTEREST_TOKEN_URL } from '../src/client.js';
+import { describe, expect, it } from 'vitest';
+import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext } from '@adport/core';
 import { PinterestAdsProvider } from '../src/provider.js';
 import { pinterestTools } from '../src/tools.js';
+import { body, mockPinterest, op, tempDir, writes, type Handler } from './client-fixture.js';
 
 // Pinterest-owned v5 OpenAPI5.28.0 audience/customer-list/website/sharing wire shapes,2026-11-04.
 const A = '549000000001', C = '549000000002', G = '549000000003', U = '549000000004', S = '549000000005', L = '549000000006';
@@ -13,38 +11,24 @@ const audience = { id: U, ad_account_id: A, name: 'QA audience', description: 'O
 const seed = { ...audience, id: S, audience_type: 'CUSTOMER_LIST', rule: { customer_list_id: L } };
 const list = { id: L, ad_account_id: A, name: 'QA customer list', status: 'TOO_SMALL', is_nca: false, updated_time: 1793790000, num_batches: 1, num_uploaded_user_records: 1, num_removed_user_records: 0 };
 const owner = { username: 'adport_qa' }, guard = { forcePausedCreation: true }, hashes = ['a'.repeat(64), 'b'.repeat(64)];
-type Call = { url: URL; init: RequestInit };
-const body = (call: Call) => JSON.parse(String(call.init.body));
-const writes = (calls: Call[]) => calls.filter(c => c.init.method !== 'GET' && c.url.href !== PINTEREST_TOKEN_URL);
-const op = (tool: string, payload: Record<string, unknown>, kind: WriteOperation['kind'] = 'create'): WriteOperation => ({ provider: 'pinterest', accountId: A, tool, payload, kind });
-const dirs: string[] = [];
-afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))); });
-function fixture(handler?: (call: Call) => unknown | Response) {
-  const calls: Call[] = [];
-  const client = new PinterestAdsClient({ clientId: 'client', clientSecret: 'secret', refreshToken: 'refresh' }, async (url, init = {}) => {
-    const call = { url: new URL(String(url)), init }; calls.push(call);
-    if (String(url) === PINTEREST_TOKEN_URL) return Response.json({ access_token: 'access', expires_in: 3600 });
-    const custom = handler?.(call); if (custom !== undefined) return custom instanceof Response ? custom : Response.json(custom);
-    if (init.method === 'GET') {
-      const p = call.url.pathname;
-      if (p === `/v5/ad_accounts/${A}`) return Response.json({ id: A, owner });
-      if (p === '/v5/user_account') return Response.json(owner);
-      if (p === '/v5/user_account/websites') return Response.json({ items: [{ website: 'https://owned.example', status: 'native-status', verified_at: '2026-11-04T00:00:00Z' }] });
-      if (p.endsWith(`/audiences/${U}`)) return Response.json(audience);
-      if (p.endsWith(`/audiences/${S}`)) return Response.json(seed);
-      if (p.endsWith(`/customer_lists/${L}`)) return Response.json(list);
-      if (p.endsWith('/customer_lists')) return Response.json({ items: [list] });
-      if (p.endsWith('/audiences')) return Response.json({ items: [audience, seed] });
-      if (p.endsWith('/ad_groups') || p.endsWith('/audiences/shared/accounts')) return Response.json({ items: [] });
-      if (p.endsWith('/conversion_tags/9')) return Response.json({ id: '9', ad_account_id: A });
-      if (p.endsWith(`/campaigns/${C}`)) return Response.json({ id: C, ad_account_id: A, status: 'PAUSED' });
-      if (p.endsWith('/ads/7')) return Response.json({ id: '7', ad_account_id: A, campaign_id: C, ad_group_id: G });
-      if (p.endsWith(`/ad_groups/${G}`)) return Response.json({ id: G, ad_account_id: A, campaign_id: C, status: 'PAUSED' });
-    }
-    throw new Error(`Unexpected ${init.method} ${call.url.pathname}`);
-  });
-  return { provider: new PinterestAdsProvider(client), calls };
-}
+const fixture = (handler?: Handler) => mockPinterest(handler, call => {
+  if (call.init.method === 'GET') {
+    const p = call.url.pathname;
+    if (p === `/v5/ad_accounts/${A}`) return Response.json({ id: A, owner });
+    if (p === '/v5/user_account') return Response.json(owner);
+    if (p === '/v5/user_account/websites') return Response.json({ items: [{ website: 'https://owned.example', status: 'native-status', verified_at: '2026-11-04T00:00:00Z' }] });
+    if (p.endsWith(`/audiences/${U}`)) return Response.json(audience);
+    if (p.endsWith(`/audiences/${S}`)) return Response.json(seed);
+    if (p.endsWith(`/customer_lists/${L}`)) return Response.json(list);
+    if (p.endsWith('/customer_lists')) return Response.json({ items: [list] });
+    if (p.endsWith('/audiences')) return Response.json({ items: [audience, seed] });
+    if (p.endsWith('/ad_groups') || p.endsWith('/audiences/shared/accounts')) return Response.json({ items: [] });
+    if (p.endsWith('/conversion_tags/9')) return Response.json({ id: '9', ad_account_id: A });
+    if (p.endsWith(`/campaigns/${C}`)) return Response.json({ id: C, ad_account_id: A, status: 'PAUSED' });
+    if (p.endsWith('/ads/7')) return Response.json({ id: '7', ad_account_id: A, campaign_id: C, ad_group_id: G });
+    if (p.endsWith(`/ad_groups/${G}`)) return Response.json({ id: G, ad_account_id: A, campaign_id: C, status: 'PAUSED' });
+  }
+});
 const visitor = { audience_type: 'VISITOR', visitor_source_ids: ['9'], retention_days: 30, prefill: false };
 
 describe('Pinterest audiences and customer sources', () => {
@@ -178,7 +162,7 @@ describe('Pinterest audiences and customer sources', () => {
   });
   it('keeps audience registry writes subject to preview/apply, account protection and single-use approval', async () => {
     const { provider, calls } = fixture(call => call.init.method === 'PATCH' ? { ...audience, ...body(call) } : undefined), current = await provider.audiences.get(A, U);
-    const dir = await mkdtemp(path.join(tmpdir(), 'adport-pinterest-audiences-')); dirs.push(dir);
+    const dir = await tempDir('adport-pinterest-audiences-');
     const runtime = await createContext({ providerModules: [{ provider, tools: pinterestTools(provider) }], engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(dir, 'pending')), new AuditLog(path.join(dir, 'audit'))) });
     const input = { account_id: A, audience_id: U, expected_snapshot_hash: current.snapshot_hash, name: 'Renamed QA' };
     const preview = await runtime.registry.call('pinterest_update_audience', input, runtime.ctx) as { pending_operation_id: string }; expect(writes(calls)).toEqual([]);
@@ -189,7 +173,7 @@ describe('Pinterest audiences and customer sources', () => {
   });
   it('preserves count/digest-only customer previews through the shared widget review adapter', async () => {
     const { provider, calls } = fixture();
-    const dir = await mkdtemp(path.join(tmpdir(), 'adport-pinterest-record-review-')); dirs.push(dir);
+    const dir = await tempDir('adport-pinterest-record-review-');
     const runtime = await createContext({ providerModules: [{ provider, tools: pinterestTools(provider) }], engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(dir, 'pending')), new AuditLog(path.join(dir, 'audit'))) });
     const result = await runtime.registry.call('pinterest_create_customer_list', { account_id: A, name: 'QA records', records_sha256: hashes, confirm_data_rights: true }, runtime.ctx) as { preview: unknown };
     expect(JSON.stringify(result.preview)).not.toContain(hashes[0]); expect(JSON.stringify(result.preview)).not.toContain(hashes[1]); expect(JSON.stringify(result.preview)).toContain('2 records'); expect(writes(calls)).toEqual([]);

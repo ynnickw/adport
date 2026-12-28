@@ -10,8 +10,8 @@ export function LoadingStatus({ children, className = '' }: { children: ReactNod
   return <span className={`loading-status ${className}`} role="status"><Spinner />{children}</span>;
 }
 
-export function SkeletonRows({ count = 4, className = '', secondary = false }: { count?: number; className?: string; secondary?: boolean }) {
+export function SkeletonRows({ className = '', secondary = false }: { className?: string; secondary?: boolean }) {
   return <div className={`skeleton-rows ${className}`} aria-hidden="true">
-    {Array.from({ length: count }, (_, index) => <div key={index}><span className="skeleton-line" />{secondary ? <span className="skeleton-line" /> : null}</div>)}
+    {Array.from({ length: 4 }, (_, index) => <div key={index}><span className="skeleton-line" />{secondary ? <span className="skeleton-line" /> : null}</div>)}
   </div>;
 }

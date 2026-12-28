@@ -32,7 +32,6 @@ async function summary(request: Request) {
       date_range: dateRange, resolved_range: validateOverviewRange(dateRange),
     });
   } catch (error) {
-    if (error instanceof Error && error.message === 'Authentication required.') return apiError(error, 401);
-    return apiError(error instanceof HttpError ? error : new HttpError('Unable to read provider data.', 400), 400);
+    return apiError(error instanceof HttpError ? error : new HttpError('Unable to read provider data.', 400));
   }
 }

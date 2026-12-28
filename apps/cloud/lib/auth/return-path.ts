@@ -1,3 +1,5 @@
+import type { CONFIRM_EMAIL_MESSAGE, LoginErrorCode } from './login-notices';
+
 export const REQUEST_PATH_HEADER = 'x-adport-request-path';
 
 export function safeDashboardReturnPath(value: FormDataEntryValue | null): string {
@@ -33,4 +35,11 @@ export function safeReturnPath(value: FormDataEntryValue | null): string {
   } catch {
     return '/dashboard';
   }
+}
+
+export function loginPath(returnTo: string, notice: { error: LoginErrorCode } | { message: typeof CONFIRM_EMAIL_MESSAGE }, mode?: 'signin' | 'signup'): string {
+  const query = new URLSearchParams(notice);
+  if (mode === 'signup') query.set('mode', 'signup');
+  if (returnTo !== '/dashboard') query.set('return_to', returnTo);
+  return `/login?${query}`;
 }

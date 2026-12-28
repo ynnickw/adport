@@ -1,17 +1,13 @@
-import { createHash } from 'node:crypto';
-import { AdportError, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, canonicalHash as hash, canonicalJson as canonical, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
 import type { PinterestAdsClient } from './client.js';
 import type { PinterestCatalogService } from './catalogs.js';
-import { pinterestId } from './schemas.js';
+import { pinterestId, type PinterestPlan } from './schemas.js';
 import { catalogType, groupAction, groupChanges, groupContext, groupCreate, groupDelete, groupId, groupList, groupPaging, groupReference, groupUpdate, nativeGroup, productGroupFilterSchema } from './product-group-schemas.js';
 
 type Group = z.infer<typeof nativeGroup>;
 type Action = z.infer<typeof groupAction>;
 type Row = Record<string, unknown>;
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<string[]>; resultDetails?(): unknown; resultWarnings?(): string[] };
-const canonical = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
-const hash = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex');
 const normalizeFilters = (filters: unknown): unknown => {
   if (!filters || typeof filters !== 'object' || Array.isArray(filters)) return filters;
   return Object.fromEntries(Object.entries(filters).map(([key, raw]) => {
@@ -92,7 +88,7 @@ export class PinterestProductGroups {
     const context_hash = hash({ account_id: input.account_id, owner: owner.context_hash, catalog: { id: catalog.id, name: catalog.name, catalog_type: catalog.catalog_type }, action, current: current ? configuration(current) : undefined, body, feed, references: [...referenced.values()].map(row => configuration(row)).sort((a, b) => String(a.id).localeCompare(String(b.id))) });
     return { context_hash, catalog, current, body, records: [current ? { ...current, snapshot_hash: this.snapshot(input.account_id, current) } : { id: catalog.id, name: catalog.name, catalog_type: catalog.catalog_type }, ...[...referenced.values()].map(row => ({ id: row.id, name: row.name ?? row.id, reference: true, snapshot_hash: this.snapshot(input.account_id, row) }))], reference_count: referenced.size, notes };
   }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<PinterestPlan> {
     const create = op.tool === 'pinterest_create_product_group', update = op.tool === 'pinterest_update_product_group', remove = op.tool === 'pinterest_delete_product_group';
     if (op.provider !== 'pinterest' || !(create || update || remove) || op.kind !== (create ? 'create' : update ? 'update' : 'remove')) throw new AdportError('INVALID_INPUT', 'Invalid Pinterest product group operation.');
     const input = create ? groupCreate.parse(op.payload) : update ? groupUpdate.parse(op.payload) : groupDelete.parse(op.payload);

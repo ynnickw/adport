@@ -14,21 +14,22 @@ vi.mock('@/lib/billing/billing-plan-changes', () => ({ currentBillingDetails: mo
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidate }));
 import { changeProjectSubscriptionForm, currentProjectBillingInterval } from '@/app/dashboard/billing/actions';
 vi.mock('@/lib/billing/billing', () => ({ stripeClient: () => ({ billingPortal: { sessions: { create: mocks.portal } } }) }));
-import { startSubscription, startSubscriptionForm, openBillingPortalForm, startProjectSubscriptionForm, openProjectBillingPortalForm } from '@/app/dashboard/billing/actions';
+import { startProjectSubscriptionForm, openProjectBillingPortalForm } from '@/app/dashboard/billing/actions';
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.sessionPrincipal.mockResolvedValue({ organizationId: 'client-project', userId: 'owner', role: 'owner' });
+  mocks.entitlement.mockResolvedValue({ billingOrganizationId: 'shared-company', providerCustomerId: 'cus_existing' });
+  mocks.organization.mockResolvedValue({ role: 'owner' });
+  mocks.checkout.mockResolvedValue('https://checkout.stripe.com/session');
+  mocks.portal.mockResolvedValue({ url: 'https://billing.stripe.com/session' });
+  mocks.change.mockResolvedValue('https://billing.stripe.com/confirm');
+});
 
 describe('billing actions and ownership', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mocks.sessionPrincipal.mockResolvedValue({ organizationId: 'client-project', userId: 'owner', role: 'owner' });
-    mocks.entitlement.mockResolvedValue({ billingOrganizationId: 'shared-company', providerCustomerId: 'cus_existing' });
-    mocks.organization.mockResolvedValue({ role: 'owner' });
-    mocks.checkout.mockResolvedValue('https://checkout.stripe.com/session');
-    mocks.portal.mockResolvedValue({ url: 'https://billing.stripe.com/session' });
-    mocks.change.mockResolvedValue('https://billing.stripe.com/confirm');
-  });
   it('rejects direct checkout, downgrade and portal calls for managed organizations', async () => {
     mocks.entitlement.mockResolvedValue({ billingOrganizationId: 'shared-company', managedAnnual: true, providerCustomerId: 'cus_existing' });
-    await expect(startSubscription('business', 'annual')).rejects.toThrow(/managed/);
+    expect(await startProjectSubscriptionForm('project', 'business', 'annual', {}, new FormData())).toHaveProperty('error');
     await changeProjectSubscriptionForm('project', 'free', 'annual', {}, new FormData());
     await openProjectBillingPortalForm('project', {}, new FormData());
     expect(mocks.checkout).not.toHaveBeenCalled();
@@ -37,30 +38,30 @@ describe('billing actions and ownership', () => {
   });
   it('checks organization ownership in addition to project ownership', async () => {
     mocks.organization.mockResolvedValue({ role: 'admin' });
-    await expect(startSubscription('pro', 'monthly')).rejects.toThrow('Only the workspace owner');
+    expect(await startProjectSubscriptionForm('project', 'pro', 'monthly', {}, new FormData())).toHaveProperty('error');
     expect(mocks.checkout).not.toHaveBeenCalled();
   });
   it('rejects non-owners before starting checkout or a portal session', async () => {
     mocks.sessionPrincipal.mockResolvedValue({ role: 'member' });
-    await expect(startSubscription('pro', 'monthly')).rejects.toThrow('Only the workspace owner');
-    await openBillingPortalForm({}, new FormData());
+    expect(await startProjectSubscriptionForm('project', 'pro', 'monthly', {}, new FormData())).toHaveProperty('error');
+    expect(await openProjectBillingPortalForm('project', {}, new FormData())).toHaveProperty('error');
     expect(mocks.checkout).not.toHaveBeenCalled(); expect(mocks.portal).not.toHaveBeenCalled();
   });
   it('validates the plan and interval before requesting checkout', async () => {
-    await expect(startSubscription('free', 'monthly')).rejects.toThrow('Choose Pro');
-    await expect(startSubscription('pro', 'invalid' as never)).rejects.toThrow('Choose monthly');
-    expect(mocks.checkout).not.toHaveBeenCalled();
+    expect(await startProjectSubscriptionForm('project', 'free', 'monthly', {}, new FormData())).toHaveProperty('error');
+    expect(await startProjectSubscriptionForm('project', 'pro', 'invalid' as never, {}, new FormData())).toHaveProperty('error');
+    expect(mocks.sessionPrincipal).not.toHaveBeenCalled(); expect(mocks.checkout).not.toHaveBeenCalled();
   });
   it('keeps provider errors private and permits retrying the form', async () => {
     mocks.checkout.mockRejectedValueOnce(new Error('private provider detail'));
-    expect(await startSubscriptionForm('growth', 'annual', {}, new FormData())).toEqual({ error: 'Checkout could not be opened. Please try again or contact support.' });
+    expect(await startProjectSubscriptionForm('project', 'growth', 'annual', {}, new FormData())).toEqual({ error: 'Checkout could not be opened. Please try again or contact support.' });
     expect(mocks.redirect).not.toHaveBeenCalled();
   });
   it('keeps successful redirects outside form error handling', async () => {
-    await expect(startSubscriptionForm('growth', 'annual', {}, new FormData())).rejects.toThrow('redirect:https://checkout.stripe.com/session');
+    await expect(startProjectSubscriptionForm('project', 'growth', 'annual', {}, new FormData())).rejects.toThrow('redirect:https://checkout.stripe.com/session');
   });
   it('opens the configured portal for the billing customer', async () => {
-    await expect(openBillingPortalForm({}, new FormData())).rejects.toThrow('redirect:https://billing.stripe.com/session');
+    await expect(openProjectBillingPortalForm('project', {}, new FormData())).rejects.toThrow('redirect:https://billing.stripe.com/session');
     expect(mocks.portal).toHaveBeenCalledWith({ customer: 'cus_existing', configuration: 'bpc_expected', return_url: 'https://app.adport.dev/dashboard/billing' });
   });
   it('binds paywall checkout and portal access to the displayed project instead of the active cookie', async () => {
@@ -80,13 +81,6 @@ describe('billing actions and ownership', () => {
 });
 
 describe('plan change authorization', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mocks.sessionPrincipal.mockResolvedValue({ organizationId: 'client-project', userId: 'owner', role: 'owner' });
-    mocks.entitlement.mockResolvedValue({ billingOrganizationId: 'shared-company', providerCustomerId: 'cus_existing' });
-    mocks.organization.mockResolvedValue({ role: 'owner' });
-    mocks.change.mockResolvedValue('https://billing.stripe.com/confirm');
-  });
   it.each(['pro', 'business', 'free'] as const)('confirms the selected %s change on the shared owned billing account', async plan => {
     const form = new FormData(); form.set('customer', 'cus_attacker');
     await expect(changeProjectSubscriptionForm('client-project', plan, 'annual', {}, form)).rejects.toThrow('redirect:https://billing.stripe.com/confirm');

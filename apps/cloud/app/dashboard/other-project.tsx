@@ -10,15 +10,16 @@ import styles from './other-project.module.css';
 type Props = {
   tenant: Pick<DashboardTenant, 'projects' | 'organizationName'>;
   projectId: string;
-  path: '/dashboard/brief' | '/dashboard/alerts';
-  query?: { alert?: string; report?: string };
+  path: '/dashboard/brief' | '/dashboard/alerts' | '/dashboard/approvals';
+  query?: { alert?: string; report?: string; review?: string };
 };
 
-/** An email link opens the project it was sent for. Switching stays an explicit step. */
+/** A link opens the project it was sent for. Switching stays an explicit step. */
 export function OtherProject({ tenant, projectId, path, query = {} }: Props) {
   const target = tenant.projects.find(project => project.id === projectId && !project.archivedAt);
   const search = new URLSearchParams(query).toString();
   const destination = path === '/dashboard/brief' ? 'this project brief'
+    : path === '/dashboard/approvals' ? query.review ? 'this change' : 'its approvals'
     : query.alert ? 'this alert' : query.report ? 'this report' : 'alerts and reports';
 
   return <main className="page">
@@ -33,7 +34,7 @@ export function OtherProject({ tenant, projectId, path, query = {} }: Props) {
           <input type="hidden" name="return_to" value={search ? `${path}?${search}` : path} />
           <PendingButton className="button full" pendingLabel="Switching…">Switch project</PendingButton>
         </form>
-      </> : <DashboardPageHeader title="Project unavailable" description="You no longer have access to the project in this link. Its emails stop automatically." />}
+      </> : <DashboardPageHeader title="Project unavailable" description="You do not have access to the project in this link. If it came from an email, those emails stop automatically." />}
       <Link className={`button full secondary ${styles.stay}`} href={path}>Stay in {tenant.organizationName}</Link>
     </div>
   </main>;

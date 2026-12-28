@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { AdportError, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, canonicalHash as hash, canonicalJson as canonical, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import type { TikTokClient } from './client.js';
 import { audienceNativeId } from './custom-audience-schemas.js';
@@ -7,10 +6,7 @@ import { TikTokCustomAudiences, customAudienceConfiguration } from './custom-aud
 import { audienceSharesRead, audienceSharingContext, shareAudiences, unshareAudience } from './audience-sharing-schemas.js';
 import { nativeListComplete } from './pagination.js';
 
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<WriteResult> };
 type Audience = Awaited<ReturnType<TikTokCustomAudiences['inspect']>>[number];
-const canonical = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
-const hash = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex');
 const nativeShare = z.object({ custom_audience_id: audienceNativeId, shared_advertiser_id: audienceNativeId, shared_advertiser_name: z.string().max(4096), status: z.string().max(128) });
 type Share = z.infer<typeof nativeShare>;
 const asset = z.object({ asset_id: audienceNativeId, asset_type: z.literal('ADVERTISER'), asset_name: z.string().max(4096), advertiser_role: z.string().max(128) });
@@ -68,10 +64,10 @@ export class TikTokAudienceSharing {
     const current = await this.prepare(value), selected = this.view(current.logs, current.input.shared_advertiser_ids);
     return { context_hash: current.context_hash, action: current.input.action, bc_id: current.input.bc_id, accounts: current.accounts, audiences: current.audiences, existing_pairs: selected, records: current.audiences.flatMap(row => current.input.shared_advertiser_ids.map(id => ({ custom_audience_id: row.audience_id, audience_name: row.name, recipient_advertiser_id: id, shared: selected.some(pair => pair.custom_audience_id === row.audience_id && pair.shared_advertiser_id === id) }))), notes: notices };
   }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const share = op.tool === 'tiktok_share_custom_audiences';if (op.provider !== 'tiktok' || op.kind !== 'update' || !share && op.tool !== 'tiktok_unshare_custom_audience') throw new AdportError('INVALID_INPUT', 'Unsupported audience-sharing operation/provider kind.');
-    const selected = share ? shareAudiences.parse(op.payload) : unshareAudience.parse(op.payload), input = share ? { account_id: op.accountId, ...shareAudiences.parse(selected), action: 'SHARE' as const } : { account_id: op.accountId, bc_id: selected.bc_id, custom_audience_ids: [unshareAudience.parse(selected).custom_audience_id], shared_advertiser_ids: [unshareAudience.parse(selected).shared_advertiser_id], action: 'UNSHARE' as const };
-    const selection = audienceSharingContext.parse(Object.fromEntries(Object.entries(input).filter(([key]) => !['expected_context_hash', 'acknowledge_recipient_access'].includes(key))));
+    const selected = share ? shareAudiences.parse(op.payload) : unshareAudience.parse(op.payload);
+    const selection = audienceSharingContext.parse({ account_id: op.accountId, bc_id: selected.bc_id, custom_audience_ids: 'custom_audience_id' in selected ? [selected.custom_audience_id] : selected.custom_audience_ids, shared_advertiser_ids: 'shared_advertiser_id' in selected ? [selected.shared_advertiser_id] : selected.shared_advertiser_ids, action: share ? 'SHARE' : 'UNSHARE' });
     if (canonical([...new Set(op.affectedAccountIds ?? [])].sort()) !== canonical([...selection.shared_advertiser_ids].sort())) throw new AdportError('POLICY_VIOLATION', 'All destination accounts must be bound to the shared policy operation.');
     const current = await this.prepare(selection);if (current.context_hash !== selected.expected_context_hash) throw new AdportError('PENDING_MISMATCH', 'Audience sharing, source configuration or account authority changed; read and preview again.');
     const existing = this.view(current.logs, selection.shared_advertiser_ids);

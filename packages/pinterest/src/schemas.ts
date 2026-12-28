@@ -1,5 +1,7 @@
-import { entityName } from '@adport/core';
+import { entityName, type WritePlan } from '@adport/core';
 import { z } from 'zod';
+
+export type PinterestPlan = WritePlan & { resultDetails?(): unknown; resultWarnings?(): string[] };
 
 // Pinterest's official OpenAPI 5.28.0, reviewed 2026-08-31.
 export const pinterestId = z.string().regex(/^\d+$/).max(18);

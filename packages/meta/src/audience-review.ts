@@ -1,13 +1,10 @@
-import type { ReviewField } from '@adport/core';
-import type { MetaGraphClient } from './client.js';
+import { asRecord as object, type ReviewField } from '@adport/core';
+import { text, type MetaGraphClient, type Row } from './client.js';
 
-type Row = Record<string, unknown>;
-const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
-const text = (value: unknown): string => typeof value === 'string' || typeof value === 'number' ? String(value) : '';
 export const readable = (value: string): string => { const words = value.replaceAll('_', ' ').toLowerCase(); return words.charAt(0).toUpperCase() + words.slice(1); };
 
-const DETAILED = ['interests', 'behaviors', 'life_events', 'family_statuses', 'relationship_statuses', 'industries', 'income', 'education_statuses', 'education_schools', 'education_majors', 'college_years', 'work_employers', 'work_positions'];
+export const DETAILED = ['interests', 'behaviors', 'life_events', 'family_statuses', 'relationship_statuses', 'industries', 'income', 'education_statuses', 'education_schools', 'education_majors', 'college_years', 'work_employers', 'work_positions'];
 const PLACES = ['regions', 'cities', 'zips', 'geo_markets', 'neighborhoods', 'subcities', 'metro_areas', 'electoral_districts'];
 const PLATFORMS: Record<string, string> = { facebook: 'Facebook', instagram: 'Instagram', messenger: 'Messenger', audience_network: 'Audience Network', threads: 'Threads', whatsapp: 'WhatsApp' };
 const USUAL_LOCATIONS = ['frequently_in', 'home', 'recent'];

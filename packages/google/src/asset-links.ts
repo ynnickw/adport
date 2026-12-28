@@ -1,10 +1,9 @@
-import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteGuard, type WriteOperation } from '@adport/core';
+import { AdportError, asRecord as record, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteGuard, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
 import { GoogleAdsRestClient, normalizeCustomerId } from './client.js';
 import type { GoogleAdsProvider } from './provider.js';
 import type { GoogleAssetPlan, GoogleAssetService } from './assets.js';
 
-type Row = Record<string, unknown>;
 const id = z.string().regex(/^\d+$/);
 const searchScopes = ['CAMPAIGN', 'AD_GROUP'] as const;
 const extensionTypes = ['SITELINK', 'CALLOUT', 'STRUCTURED_SNIPPET'] as const;
@@ -30,7 +29,6 @@ const configs: Record<z.infer<typeof scope>, { resource: string; key: string; se
   CAMPAIGN: { resource: 'campaign_asset', key: 'campaignAsset', service: 'campaignAssets', parent: 'campaign', parentService: 'campaigns' },
   AD_GROUP: { resource: 'ad_group_asset', key: 'adGroupAsset', service: 'adGroupAssets', parent: 'ad_group', parentService: 'adGroups' },
 };
-const record = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 
 export class GoogleAssetLinks {
   constructor(private readonly client: GoogleAdsRestClient, private readonly assets: GoogleAssetService) {}
@@ -67,7 +65,6 @@ export class GoogleAssetLinks {
     return { links: rows.slice(0, limit), truncated: rows.length > limit };
   }
   async plan(op: WriteOperation, guard: WriteGuard): Promise<GoogleAssetPlan> {
-    if (!GOOGLE_ASSET_LINK_WRITES.has(op.tool)) throw new AdportError('INVALID_INPUT', 'google: unsupported asset-link write');
     const account = normalizeCustomerId(op.accountId), creating = op.tool === 'google_link_asset', removing = op.tool === 'google_unlink_asset';
     if (op.provider !== 'google' || op.kind !== (creating ? 'create' : removing ? 'remove' : 'update')) throw new AdportError('INVALID_INPUT', 'google: asset-link operation kind mismatch');
     const input = removing ? removeInput.parse(op.payload) : creating ? linkInput.parse(op.payload) : statusInput.parse(op.payload), c = configs[input.scope];

@@ -57,18 +57,13 @@ describe('adport CLI', () => {
   it('requires real providers for account reads', async () => {
     await run('tools', 'list', '--json');
     const tools = JSON.parse(out.join('\n')) as Array<{ name: string }>;
+    expect(tools.map((tool) => tool.name)).toContain('accounts_list');
     expect(tools.some((tool) => tool.name.startsWith('mock_'))).toBe(false);
     await expect(run('accounts', '--json')).rejects.toMatchObject({
       code: 'NOT_CONNECTED',
       message: expect.stringContaining('No ad providers are connected'),
     });
   }, 20_000);
-
-  it('lists tools as JSON', async () => {
-    await run('tools', 'list', '--json');
-    const tools = JSON.parse(out.join('\n')) as Array<{ name: string }>;
-    expect(tools.map((t) => t.name)).toContain('accounts_list');
-  });
 
   it('disconnects a provider locally without claiming provider-side revocation', async () => {
     const store = new CredentialStore();

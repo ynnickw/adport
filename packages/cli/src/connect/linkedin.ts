@@ -3,7 +3,7 @@ import { LinkedInAdsClient, LinkedInAdsProvider, linkedInTokensData, type Linked
 import type { ProgramIO } from '../program.js';
 import { printLocalConnectionIntro, printLocalConnectionSaved } from './local.js';
 
-export async function connectLinkedIn(input: { openBrowser: boolean; io: ProgramIO }): Promise<void> {
+export async function connectLinkedIn(input: { io: ProgramIO }): Promise<void> {
   printLocalConnectionIntro(input.io, 'LinkedIn Ads');
   input.io.out('Use your own approved Advertising API app at https://www.linkedin.com/developers/apps. Obtain an authorized token with rw_ads and r_ads_reporting, plus r_organization_social and w_organization_social for the posts behind sponsored ads, through its token generator or your own HTTPS OAuth callback.');
   input.io.out('This command imports the token from your environment; it does not open a shared Cloud OAuth flow or request secrets through echoed prompts.');

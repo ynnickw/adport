@@ -1,5 +1,5 @@
-import { AdportError, errorCode, isRefusedStatus, statusCode, trackWriteRequest } from '@adport/core';
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { AdportError, errorCode, isRefusedStatus, OAuthGrant, oauthTokenSchema, openReceipt, requestOAuthToken, signReceipt, statusCode, trackWriteRequest } from '@adport/core';
+import { createHmac } from 'node:crypto';
 import { z } from 'zod';
 
 export const SPOTIFY_API_BASE = 'https://api-partner.spotify.com/ads/v3/';
@@ -10,10 +10,6 @@ export interface SpotifyCredentials {
   refreshToken: string;
   onRefreshToken?: (refreshToken: string) => Promise<void>;
 }
-const tokenSchema = z.object({
-  access_token: z.string().min(1), expires_in: z.number().positive(),
-  refresh_token: z.string().min(1).optional(),
-});
 
 export function buildSpotifyAuthUrl(clientId: string, redirectUri: string, state: string): string {
   // Ads API access is granted to the app, not through Web API music scopes.
@@ -22,48 +18,32 @@ export function buildSpotifyAuthUrl(clientId: string, redirectUri: string, state
   })}`;
 }
 
-async function tokenRequest(credentials: Pick<SpotifyCredentials, 'clientId' | 'clientSecret'>, body: URLSearchParams, fetchImpl: typeof fetch) {
-  const response = await fetchImpl(SPOTIFY_TOKEN_URL, {
-    method: 'POST', headers: {
-      authorization: `Basic ${Buffer.from(`${credentials.clientId}:${credentials.clientSecret}`).toString('base64')}`,
-      'content-type': 'application/x-www-form-urlencoded',
-    }, body, redirect: 'error', signal: AbortSignal.timeout(30_000),
-  });
-  if (!response.ok) throw new AdportError('PROVIDER_ERROR', `spotify: OAuth ${body.get('grant_type')} failed (HTTP ${response.status})`);
-  const parsed = tokenSchema.safeParse(await response.json());
-  if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'spotify: malformed OAuth response');
-  return parsed.data;
-}
-
 export async function exchangeSpotifyCode(input: { clientId: string; clientSecret: string; code: string; redirectUri: string }, fetchImpl: typeof fetch = fetch): Promise<string> {
-  const token = await tokenRequest(input, new URLSearchParams({ grant_type: 'authorization_code', code: input.code, redirect_uri: input.redirectUri }), fetchImpl);
+  const token = await requestOAuthToken('spotify', SPOTIFY_TOKEN_URL, oauthTokenSchema, input, new URLSearchParams({ grant_type: 'authorization_code', code: input.code, redirect_uri: input.redirectUri }), fetchImpl);
   if (!token.refresh_token) throw new AdportError('PROVIDER_ERROR', 'spotify: OAuth exchange did not return a refresh token');
   return token.refresh_token;
 }
 
 export class SpotifyAdsClient {
-  private token?: { value: string; expiresAt: number };
-  private refreshToken: string;
-  private refreshing?: Promise<string>;
+  private readonly grant: OAuthGrant;
   constructor(private readonly credentials: SpotifyCredentials, private readonly fetchImpl: typeof fetch = fetch) {
-    this.refreshToken = credentials.refreshToken;
+    this.grant = new OAuthGrant(
+      credentials.refreshToken,
+      refreshToken => requestOAuthToken('spotify', SPOTIFY_TOKEN_URL, oauthTokenSchema, credentials, new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken }), fetchImpl),
+      credentials.onRefreshToken,
+    );
   }
 
   measurementReceipt(value: Record<string, unknown>): string {
-    const payload = Buffer.from(JSON.stringify(value)).toString('base64url');
-    return `${payload}.${createHmac('sha256', this.measurementReceiptKey()).update(payload).digest('base64url')}`;
+    return signReceipt(value, payload => this.measurementReceiptMac(payload));
   }
   verifyMeasurementReceipt(receipt: string): unknown {
-    const invalid = () => new AdportError('INVALID_INPUT', 'spotify: invalid measurement resource receipt');
-    if (receipt.length > 4096 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(receipt)) throw invalid();
-    const [payload, signature] = receipt.split('.'), supplied = Buffer.from(signature!, 'base64url');
-    const expected = createHmac('sha256', this.measurementReceiptKey()).update(payload!).digest();
-    if (Buffer.from(payload!, 'base64url').toString('base64url') !== payload || supplied.toString('base64url') !== signature || supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) throw invalid();
-    try { return JSON.parse(Buffer.from(payload!, 'base64url').toString('utf8')); } catch { throw invalid(); }
+    return openReceipt(receipt, payload => this.measurementReceiptMac(payload), 4096, 'spotify: invalid measurement resource receipt');
   }
-  private measurementReceiptKey(): Buffer {
+  private measurementReceiptMac(payload: string): Buffer {
     // Stable across OAuth refresh rotation; every use also rechecks native account/business access.
-    return createHmac('sha256', this.credentials.clientSecret).update(`adport:spotify:measurement:v1:${this.credentials.clientId}`).digest();
+    const key = createHmac('sha256', this.credentials.clientSecret).update(`adport:spotify:measurement:v1:${this.credentials.clientId}`).digest();
+    return createHmac('sha256', key).update(payload).digest();
   }
 
   async get<T>(path: string, schema: z.ZodType<T>, params = new URLSearchParams()): Promise<T> {
@@ -95,7 +75,7 @@ export class SpotifyAdsClient {
     if (!/^[a-z_]+(?:\/[a-zA-Z0-9_-]+)*$/.test(path)) throw new AdportError('INVALID_INPUT', 'spotify: invalid API resource path');
     const url = new URL(path, SPOTIFY_API_BASE);
     url.search = params.toString();
-    const token = await this.accessToken();
+    const token = await this.grant.accessToken();
     // Estimates and the check of a draft are POST requests that change nothing.
     const reads = method === 'GET' || path.startsWith('estimates/') || (body as { action?: unknown } | undefined)?.action === 'VALIDATE';
     const refuse = reads ? undefined : trackWriteRequest();
@@ -104,7 +84,7 @@ export class SpotifyAdsClient {
       ...(body !== undefined ? { body: body instanceof FormData ? body : JSON.stringify(body) } : {}), redirect: 'error', signal: AbortSignal.timeout(60_000),
     });
     if (response.status === 401 && method === 'GET' && retry) {
-      if (this.token?.value === token) this.token = undefined;
+      if (this.grant.token?.access_token === token) this.grant.token = undefined;
       return this.request(path, method, schema, body, params, false);
     }
     if (!response.ok) {
@@ -118,7 +98,7 @@ export class SpotifyAdsClient {
       }
       if ([400, 404, 409, 422].includes(response.status)) {
         if (parsed.success) {
-          const redact = (value: string) => [this.credentials.clientId, this.credentials.clientSecret, this.credentials.refreshToken, this.refreshToken, token].reduce((text, secret) => secret ? text.replaceAll(secret, '[redacted]') : text, value);
+          const redact = (value: string) => [this.credentials.clientId, this.credentials.clientSecret, this.credentials.refreshToken, this.grant.refreshToken, token].reduce((text, secret) => secret ? text.replaceAll(secret, '[redacted]') : text, value);
           if (parsed.data.messages) details.messages = parsed.data.messages.map(redact);
           if (parsed.data.sp_trace_id) details.sp_trace_id = parsed.data.sp_trace_id;
           if (parsed.data.error_codes) details.error_codes = parsed.data.error_codes.map(error => ({ code: redact(error.code), ...(error.definition ? { definition: redact(error.definition) } : {}) }));
@@ -130,20 +110,5 @@ export class SpotifyAdsClient {
     const parsed = schema.safeParse(response.status === 204 ? undefined : await response.json());
     if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'spotify: malformed API response', { api_path: path, response_issues: parsed.error.issues.map(issue => ({ path: issue.path, code: issue.code })) });
     return parsed.data;
-  }
-
-  private async accessToken(): Promise<string> {
-    if (this.token && this.token.expiresAt > Date.now() + 60_000) return this.token.value;
-    if (!this.refreshing) this.refreshing = this.refresh().finally(() => { this.refreshing = undefined; });
-    return this.refreshing;
-  }
-  private async refresh(): Promise<string> {
-    const token = await tokenRequest(this.credentials, new URLSearchParams({ grant_type: 'refresh_token', refresh_token: this.refreshToken }), this.fetchImpl);
-    if (token.refresh_token && token.refresh_token !== this.refreshToken) {
-      this.refreshToken = token.refresh_token;
-      await this.credentials.onRefreshToken?.(token.refresh_token);
-    }
-    this.token = { value: token.access_token, expiresAt: Date.now() + token.expires_in * 1000 };
-    return token.access_token;
   }
 }

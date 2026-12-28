@@ -8,7 +8,7 @@ import { readReport } from '@/lib/runtime/reads';
 import { readableRecord } from '@/lib/dashboard/readable-summary';
 import { comparisonWindows, compareAccounts, compareCurrencies, percentChange } from '@/lib/dashboard/comparison';
 import { DataTable, DataCell } from '@/components/ui/data-table';
-import { Comparison } from './comparison';
+import { Comparison, metrics } from './comparison';
 
 export const metadata = { title: 'Compare results' };
 
@@ -35,7 +35,7 @@ async function Briefing({ searchParams }: { searchParams: Promise<{ change?: str
   const data = await loadComparison(principal, windows, scope);
   const groups = data && compareAccounts(data.before, data.after);
   if (!groups) return <main className="page">{header}<Empty title="Incomplete report" copy="Some campaign data is missing." href="/dashboard/reports" action="Open report" /></main>;
-  return <main className="page">{header}{groups.length ? <Comparison groups={groups} windows={windows} impact />
+  return <main className="page">{header}{groups.length ? <Comparison groups={groups} windows={windows} />
     : <Empty title="No campaign data" copy="Check your connected accounts." href="/dashboard/accounts" action="Check accounts" />}</main>;
 }
 
@@ -54,7 +54,6 @@ async function Portfolio({ tenant, page }: { tenant: DashboardTenant; page: numb
   const size = 3;
   if (!['owner', 'admin'].includes(tenant.organizationRole) || !Number.isSafeInteger(page) || page < 1 || (page - 1) * size >= projects.length) notFound();
   const windows = comparisonWindows(new Date());
-  const metrics = { spend: 'Spend', conversions: 'Conversions', cpa: 'Cost per conversion', clicks: 'Clicks' };
   const columns = ['Project', ...Object.values(metrics).map(label => ({ label, align: 'end' as const }))];
   const reports = await Promise.all(projects.slice((page - 1) * size, page * size).map(async project => {
     const principal = { organizationId: project.id, role: project.role, userId: tenant.userId, scopes: ['tools:read'] };

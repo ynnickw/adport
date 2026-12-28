@@ -14,8 +14,8 @@ import { DashboardPricing } from '@/components/billing/dashboard-pricing';
 import { getDashboardEntitlement, getOrganizationUsage } from '@/lib/billing/usage';
 import { listOrganizationProjects } from '@/lib/organizations/workspaces';
 import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
-import { PLANS, subscriptionEnded, recommendedUpgradePlan, type BillingInterval } from '@/lib/billing/plans';
-import { isPlanUpgrade, PLAN_LIMIT_TITLES, type PlanLimitKind, type UpgradePlanId } from '@/lib/billing/plan-limit';
+import { PLANS, subscriptionEnded, type BillingInterval } from '@/lib/billing/plans';
+import { isPlanUpgrade, PLAN_LIMIT_TITLES, recommendUpgradePlan, type PlanLimitKind } from '@/lib/billing/plan-limit';
 import type { UpgradeClickedEvent } from '@/lib/product-analytics/analytics-events';
 import { changeProjectSubscriptionForm, openProjectBillingPortalForm, startProjectSubscriptionForm } from './actions';
 import { selectProjectAction } from '../projects/actions';
@@ -79,7 +79,7 @@ async function BillingPage({ searchParams }: { searchParams: Promise<{ checkout?
   const interval: BillingInterval = query.billing === 'annual' ? 'annual' : query.billing === 'monthly' ? 'monthly' : subscriptionInterval ?? 'monthly';
   const intent = query.intent && Object.hasOwn(PLAN_LIMIT_TITLES, query.intent) ? query.intent as PlanLimitKind : undefined;
   const requestedPlan = (['pro', 'growth', 'business', 'enterprise'] as const).find(id => id === parsePlanId(query.plan))
-    ?? (intent ? recommendedUpgradePlan(entitlement.plan.id) : undefined);
+    ?? (intent ? recommendUpgradePlan(entitlement.plan.id) : undefined);
   const showPlans = Boolean(intent || requestedPlan || query.view === 'plans' || query.billing === 'annual' || query.billing === 'monthly');
   const queryPath = (billing: BillingInterval) => '/dashboard/billing?' + new URLSearchParams({ billing, projectId: tenant.organizationId, view: 'plans', ...(requestedPlan ? { plan: requestedPlan } : {}), ...(intent ? { intent } : {}) });
   const canManageOrganization = ['owner', 'admin'].includes(tenant.organizationRole);

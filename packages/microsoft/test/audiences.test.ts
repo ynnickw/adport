@@ -1,25 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { WriteOperation } from '@adport/core';
-import { MicrosoftAdsClient } from '../src/client.js';
 import { MicrosoftAdsProvider } from '../src/provider.js';
 import { microsoftTools } from '../src/tools.js';
+import { fakeMicrosoft, op, type Call, type Row } from './fake-microsoft.js';
 
 // MicrosoftDocs/Advertising@fdee2fcf: Account scope, complete rule replacement, similar-list cascade and AudienceDimension.Audiences.
-type Row = Record<string, unknown>;
-type Call = { path: string; method: string; body: Row; headers: RequestInit['headers'] };
 const account = '777', guard = { forcePausedCreation: true };
 const pageRule = { type: 'PageVisitors', normal_form: 'Conjunctive', groups: [{ items: [{ operand: 'Url', operator: 'Contains', value: '/qa-only' }] }] };
 const payload = { name: 'Owned QA audience', tag_id: '200', membership_duration_days: 30, rule: pageRule };
 const existing = (Id = '100', extra: Row = {}): Row => ({ Id, Type: 'RemarketingList', Scope: 'Account', ParentId: account, Name: `List ${Id}`, MembershipDuration: 30, TagId: '200', CustomerShare: null, SearchSize: null, AudienceNetworkSize: null, SupportedCampaignTypes: ['Search', 'FutureNativeType'], Rule: { Type: 'CustomEvents', Action: 'qa', ActionOperator: 'Equals', Label: 'keep', LabelOperator: 'Contains', Value: 1, ValueOperator: 'GreaterThan' }, ...extra });
 function fixture(override?: (call: Call, calls: Call[]) => unknown) {
-  const calls: Call[] = [], state = { audiences: [] as Row[], tags: [{ Id: '200' }] as Row[], campaigns: [{ Id: '9', CampaignType: 'Search', Status: 'Paused' }] as Row[], groups: [{ Id: '90', Status: 'Paused' }] as Row[], signals: [] as Row[], associations: [] as Row[] };
-  const client = new MicrosoftAdsClient({ developerToken: 'dev', clientId: 'client', refreshToken: 'refresh' }, undefined, async (input, init = {}) => {
-    const url = new URL(String(input));
-    if (url.hostname === 'login.microsoftonline.com') return Response.json({ access_token: 'token', expires_in: 3600 });
-    const call = { path: url.pathname.replace(/^.*\/v13\//, ''), method: init.method ?? 'POST', body: JSON.parse(String(init.body ?? '{}')) as Row, headers: init.headers }; calls.push(call);
-    const custom = override?.(call, calls); if (custom !== undefined) return custom instanceof Response ? custom : Response.json(custom);
-    if (call.path === 'User/Query') return Response.json({ User: { Id: '1' } });
-    if (call.path === 'Accounts/Search') return Response.json({ Accounts: [{ Id: account, ParentCustomerId: '9001' }] });
+  const state = { audiences: [] as Row[], tags: [{ Id: '200' }] as Row[], campaigns: [{ Id: '9', CampaignType: 'Search', Status: 'Paused' }] as Row[], groups: [{ Id: '90', Status: 'Paused' }] as Row[], signals: [] as Row[], associations: [] as Row[] };
+  const { client, calls } = fakeMicrosoft({ override }, call => {
     if (call.path === 'Campaigns/QueryByAccountId') return Response.json({ Campaigns: state.campaigns });
     if (call.path === 'AdGroups/QueryByCampaignId') return Response.json({ AdGroups: state.groups });
     if (call.path === 'UetTags/QueryByIds') return Response.json({ UetTags: state.tags.filter(value => (call.body.TagIds as string[]).includes(String(value.Id))) });
@@ -38,7 +29,6 @@ function fixture(override?: (call: Call, calls: Call[]) => unknown) {
   });
   return { provider: new MicrosoftAdsProvider(client), state, calls };
 }
-const op = (tool: string, payload: Row, kind: WriteOperation['kind'] = 'update'): WriteOperation => ({ tool, provider: 'microsoft', accountId: account, payload, kind });
 const writes = (calls: Call[]) => calls.filter(value => value.path === 'Audiences');
 
 describe('Microsoft account audiences', () => {

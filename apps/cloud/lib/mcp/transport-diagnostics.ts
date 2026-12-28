@@ -55,11 +55,7 @@ function rejectionReason(message: unknown): string {
     'Parse error: Invalid JSON-RPC message': 'invalid_jsonrpc',
     'Parse error': 'transport_exception',
     'Invalid Request: Only one initialization request is allowed': 'batched_initialize',
-    'Invalid Request: Server already initialized': 'already_initialized',
-    'Bad Request: Server not initialized': 'not_initialized',
-    'Bad Request: Mcp-Session-Id header is required': 'missing_session',
     'Not Acceptable: Client must accept both application/json and text/event-stream': 'accept_json_and_sse_required',
-    'Not Acceptable: Client must accept text/event-stream': 'accept_sse_required',
     'Unsupported Media Type: Content-Type must be application/json': 'json_content_type_required',
   };
   if (message.startsWith('Bad Request: Unsupported protocol version: ')) return 'unsupported_protocol';

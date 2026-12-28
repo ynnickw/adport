@@ -1,6 +1,4 @@
-import { createHash } from 'node:crypto';
-import { AdportError, conversionReview, matchedBy, type WriteGuard, type WriteOperation, type WriteResult } from '@adport/core';
-import { z } from 'zod';
+import { AdportError, asRecord as row, contentHash, conversionReview, matchedBy, type WriteGuard, type WriteOperation, type WriteResult } from '@adport/core';
 import { RedditAdsClient } from './client.js';
 import type { RedditCreativePlan, RedditCreativeService } from './creatives.js';
 import { audienceUsers, createSaved, customAudience, savedTargeting, sendEvents, updateSaved } from './management-tools.js';
@@ -9,18 +7,13 @@ import { redditId as id } from './schemas.js';
 type Row = Record<string, unknown>;
 type Collection = 'custom_audiences' | 'saved_audiences' | 'pixels';
 const MATCH_KEYS = { click_id: 'Reddit click ID', email: 'email', phone_number: 'phone', external_id: 'customer ID', aaid: 'advertising ID', idfa: 'advertising ID', uuid: 'Reddit pixel ID', ip_address: 'IP address', user_agent: 'browser' };
-const row = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 export class RedditManagementService {
   constructor(private readonly client: RedditAdsClient, private readonly creatives: RedditCreativeService) {}
   async list(input: { account_id: string; page_size: number; cursor?: string; name?: string }, collection: Collection) {
-    const path = `ad_accounts/${id.parse(input.account_id)}/${collection}`, url = input.cursor ? this.client.nextUrl(input.cursor, path) : path;
-    const response = await this.client.get<unknown>(url, input.cursor ? {} : { 'page.size': input.page_size, ...(input.name !== undefined ? { name: input.name } : {}) });
-    if (!Array.isArray(response.data) || response.data.some(value => !id.safeParse(row(value).id).success)) throw new AdportError('PROVIDER_ERROR', 'reddit: malformed audience/Pixel collection');
-    const next = response.pagination?.next_url ? this.client.nextUrl(response.pagination.next_url, path) : undefined;
-    if (next === this.client.nextUrl(url, path)) throw new AdportError('PROVIDER_ERROR', 'reddit: pagination repeated the current page');
-    return { items: response.data as Row[], truncated: Boolean(next), ...(next ? { next_cursor: next } : {}) };
+    const result = await this.creatives.page(`ad_accounts/${id.parse(input.account_id)}/${collection}`, input, { name: input.name });
+    if (result.items.some(value => !id.safeParse(value.id).success)) throw new AdportError('PROVIDER_ERROR', 'reddit: malformed audience/Pixel collection');
+    return result;
   }
   private async available(account: string, collection: Collection, resource: string) {
     id.parse(account); id.parse(resource);
@@ -83,7 +76,7 @@ export class RedditManagementService {
       case 'reddit_update_audience_users': {
         const { audience_id, ...data } = audienceUsers.parse(p), audience = await this.audience(account, audience_id, true);
         if (audience.type !== 'CUSTOMER_LIST' || audience.customer_list_config) throw new AdportError('INVALID_INPUT', 'reddit: direct membership changes require an owned customer list without an external data-provider configuration');
-        const sha256 = digest(data);
+        const sha256 = contentHash(data);
         return plan(`${data.action_type} ${data.user_data.length} Reddit audience rows`, [`Audience ${audience_id}; columns ${data.column_order.join(',')}; payload SHA-256 ${sha256}. Changes affect targeting using this audience; identifiers are omitted from preview.`], async () => { const result = this.empty((await this.client.patch(`custom_audiences/${audience_id}/users`, { data })).data, audience_id); return { ...result, details: { submitted_rows: data.user_data.length, action_type: data.action_type, payload_sha256: sha256 } }; });
       }
       case 'reddit_delete_audience': {
@@ -109,7 +102,7 @@ export class RedditManagementService {
       }
       case 'reddit_send_conversion_events': {
         const input = sendEvents.parse(p); await this.available(account, 'pixels', input.pixel_id);
-        const data = { ...(input.test_id ? { test_id: input.test_id } : {}), events: input.events }, sha256 = digest(data), counts: Record<string, number> = {};
+        const data = { ...(input.test_id ? { test_id: input.test_id } : {}), events: input.events }, sha256 = contentHash(data), counts: Record<string, number> = {};
         for (const event of input.events) counts[event.type.tracking_type] = (counts[event.type.tracking_type] ?? 0) + 1;
         const { fields } = conversionReview(input.events.map(event => ({ name: event.type.custom_event_name ?? event.type.tracking_type, at: event.event_at, value: event.metadata.value, currency: event.metadata.currency, customer: {} })), 'UTC');
         const review = { provider: 'reddit', accountId: account, kind: op.kind, title: input.mode === 'TEST' ? 'Test conversions' : 'Send conversions', subject: `Pixel ${input.pixel_id}`, fields: [...fields, matchedBy(input.events, MATCH_KEYS)], notices: [

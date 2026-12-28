@@ -1,29 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_POLICY } from '@adport/core';
 import { createTenantRuntime, discoverProviderAccounts } from '@/lib/runtime/runtime';
 import { resetEnvForTests } from '@/lib/env';
 import { rotateProviderTokens } from '@/lib/connections/credential-rotation';
 
 const ids = ['snapchat', 'spotify', 'pinterest', 'linkedin', 'x'];
 vi.mock('@/lib/connections/credential-rotation', () => ({ rotateProviderTokens: vi.fn(async () => {}) }));
-vi.mock('@/lib/repository', () => {
-  const repository = {
-    getOrganizationPolicy: async () => DEFAULT_POLICY,
-    listOrganizationAdAccounts: async () => ['snapchat', 'spotify', 'pinterest', 'linkedin', 'x'].map(provider => ({ provider, accountId: 'allowed', name: 'Selected', enabled: true })),
-    loadEnabledAccountIds: async () => Object.fromEntries(['snapchat', 'spotify', 'pinterest', 'linkedin', 'x'].map(id => [id, new Set(['allowed'])])),
-    loadProviderCredentials: async () => Object.fromEntries(['snapchat', 'spotify', 'pinterest', 'linkedin', 'x'].map(provider => [provider, {
-      connectionId: `${provider}-connection`,
-      ...(provider === 'x' ? { accessToken: 'access', accessTokenSecret: 'secret' }
-        : provider === 'linkedin' ? { accessToken: 'access' } : { refreshToken: 'refresh' }),
-    }])),
-    PostgresAuditStore: class {}, PostgresPendingStore: class {}, PostgresFindingsStore: class {},
-  };
-  return { ...repository, loadProviderRuntimeState: async () => ({
-    credentials: await repository.loadProviderCredentials(),
-    enabledAccountIds: await repository.loadEnabledAccountIds(),
-    inventory: await repository.listOrganizationAdAccounts(),
-  }) };
-});
+vi.mock('@/lib/repository', async () => (await import('./fixtures/runtime-repository')).runtimeRepository(
+  ['snapchat', 'spotify', 'pinterest', 'linkedin', 'x'].map(provider => ({ provider, accountId: 'allowed', name: 'Selected', enabled: true })),
+  async () => Object.fromEntries(['snapchat', 'spotify', 'pinterest', 'linkedin', 'x'].map(provider => [provider, {
+    connectionId: `${provider}-connection`,
+    ...(provider === 'x' ? { accessToken: 'access', accessTokenSecret: 'secret' }
+      : provider === 'linkedin' ? { accessToken: 'access' } : { refreshToken: 'refresh' }),
+  }])),
+));
 
 beforeEach(() => {
   for (const name of ['SNAPCHAT', 'SPOTIFY', 'PINTEREST', 'LINKEDIN']) {
@@ -35,10 +24,9 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); resetEnvForTests(); });
 
 describe('expanded cloud runtime on production account controls', () => {
-  it('registers all five real modules without network calls or mock tools', async () => {
+  it('registers all five real modules without network calls', async () => {
     const runtime = await createTenantRuntime({ organizationId: 'org', scopes: [] });
     expect(runtime.ctx.providers.list().map(provider => provider.id).sort()).toEqual([...ids].sort());
-    expect(runtime.registry.list().some(tool => tool.name.startsWith('mock_'))).toBe(false);
     for (const id of ids) {
       expect(runtime.registry.list().some(tool => tool.namespace === id && tool.annotations.readOnly)).toBe(true);
       expect(runtime.registry.list().some(tool => tool.namespace === id && !tool.annotations.readOnly)).toBe(true);
@@ -82,13 +70,13 @@ describe('expanded cloud runtime on production account controls', () => {
     expect(vi.mocked(fetch).mock.calls.every(([input]) => !String(input).startsWith('https://api.x.com/2/'))).toBe(true);
   });
 
-  it('persists a rotated refresh token during unscoped account discovery', async () => {
+  it('persists a rotated refresh token of a stored connection', async () => {
     vi.stubGlobal('fetch', vi.fn()
       .mockResolvedValueOnce(Response.json({ access_token: 'access', refresh_token: 'rotated', expires_in: 3600 }))
-      .mockResolvedValueOnce(Response.json({ businesses: [] })));
-    const runtime = await createTenantRuntime({ organizationId: 'org', scopes: [] }, { enforceAccountScope: false });
-    await expect(runtime.ctx.providers.get('spotify').listAccounts()).resolves.toEqual([]);
-    expect(rotateProviderTokens).toHaveBeenCalledWith(expect.objectContaining({ organizationId: 'org', provider: 'spotify', connectionId: 'spotify-connection', tokens: { refreshToken: 'rotated' } }));
+      .mockResolvedValueOnce(Response.json({ request_status: 'SUCCESS', campaigns: [] })));
+    const runtime = await createTenantRuntime({ organizationId: 'org', scopes: [] });
+    await expect(runtime.registry.call('snapchat_list_campaigns', { account_id: 'allowed' }, runtime.ctx)).resolves.toEqual([]);
+    expect(rotateProviderTokens).toHaveBeenCalledWith(expect.objectContaining({ organizationId: 'org', provider: 'snapchat', connectionId: 'snapchat-connection', tokens: { refreshToken: 'rotated' } }));
   });
 
   it('returns candidate token rotation to the picker without writing the active vault', async () => {

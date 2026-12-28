@@ -129,7 +129,7 @@ describe('TikTok child authoring and edits', () => {
     await expect(provider.previewWrite({ tool: 'tiktok_api_update', provider: 'tiktok', accountId: '1', kind: 'update', payload: { path: 'adgroup/update', body: { adgroup_id: '2', bid_price: 999 } } }, guard)).rejects.toThrow('typed budget tool');
   });
   it('returns configuration and safe creative actions with correct pagination; POST search is read-only', async () => {
-    const { provider, calls, tools } = fixture({ 'ad/get': { list: [ad], page_info: { total_page: 2 } } });
+    const { calls, tools } = fixture({ 'ad/get': { list: [ad], page_info: { total_page: 2 } } });
     const tool = tools.find(tool => tool.name === 'tiktok_ads')!;
     const result = await tool.handler(tool.input.parse({ account_id: '1' }) as never, {} as never);
     expect(tool.output!.parse(result)).toMatchObject({ ads: [ad], truncated: true, creatives: [{ descriptions: ['Actual copy'], actions: expect.arrayContaining([expect.objectContaining({ tool: 'tiktok_update_ad', arguments: { account_id: '1', ad_group_id: '2', ad_id: '4' } })]) }] });

@@ -1,10 +1,8 @@
-import { createHash } from 'node:crypto';
-import { AdportError, conversionReview, defineTool, guardedWriteTool, matchedBy, type AnyToolDefinition, type Conversion, type WriteOperation, type WritePreview, type WriteReview } from '@adport/core';
+import { AdportError, asRecord as object, canonicalHash as digest, conversionReview, defineTool, guardedWriteTool, matchedBy, type AnyToolDefinition, type Conversion, type WriteOperation, type WritePreview, type WriteReview } from '@adport/core';
 import { z } from 'zod';
-import { GoogleAdsRestClient, normalizeCustomerId } from './client.js';
+import { GoogleAdsRestClient, camel, normalizeCustomerId, wire, type Row } from './client.js';
 import type { GoogleAdsProvider } from './provider.js';
 
-type Row = Record<string, unknown>;
 export type GoogleConversionPlan = Omit<WritePreview, 'serverValidated'> & { execute: (validateOnly: boolean) => Promise<string[]>; resultDetails?: () => unknown; resultWarnings?: () => string[] };
 const id = z.string().regex(/^[1-9]\d*$/), hash = z.string().regex(/^[a-f0-9]{64}$/), currency = z.string().regex(/^[A-Z]{3}$/);
 const category = z.enum(['DEFAULT', 'PAGE_VIEW', 'PURCHASE', 'SIGNUP', 'DOWNLOAD', 'ADD_TO_CART', 'BEGIN_CHECKOUT', 'SUBSCRIBE_PAID', 'PHONE_CALL_LEAD', 'SUBMIT_LEAD_FORM', 'BOOK_APPOINTMENT', 'REQUEST_QUOTE', 'GET_DIRECTIONS', 'OUTBOUND_CLICK', 'CONTACT', 'ENGAGEMENT', 'STORE_VISIT', 'STORE_SALE', 'QUALIFIED_LEAD', 'CONVERTED_LEAD', 'YOUTUBE_FOLLOW_ON_VIEWS']);
@@ -48,7 +46,6 @@ const clickUpload = z.object({ ...reference, conversions: z.array(click).min(1).
 const callUpload = z.object({ ...reference, conversions: z.array(call).min(1).max(2000) });
 const adjustmentUpload = z.object({ ...reference, adjustments: z.array(adjustment).min(1).max(2000), job_id: z.number().int().min(0).max(2147483647).optional() });
 const actionFields = 'conversion_action.resource_name, conversion_action.id, conversion_action.name, conversion_action.status, conversion_action.type, conversion_action.category, conversion_action.owner_customer, conversion_action.primary_for_goal, conversion_action.counting_type, conversion_action.click_through_lookback_window_days, conversion_action.view_through_lookback_window_days, conversion_action.phone_call_duration_seconds, conversion_action.value_settings.default_value, conversion_action.value_settings.default_currency_code, conversion_action.value_settings.always_use_default_value, conversion_action.attribution_model_settings.attribution_model, conversion_action.attribution_model_settings.data_driven_model_status, conversion_action.tag_snippets';
-const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const MATCH_KEYS = { gclid: 'Google click ID', gbraid: 'Google click ID', wbraid: 'Google click ID', session_attributes: 'Google session data', hashed_email: 'email', email_address: 'email', hashed_phone_number: 'phone', phone_number: 'phone', caller_id: 'phone', address_info: 'name and address', address: 'name and address', user_id: 'customer ID', ip_address: 'IP address', user_agent: 'browser' };
 /** The approval card for conversion records: counts, values and the kinds of match keys, never an ID. */
 export function recordsReview(op: WriteOperation, action: Row, records: readonly Row[], event: (record: Row) => Omit<Conversion, 'customer'>, notices: string[]): WriteReview {
@@ -58,18 +55,6 @@ export function recordsReview(op: WriteOperation, action: Row, records: readonly
     ...fields, matchedBy(records, op.kind === 'update' ? { ...MATCH_KEYS, order_id: 'order ID' } : MATCH_KEYS),
     ...(consents.length ? [{ label: 'Consent to use the data for ads', after: `Granted for ${consents.filter(value => String(value).endsWith('GRANTED')).length} of ${records.length}` }] : []),
   ], notices };
-}
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)]));
-  return value;
-}
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
-const camel = (key: string) => key.replace(/_([a-z])/g, (_match, char: string) => char.toUpperCase());
-function wire(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(wire);
-  if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [camel(key), wire(item)]));
-  return value;
 }
 export const GOOGLE_CONVERSION_WRITES = new Set(['google_create_conversion_action', 'google_update_conversion_action', 'google_set_conversion_action_status', 'google_remove_conversion_action', 'google_upload_click_conversions', 'google_upload_call_conversions', 'google_upload_conversion_adjustments']);
 

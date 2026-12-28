@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import type { ChangeSet } from '../policy/change-set.js';
+import { AdportError } from '../errors.js';
+import type { BriefService } from '../brief.js';
+import type { MonitoringService } from '../monitoring.js';
 import type { AdProvider, WriteKind, WriteOperation, WritePreview } from '../provider.js';
 import { additionalAccountIds, defineTool, type AnyToolDefinition, type ToolContext } from './registry.js';
 import { writeOutput } from './outputs.js';
@@ -12,6 +15,20 @@ const TWO_STEP_NOTE =
 
 /** The fingerprint is only for the check when applying. */
 const shown = (op: WriteOperation, { fingerprint: _fingerprint, ...preview }: WritePreview) => ({ ...preview, review: reviewWrite(op, preview) });
+
+/** A connection limited to some platforms only sees and edits project data for those platforms. */
+export const platforms = (ctx: ToolContext) => ctx.catalog?.selection.providers ?? null;
+
+/** Lets a hosted project service pass the policy gate like an ad platform. */
+export function serviceTarget(id: string, service: BriefService | MonitoringService, ctx: ToolContext) {
+  const selected = platforms(ctx);
+  const provider: AdProvider = {
+    id, capabilities: () => ({ serverDryRun: false }), listAccounts: async () => [],
+    report: async () => { throw new AdportError('INVALID_INPUT', 'Use the report tool for performance data.'); },
+    previewWrite: op => service.previewWrite(op, selected), applyWrite: op => service.applyWrite(op, selected),
+  };
+  return { provider, accountId: service.scopeId };
+}
 
 /**
  * Wrap a provider mutation as a two-step (validate → apply) tool.

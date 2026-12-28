@@ -1,24 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { WriteOperation } from '@adport/core';
-import { MicrosoftAdsClient } from '../src/client.js';
 import { MicrosoftAdsProvider } from '../src/provider.js';
 import { microsoftTools } from '../src/tools.js';
+import { fakeMicrosoft, op, type Row } from './fake-microsoft.js';
 
 // REST JSON requests and subtype restrictions: MicrosoftDocs/Advertising@fdee2fcf.
-type Row = Record<string, unknown>;
 const account = '777', guard = { forcePausedCreation: true };
 function fixture(override?: (path: string, body: Row, method: string) => unknown) {
-  const calls: Array<{ path: string; body: Row; init: RequestInit }> = [];
   const state = { status: 'Paused', criteria: [{ Id: '42', CampaignId: '9', Type: 'BiddableCampaignCriterion', Status: 'Active', Criterion: { Type: 'DayTimeCriterion', Day: 'Monday', FromHour: 9, FromMinute: 'Zero', ToHour: 17, ToMinute: 'Zero' }, CriterionBid: { Type: 'BidMultiplier', Multiplier: 0 } }] as Row[] };
-  const client = new MicrosoftAdsClient({ developerToken: 'dev', clientId: 'client', refreshToken: 'refresh' }, undefined, async (input, init = {}) => {
-    const url = new URL(String(input));
-    if (url.hostname === 'login.microsoftonline.com') return Response.json({ access_token: 'token', expires_in: 3600 });
-    const path = url.pathname.replace(/^.*\/v13\//, ''), body = JSON.parse(String(init.body ?? '{}')) as Row, method = init.method ?? 'POST';
-    calls.push({ path, body, init });
-    const custom = override?.(path, body, method);
-    if (custom !== undefined) return custom instanceof Response ? custom : Response.json(custom);
-    if (path === 'User/Query') return Response.json({ User: { Id: '1' } });
-    if (path === 'Accounts/Search') return Response.json({ Accounts: [{ Id: account, ParentCustomerId: '9001' }] });
+  const { client, calls } = fakeMicrosoft({ override: ({ path, body, method }) => override?.(path, body, method) }, ({ path, body, method }) => {
     if (path === 'Campaigns/QueryByAccountId') return Response.json({ Campaigns: [{ Id: '9', Name: 'Owned QA parent', Status: state.status }] });
     if (path === 'CampaignCriterions/QueryByIds') return Response.json({ CampaignCriterions: state.criteria.filter(value => (value.Criterion as Row).Type === `${body.CriterionType}Criterion`), PartialErrors: [] });
     if (path === 'GeoLocationsFileUrl/Query') return Response.json({ FileUrl: 'https://download.example.invalid/locations', FileUrlExpiryTimeUtc: '2026-11-03T00:15:00Z', LastModifiedTimeUtc: '2026-11-02T00:00:00Z' });
@@ -36,7 +25,6 @@ function fixture(override?: (path: string, body: Row, method: string) => unknown
   });
   return { provider: new MicrosoftAdsProvider(client), calls, state };
 }
-const op = (tool: string, payload: Row, kind: WriteOperation['kind'] = 'update'): WriteOperation => ({ tool, provider: 'microsoft', accountId: account, payload, kind });
 const ref = { campaign_id: '9', criterion_id: '42', criterion_type: 'DayTime' };
 const devices = ['Computers', 'Smartphones', 'Tablets'].map((device_name, index) => ({ type: 'Device', device_name, bid_adjustment_percent: [20, -100, 0][index] }));
 

@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { AdportError, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, canonicalHash as digest, canonicalJson as canonical, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import { audienceGet, audienceList, audiencePermissions, audienceUsers, createAudience, deleteAudience, updateAudience } from './audience-tools.js';
 import type { XParams } from './client.js';
@@ -7,18 +6,15 @@ import type { XAdsEntities } from './entities.js';
 import { lineItemSchema, xId as id } from './schemas.js';
 
 type Row = Record<string, unknown>;
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<WriteResult> };
 const audience = z.looseObject({ id, name: z.string(), description: z.string().nullable(), audience_type: z.string(), deleted: z.boolean(), permission_level: z.string(), owner_account_id: id.optional(), is_owner: z.boolean().optional(), targetable: z.boolean().optional(), audience_size: z.number().int().nonnegative().safe().nullable().optional(), partner_source: z.string().optional() });
 type Audience = z.infer<typeof audience>;
 const permission = z.looseObject({ id, custom_audience_id: id, granted_account_id: id, permission_level: z.string(), deleted: z.boolean() });
 const target = z.looseObject({ campaign_id: id, campaign_name: z.string().nullable().optional(), line_items: z.array(z.looseObject({ id, name: z.string().nullable().optional(), servable: z.boolean() })) });
 const criterion = z.looseObject({ id, line_item_id: id, targeting_type: z.string(), targeting_value: z.string(), operator_type: z.string().optional(), deleted: z.boolean() });
-const canonical = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
-const digest = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex');
 const configuration = (value: Audience) => Object.fromEntries(['id', 'name', 'description', 'audience_type', 'permission_level', 'owner_account_id', 'is_owner', 'partner_source', 'deleted'].filter(key => value[key] !== undefined).map(key => [key, value[key]]));
 const snapshot = (account: string, value: Audience) => digest({ account_id: account, configuration: configuration(value) });
 const notes = ['Local preview only; X has no server dry run or conditional configuration update for this workflow.', 'No automatic write retry. Reconcile known IDs and receipts after an uncertain result.'];
-const rejection = (error: unknown) => error instanceof AdportError && error.details !== null && typeof error.details === 'object' && 'http_status' in error.details && [401, 403, 429].includes(Number(error.details.http_status));
+export const rejection = (error: unknown) => error instanceof AdportError && error.details !== null && typeof error.details === 'object' && 'http_status' in error.details && [401, 403, 429].includes(Number(error.details.http_status));
 
 /** X-owned v12 audience reference at 4e8f626, inspected 2026-11-05. */
 export class XAudienceService {
@@ -138,7 +134,7 @@ export class XAudienceService {
     if (latest.configuration_hash !== current.configuration_hash) throw new AdportError('INVALID_INPUT', 'x: audience configuration changed during usage inspection; read it again');
     return { audience: current, references, criteria, permissions: activePermissions, complete: true, usage_hash: digest(normalized), records: [{ id: resource, name: current.name, targeted_groups: references.length, direct_criteria: criteria.length, sharing_grants: activePermissions.length }], notes: ['Includes inactive targeting and direct inclusion/exclusion criteria. Native checks are not an atomic lock against changes in another client.'] };
   }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const create = op.tool === 'x_create_custom_audience', remove = op.tool === 'x_delete_custom_audience', members = op.tool === 'x_update_custom_audience_users';
     if (op.provider !== 'x' || op.kind !== (create ? 'create' : remove ? 'remove' : 'update')) throw new AdportError('INVALID_INPUT', 'x: audience provider/operation kind mismatch');
     const account = id.parse(op.accountId), base = this.base(account);

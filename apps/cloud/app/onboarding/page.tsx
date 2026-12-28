@@ -65,7 +65,6 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
         setupKind={usage.projects > 1 ? 'new_project' : 'first_project'}
         projectSwitcher={<ProjectSwitcher projects={tenant.projects} currentProjectId={tenant.organizationId} />}
         resuming={params.resume === '1'}
-        canManage={canAdminister(tenant)}
         initialStep={initialStep}
         workspace={workspace}
         initialAgent={state.selectedAgent}

@@ -20,7 +20,7 @@ import { env } from '@/lib/env';
 import { popupReturnPath, unwrapPopupReturnPath } from '@/lib/connections/oauth-popup';
 
 /** Redirect within the configured public origin, never the inbound Host header. */
-function back(_request: Request, path: string, query: Record<string, string>, popupId?: string): NextResponse {
+function back(path: string, query: Record<string, string>, popupId?: string): NextResponse {
   const url = new URL(path, env().ADPORT_CLOUD_BASE_URL);
   for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
   return NextResponse.redirect(popupId ? new URL(popupReturnPath(popupId, `${url.pathname}${url.search}`), env().ADPORT_CLOUD_BASE_URL) : url);
@@ -32,7 +32,7 @@ function back(_request: Request, path: string, query: Record<string, string>, po
  */
 export async function GET(request: Request, { params }: RouteContext<'/api/oauth/[provider]/callback'>) {
   const { provider: raw } = await params;
-  if (!isOAuthProvider(raw)) return back(request, '/dashboard/connections', { error: 'unknown_provider' });
+  if (!isOAuthProvider(raw)) return back('/dashboard/connections', { error: 'unknown_provider' });
   const provider: OAuthProvider = raw;
   const adapter = oauthAdapter(provider);
   const label = providerLabel(provider);
@@ -105,12 +105,12 @@ export async function GET(request: Request, { params }: RouteContext<'/api/oauth
         event: 'note', provider, tool: 'oauth_verification', accountId: '*',
         summary: `Could not verify and stage the ${label} grant`,
       });
-      return back(request, returnPath, { error: verificationFailedCode(provider, error) }, popupId);
+      return back(returnPath, { error: verificationFailedCode(provider, error) }, popupId);
     }
-    return back(request, '/account-selection', { selection_id: selectionId }, popupId);
+    return back('/account-selection', { selection_id: selectionId }, popupId);
   } catch (error) {
     if (analyticsPrincipal) captureProductEvent(analyticsPrincipal, { event: 'provider_connection_failed', provider, stage: 'authorization' });
     console.error(`${provider} OAuth callback failed:`, describeProviderError(error, provider));
-    return back(request, returnPath, { error: connectionFailedCode(provider) }, popupId);
+    return back(returnPath, { error: connectionFailedCode(provider) }, popupId);
   }
 }

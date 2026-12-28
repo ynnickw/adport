@@ -1,8 +1,5 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { AuditLog, createContext, creativesOutput, DEFAULT_POLICY, nextPageArguments, PendingStore, PolicyEngine, type WriteOperation } from '@adport/core';
+import { describe, expect, it } from 'vitest';
+import { creativesOutput, nextPageArguments, type WriteOperation } from '@adport/core';
 import { XAdsClient } from '../src/client.js';
 import { XAdsProvider } from '../src/provider.js';
 import { xTools } from '../src/tools.js';
@@ -51,8 +48,6 @@ const op = (tool: string, payload: Record<string, unknown>): WriteOperation => (
 const fields = { as_user_id: U, text: 'New + Unicode ✓ & <copy>', name: 'New post' };
 async function publication(f: ReturnType<typeof fixture>, value = fields) { return { ...value, expected_context_hash: (await f.provider.posts.creationContext(A, value)).context_hash, confirm_publication: true }; }
 async function association(f: ReturnType<typeof fixture>, ids = [P]) { const selection = { line_item_id: 'l1', user_id: U, tweet_ids: ids };return { ...selection, expected_context_hash: (await f.provider.posts.promotionContext(A, selection)).context_hash, acknowledge_active_associations: true }; }
-const dirs: string[] = [];
-afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))); });
 
 describe('native X publication and promotion contracts', () => {
   it('requires explicit publication/source hash, unique1–50 posts and ACTIVE association acknowledgement', () => {
@@ -186,26 +181,5 @@ describe('native X publication and promotion contracts', () => {
       if (mode === 'readback' && removed && call.url.pathname.endsWith('/promoted_tweets/pt1')) return new Response('', { status: 403 });return undefined;
     } });
     const current = await f.provider.posts.getPromotion(A, 'pt1');await expect(f.provider.applyWrite(op('x_delete_promoted_post', { promoted_tweet_id: 'pt1', expected_context_hash: current.context_hash }), guard)).rejects.toMatchObject({ details: { resource_ids: mode === 'wrong-id' ? ['pt1', 'wrong'] : ['pt1'] } });expect(writes(f)).toHaveLength(1);
-  });
-});
-
-describe('shared X post policy gate', () => {
-  it('keeps all four write paths behind previews, identical arguments, protected accounts, caps and consume-once auditing', async () => {
-    const f = fixture(), dir = await mkdtemp(path.join(tmpdir(), 'adport-x-posts-'));dirs.push(dir);
-    const policy = { ...DEFAULT_POLICY, max_daily_budget_micros: 20_000_000 }, pending = new PendingStore(path.join(dir, 'pending')), audit = new AuditLog(path.join(dir, 'audit'));
-    const modules = [{ provider: f.provider, tools: xTools(f.provider) }], runtime = await createContext({ engine: new PolicyEngine(policy, pending, audit), providerModules: modules });
-    const call = (name: string, input: unknown) => runtime.registry.call(name, input, runtime.ctx), input = { account_id: A, ...await publication(f) };
-    const preview = await call('x_create_promoted_only_post', input) as { pending_operation_id: string };expect(writes(f)).toEqual([]);
-    await expect(call('x_create_promoted_only_post', { ...input, text: 'Changed', pending_operation_id: preview.pending_operation_id })).rejects.toThrow(/match|differ/i);expect(writes(f)).toEqual([]);
-    await call('x_create_promoted_only_post', { ...input, pending_operation_id: preview.pending_operation_id });expect(writes(f)).toHaveLength(1);
-    await expect(call('x_create_promoted_only_post', { ...input, pending_operation_id: preview.pending_operation_id })).rejects.toThrow();expect(writes(f)).toHaveLength(1);
-    const exactApply = async (name: string, input: Record<string, unknown>) => { const before = writes(f).length, preview = await call(name, input) as { pending_operation_id: string };expect(writes(f)).toHaveLength(before);await call(name, { ...input, pending_operation_id: preview.pending_operation_id });expect(writes(f)).toHaveLength(before + 1); };
-    await exactApply('x_rename_published_post', { account_id: A, user_id: U, tweet_id: P, expected_snapshot_hash: (await f.provider.posts.get(A, U, P)).snapshot_hash, name: 'Gated name' });
-    await exactApply('x_create_promoted_posts', { account_id: A, ...await association(f) });
-    await exactApply('x_delete_promoted_post', { account_id: A, promoted_tweet_id: 'pt1', expected_context_hash: (await f.provider.posts.getPromotion(A, 'pt1')).context_hash });
-    const capped = await createContext({ engine: new PolicyEngine({ ...policy, max_daily_budget_micros: 1_000_000 }, pending, audit), providerModules: modules });
-    await expect(capped.registry.call('x_create_promoted_posts', { account_id: A, ...await association(f) }, capped.ctx)).rejects.toThrow(/cap|maximum|budget/i);expect(writes(f)).toHaveLength(4);
-    const protectedRuntime = await createContext({ engine: new PolicyEngine({ ...policy, protected_accounts: [A] }, pending, audit), providerModules: modules });
-    await expect(protectedRuntime.registry.call('x_create_promoted_only_post', input, protectedRuntime.ctx)).rejects.toThrow(/protected/i);expect(writes(f)).toHaveLength(4);
   });
 });

@@ -1,7 +1,6 @@
 import { guardedWriteTool, type AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
 import { appleId } from './native-tools.js';
-import type { AppleAdsProvider } from './provider.js';
 
 const resourceId = z.string().regex(/^[A-Za-z0-9-]+$/);
 const name = z.string().trim().min(1).max(255);
@@ -14,7 +13,7 @@ const members = { group_type: z.enum(['STATIC', 'DYNAMIC']), location_ids: z.arr
 export const locationGroupPayload = z.object({ name, brand_id: resourceId, ...members, description: z.string().optional() }).refine(value => value.group_type === 'STATIC' ? Boolean(value.location_ids) && !value.rules : Boolean(value.rules) && !value.location_ids, 'STATIC groups require location_ids; DYNAMIC groups require rules');
 export const updateLocationGroupPayload = z.object({ location_group_id: resourceId, name: name.optional(), description: z.string().optional(), location_ids: members.location_ids, rules: members.rules }).refine(value => ['name', 'description', 'location_ids', 'rules'].some(key => value[key as keyof typeof value] !== undefined), 'Provide a field to update').refine(value => !(value.location_ids && value.rules), 'Choose location_ids or rules');
 
-export function appleMapsTools(_provider: AppleAdsProvider): AnyToolDefinition[] {
+export function appleMapsTools(): AnyToolDefinition[] {
   return [
     guardedWriteTool({ name: 'apple_create_brand_campaign', namespace: 'apple', provider: 'apple', kind: 'create', description: 'Create a Maps campaign for an accessible Business Brand. Requires Apple Business Brand permissions. Choose MAX_ENGAGEMENTS, MANUAL_CPT or MANUAL_CPM; policy may force PAUSED. Omit placement for both Maps placements.', payload: brandCampaignPayload }),
     guardedWriteTool({ name: 'apple_create_brand_ad_group', namespace: 'apple', provider: 'apple', kind: 'create', description: 'Create a Maps ad group with validated location groups. Inherits campaign bidding/pricing; manual bidding requires bid in whole account-currency units. Policy may force PAUSED.', payload: brandGroupPayload }),

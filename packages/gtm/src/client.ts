@@ -1,4 +1,4 @@
-import { AdportError, errorCode, isRefusedStatus, statusCode, trackWriteRequest } from '@adport/core';
+import { AdportError, errorCode, isRefusedStatus, refreshGoogleToken, statusCode, trackWriteRequest } from '@adport/core';
 
 export interface GtmCredentials { clientId: string; clientSecret: string; refreshToken: string }
 export type GtmResource = Record<string, unknown>;
@@ -25,11 +25,7 @@ export class GtmClient {
       throw new AdportError('INVALID_INPUT', 'Invalid Google Tag Manager resource path.');
     }
     if (!this.accessToken || this.accessToken.expiresAt <= Date.now()) {
-      const response = await this.fetchImpl('https://oauth2.googleapis.com/token', {
-        method: 'POST', redirect: 'error', headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ client_id: this.credentials.clientId, client_secret: this.credentials.clientSecret,
-          refresh_token: this.credentials.refreshToken, grant_type: 'refresh_token' }),
-      });
+      const response = await refreshGoogleToken(this.credentials, this.fetchImpl);
       const token = await response.json().catch(() => ({})) as { access_token?: string; expires_in?: number };
       if (!response.ok || !token.access_token) throw new AdportError('PROVIDER_ERROR', 'Google Tag Manager authorization expired or was revoked. Reconnect GTM.');
       this.accessToken = { token: token.access_token, expiresAt: Date.now() + (Number(token.expires_in ?? 3600) - 60) * 1000 };

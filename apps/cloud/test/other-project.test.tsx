@@ -27,11 +27,13 @@ it('identifies the linked project and keeps the current project available', () =
   expect(Object.fromEntries(new FormData(form))).toEqual({ projectId: 'target', return_to: '/dashboard/brief' });
 });
 
-it.each(['alert', 'report'])('keeps the linked %s only on the switch action', kind => {
-  const { container } = render(<OtherProject tenant={tenant} projectId="target" path="/dashboard/alerts" query={{ [kind]: 'item' }} />);
-  expect(screen.getByText(`Switch projects to view this ${kind}.`)).toBeTruthy();
-  expect(new FormData(container.querySelector('form')!).get('return_to')).toBe(`/dashboard/alerts?${kind}=item`);
-  expect(screen.getByRole('link').getAttribute('href')).toBe('/dashboard/alerts');
+it.each([
+  ['/dashboard/alerts', 'alert', 'this alert'], ['/dashboard/alerts', 'report', 'this report'], ['/dashboard/approvals', 'review', 'this change'],
+] as const)('keeps the link to %s with its %s only on the switch action', (path, kind, name) => {
+  const { container } = render(<OtherProject tenant={tenant} projectId="target" path={path} query={{ [kind]: 'item' }} />);
+  expect(screen.getByText(`Switch projects to view ${name}.`)).toBeTruthy();
+  expect(new FormData(container.querySelector('form')!).get('return_to')).toBe(`${path}?${kind}=item`);
+  expect(screen.getByRole('link').getAttribute('href')).toBe(path);
 });
 
 it.each([{ projects: [] }, { projects: [{ ...project, archivedAt: new Date() }] }])('hides unavailable project details and actions', ({ projects }) => {

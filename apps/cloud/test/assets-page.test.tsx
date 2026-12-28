@@ -7,7 +7,7 @@ vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('not found
 vi.mock('@/lib/auth/dashboard-tenant', () => ({ requireDashboardTenant: mocks.tenant }));
 vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.session }));
 vi.mock('@/lib/repository', () => ({ listConnections: mocks.connections }));
-vi.mock('@/lib/media/media', () => ({ ProjectMediaLibrary: class { list = mocks.list; }, MAX_MEDIA_BYTES: 50_000_000, MEDIA_TYPES: ['image/png'] }));
+vi.mock('@/lib/media/media', () => ({ ProjectMediaLibrary: class { list = mocks.list; } }));
 vi.mock('@/lib/env', () => ({ env: () => ({ NEXT_PUBLIC_SUPABASE_URL: 'https://qa.supabase.co' }) }));
 vi.mock('@/components/ui/ui', () => ({ DashboardPageHeader: ({ title }: { title: string }) => <h1>{title}</h1> }));
 vi.mock('@/app/dashboard/assets/asset-library', () => ({ AssetLibrary: ({ connectedPlatforms }: { connectedPlatforms: string[] }) => <div data-platforms={connectedPlatforms.join(',')} /> }));

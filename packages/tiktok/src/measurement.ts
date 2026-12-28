@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, canonicalHash, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import type { TikTokClient } from './client.js';
 import type { TikTokAdsProvider } from './provider.js';
@@ -29,10 +28,8 @@ const row = z.looseObject({ pixel_id: nativeId, pixel_name: z.string(), advertis
 const pageInfo = z.looseObject({ page: z.number().int().positive().safe(), page_size: z.number().int().positive().max(20), total_page: z.number().int().nonnegative().safe().optional(), total_number: z.number().int().nonnegative().safe().optional() });
 const listResponse = z.looseObject({ pixels: z.array(row), page_info: pageInfo.optional() });
 type Pixel = z.infer<typeof row>;
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<string[]> };
-const canonical = (value: unknown) => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
 const configuration = (value: Pixel) => Object.fromEntries(['pixel_id', 'pixel_name', 'pixel_code', 'pixel_category', 'partner_name', 'advanced_matching_fields'].filter(key => value[key] !== undefined).map(key => [key, value[key]]));
-const hash = (account: string, value: Pixel) => createHash('sha256').update(canonical({ account_id: account, configuration: configuration(value) })).digest('hex');
+const hash = (account: string, value: Pixel) => canonicalHash({ account_id: account, configuration: configuration(value) });
 const notes = ['Local preview only. This manages a Pixel record; it does not install tracking, send events or change ads, budgets or delivery.', 'TikTok permissions remain authoritative. No automatic write retry; reconcile the Pixel ID or list after an uncertain outcome.'];
 
 /** TikTok-owned SDK f809c396: pixel/{list,create,update} and pixel/event/stats. */
@@ -68,7 +65,7 @@ export class TikTokMeasurementService {
     return { ...parsed.data, pixel_ids: input.pixel_ids, date_range: input.date_range };
   }
 
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan> {
     if (op.tool === 'tiktok_create_pixel') {
       const input = pixelCreate.parse(op.payload);
       return { summary: `Create TikTok Pixel "${input.pixel_name}"`, changes: [`+ Pixel ${JSON.stringify(input)}`], notes: [...notes, 'Creation uses TikTok’s native matching defaults; inspect the returned configuration before separately approving matching changes or installing tracking.'], coercions: [], budgetDeltas: [], execute: async () => {

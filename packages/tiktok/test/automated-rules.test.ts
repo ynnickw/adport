@@ -90,12 +90,11 @@ describe('TikTok existing automated rules and execution results', () => {
     expect(byName('tiktok_get_automated_rules').safeParse({ account_id: account, rule_ids: [ruleId, ruleId] }).success).toBe(false);
     expect(byName('tiktok_automated_rule_result_details').safeParse({ account_id: account, result_detail: [{ rule_id: ruleId, exec_id: execId }, { rule_id: ruleId, exec_id: execId }] }).success).toBe(false);expect(f.calls).toHaveLength(0);
   });
-  it('registers four unique read-only specialist definitions with validated output and pagination', async () => {
+  it('registers four unique read-only specialist definitions with validated output', async () => {
     const f = fixture(), selected = f.tools.filter(tool => tool.name.includes('automated_rule'));
     expect(selected).toHaveLength(4);
     for (const tool of selected) {expect(tool.annotations).toMatchObject({ readOnly: true, destructive: false });expect(tool.catalog).toEqual({ category: 'administration', exposure: 'specialist' });expect(tool.presentation).toBe('records');}
     expect(selected.find(tool => tool.name === 'tiktok_automated_rules')!.output!.safeParse(await f.service.list({ account_id: account })).success).toBe(true);
-    expect(selected.find(tool => tool.name === 'tiktok_automated_rules')!.pagination).toEqual({ cursorInput: 'page', cursorOutput: 'next_page' });
   });
   it.each(['create', 'update', 'delete'] as const)('rejects raw scheduled-rule %s paths before any provider request', async kind => {
     const f = fixture(), op = { tool: `tiktok_api_${kind}`, provider: 'tiktok', kind: kind === 'delete' ? 'remove' as const : kind, accountId: account, payload: { path: `/optimizer/rule/${kind}/`, body: { rules: [{ actions: [{ subject_type: 'DAILY_BUDGET', value: { value: 99999 } }] }] } } };

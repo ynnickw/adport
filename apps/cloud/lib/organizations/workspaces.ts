@@ -161,16 +161,6 @@ export async function listOrganizationProjects(userId: string, organizationId: s
   `;
 }
 
-export async function organizationActiveAccounts(projectId: string): Promise<number> {
-  const rows = await db()<Array<{ count: number }>>`select count(*)::int as count
-    from public.organization_ad_accounts account
-    join public.organizations project on project.id = account.organization_id
-    where project.organization_group_id = (select organization_group_id from public.organizations where id = ${projectId})
-      and project.archived_at is null and account.enabled
-      and private.provider_uses_ad_account_slot(account.provider)`;
-  return rows[0]?.count ?? 0;
-}
-
 export async function listOrganizationTeam(userId: string, organizationId: string) {
   await requireOrganizationAdmin(userId, organizationId);
   const [members, grants] = await Promise.all([
@@ -201,7 +191,7 @@ export async function renameCompany(userId: string, organizationId: string, name
 export async function saveSetupWorkspaceNames(
   actorUserId: string,
   projectId: string,
-  input: { organizationName: string; projectName: string; advance: boolean },
+  input: { organizationName: string; projectName: string },
 ): Promise<void> {
   const organizationName = checkedName(input.organizationName);
   const projectName = checkedName(input.projectName);
@@ -217,10 +207,6 @@ export async function saveSetupWorkspaceNames(
     if (organizations.count || projects.count) await sql`
       insert into public.audit_events (organization_id, actor_user_id, event, provider, tool, account_id, summary)
       values (${projectId}, ${actorUserId}, 'settings_updated', 'cloud', 'setup_workspace_names', '*', 'Updated workspace names during setup')`;
-    if (input.advance) await sql`
-      insert into public.organization_onboarding (organization_id, current_step) values (${projectId}, 'connect')
-      on conflict (organization_id) do update set current_step = excluded.current_step
-      where organization_onboarding.current_step = 'welcome'`;
   });
 }
 
@@ -283,18 +269,13 @@ export async function saveOrganizationMember(input: {
       for (const { projectId, role } of projects) await sql`insert into public.organization_memberships (organization_id, user_id, role)
         values (${projectId}, ${target}, ${role})`;
     }
-    await sql`update private.mcp_oauth_access_tokens token set revoked_at = now() where token.user_id = ${target}
+    const lostAccess = sql`token.user_id = ${target}
       and token.organization_group_id is null
       and token.organization_id in (select id from public.organizations where organization_group_id = ${input.organizationId})
       and not exists (select 1 from private.project_memberships access where access.organization_id = token.organization_id and access.user_id = ${target})`;
-    await sql`update private.mcp_oauth_refresh_tokens token set revoked_at = now() where token.user_id = ${target}
-      and token.organization_group_id is null
-      and token.organization_id in (select id from public.organizations where organization_group_id = ${input.organizationId})
-      and not exists (select 1 from private.project_memberships access where access.organization_id = token.organization_id and access.user_id = ${target})`;
-    await sql`update private.mcp_oauth_authorization_codes code set consumed_at = coalesce(consumed_at, now()) where code.user_id = ${target}
-      and code.organization_group_id is null
-      and code.organization_id in (select id from public.organizations where organization_group_id = ${input.organizationId})
-      and not exists (select 1 from private.project_memberships access where access.organization_id = code.organization_id and access.user_id = ${target})`;
+    await sql`update private.mcp_oauth_access_tokens token set revoked_at = now() where ${lostAccess}`;
+    await sql`update private.mcp_oauth_refresh_tokens token set revoked_at = now() where ${lostAccess}`;
+    await sql`update private.mcp_oauth_authorization_codes token set consumed_at = coalesce(consumed_at, now()) where ${lostAccess}`;
     await sql`insert into public.audit_events (organization_id, actor_user_id, event, provider, tool, account_id, summary, details)
       values (${organization.defaultProjectId}, ${input.acceptedBy ?? input.actorUserId}, 'member_role_updated', 'cloud',
         ${input.acceptedBy ? 'organization_invitation_accept' : 'organization_member_save'}, ${target},

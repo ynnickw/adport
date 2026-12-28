@@ -1,7 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { constants, promises as fs } from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { AdportError, adportHome } from '@adport/core';
+import { AdportError, FileCatalogAccessStore, adportHome } from '@adport/core';
 import { z } from 'zod';
 import { redditId } from './schemas.js';
 export const redditBusinessId = z.string().regex(/^[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}$/).toLowerCase();
@@ -49,72 +48,8 @@ export async function requireCatalogCreationAccess(store: RedditCatalogAccessSto
 }
 
 /** Local-owner scope, separate from OAuth secrets. No default Business wildcard. */
-export class FileRedditCatalogAccessStore implements RedditCatalogAccessStore {
-  readonly canManage = true;
-  readonly canWrite = true;
-  constructor(private readonly dir = path.join(adportHome(), 'catalog-access', 'reddit')) {}
-  private file(scope: RedditCatalogScope) { return path.join(this.dir, catalogScopeKey(scope) + '.json'); }
-  async authorize(scope: RedditCatalogScope, _write: boolean) { return this.get(scope); }
-  async get(scope: RedditCatalogScope): Promise<RedditCatalogGrant> {
-    const absent = catalogGrant(scope);let handle;
-    try {
-      handle = await fs.open(this.file(scope), constants.O_RDONLY | constants.O_NOFOLLOW);await handle.chmod(0o600);
-      if ((await handle.stat()).size > 65536) throw new Error('size');
-      const value = JSON.parse(await handle.readFile('utf8')) as { scope: RedditCatalogScope; mode: RedditCatalogAccessMode; revision: number };
-      const grant = catalogGrant(value.scope, value.mode, value.revision);
-      if (catalogScopeKey(grant.scope) !== catalogScopeKey(scope)) throw new Error('scope');
-      return grant;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return absent;
-      throw new AdportError('POLICY_VIOLATION', 'Local Reddit catalog access could not be verified.');
-    } finally { await handle?.close(); }
-  }
-  async list(accountId: string): Promise<RedditCatalogGrant[]> {
-    if (!redditCatalogId.safeParse(accountId).success) throw new AdportError('INVALID_INPUT', 'Invalid advertiser ID.');
-    let files: string[];
-    try { files = await fs.readdir(this.dir); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];throw error; }
-    const names = files.filter(value => /^[a-f0-9]{64}\.json$/.test(value));
-    if (names.length > 5000) throw new AdportError('POLICY_VIOLATION', 'Local catalog access inventory exceeds its verification bound.');
-    const rows: RedditCatalogGrant[] = [];
-    for (const name of names) {
-      let handle;
-      try {
-        handle = await fs.open(path.join(this.dir, name), constants.O_RDONLY | constants.O_NOFOLLOW);
-        await handle.chmod(0o600);
-        if ((await handle.stat()).size > 65536) throw new Error('size');
-        const value = JSON.parse(await handle.readFile('utf8')) as { scope: RedditCatalogScope; mode: RedditCatalogAccessMode; revision: number };
-        const grant = catalogGrant(value.scope, value.mode, value.revision);
-        if (catalogScopeKey(grant.scope) + '.json' !== name) throw new Error('scope');
-        if (grant.scope.accountId === accountId && grant.mode !== 'none') rows.push(grant);
-      } catch { throw new AdportError('POLICY_VIOLATION', 'Local Reddit catalog access inventory could not be verified.'); }
-      finally { await handle?.close(); }
-    }
-    return rows;
-  }
-  async adoptCreated(value: RedditCatalogScope, expectedCreationHash: string) {
-    const scope = catalogScope.parse(value);if (scope.kind !== 'catalog') throw new AdportError('POLICY_VIOLATION', 'Only a new exact catalog can be adopted.');
-    const parent = creationScope(scope.accountId, scope.businessId);await fs.mkdir(this.dir, { recursive: true, mode: 0o700 });await fs.chmod(this.dir, 0o700);
-    const lock = path.join(this.dir, catalogScopeKey(parent) + '.lock');
-    try { await fs.mkdir(lock, { mode: 0o700 }); } catch { throw new AdportError('POLICY_VIOLATION', 'Catalog creation access is changing. Reconcile the known catalog before retrying.'); }
-    try {
-      const grant = await requireCatalogCreationAccess(this, parent, true);if (grant.hash !== expectedCreationHash) throw new AdportError('POLICY_VIOLATION', 'Creation delegation changed. The created catalog was not adopted.');
-      return await this.compareAndSet(scope, catalogGrant(scope).hash, 'write');
-    } finally { await fs.rmdir(lock); }
-  }
-  async compareAndSet(scope: RedditCatalogScope, expectedHash: string, mode: RedditCatalogAccessMode) {
-    catalogGrant(scope, mode);if (!/^[a-f0-9]{64}$/.test(expectedHash)) throw new AdportError('INVALID_INPUT', 'Read the current catalog access hash first.');
-    await fs.mkdir(this.dir, { recursive: true, mode: 0o700 });await fs.chmod(this.dir, 0o700);
-    const lock = path.join(this.dir, catalogScopeKey(scope) + '.lock');
-    try { await fs.mkdir(lock, { mode: 0o700 }); } catch { throw new AdportError('POLICY_VIOLATION', 'Catalog access is being changed by another local operation. Inspect it before retrying.'); }
-    const temporary = path.join(this.dir, randomUUID() + '.tmp');
-    try {
-      const current = await this.get(scope);
-      if (current.hash !== expectedHash) throw new AdportError('POLICY_VIOLATION', 'Catalog access changed. Read and review it again.');
-      const next = catalogGrant(scope, mode, current.revision + 1), handle = await fs.open(temporary, 'wx', 0o600);
-      try { await handle.writeFile(JSON.stringify(next) + '\n');await handle.sync(); } finally { await handle.close(); }
-      await fs.rename(temporary, this.file(scope));return next;
-    } finally {
-      await fs.unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error; });await fs.rmdir(lock);
-    }
+export class FileRedditCatalogAccessStore extends FileCatalogAccessStore<RedditCatalogScope, RedditCatalogAccessMode> implements RedditCatalogAccessStore {
+  constructor(dir = path.join(adportHome(), 'catalog-access', 'reddit')) {
+    super(dir, { platform: 'Reddit', scope: catalogScope, grant: catalogGrant, creationScope, requireCreation: requireCatalogCreationAccess });
   }
 }

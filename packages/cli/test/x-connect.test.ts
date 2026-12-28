@@ -17,20 +17,20 @@ beforeEach(async () => {
 afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllEnvs(); await rm(dir, { recursive: true }); });
 describe('X local onboarding', () => {
   it('verifies then persists all four OAuth credentials privately without printing them', async () => {
-    await connectX({ openBrowser: false, io });
+    await connectX({ io });
     expect((await stat(path.join(dir, 'credentials.json'))).mode & 0o777).toBe(0o600);
     expect((await new CredentialStore().get('x'))!.data.access_token_secret).toBe('synthetic-ACCESS_TOKEN_SECRET');
     expect(lines.join('\n')).not.toContain('synthetic-'); expect(lines.join('\n')).toContain('hosted OAuth broker are not used');
   });
   it.each(fields)('rejects missing %s before provider verification', async field => {
     vi.stubEnv(`X_${field}`, '');
-    await expect(connectX({ openBrowser: false, io })).rejects.toThrow('All four');
+    await expect(connectX({ io })).rejects.toThrow('All four');
     expect(XAdsProvider.prototype.listAccounts).not.toHaveBeenCalled();
   });
   it('preserves the previous grant on verification failure', async () => {
     await new CredentialStore().set({ provider: 'x', source: 'byo', data: { access_token: 'old' } });
     vi.mocked(XAdsProvider.prototype.listAccounts).mockRejectedValue(new Error('403 approval'));
-    await expect(connectX({ openBrowser: false, io })).rejects.toThrow('403');
+    await expect(connectX({ io })).rejects.toThrow('403');
     expect((await new CredentialStore().get('x'))!.data.access_token).toBe('old');
   });
 });

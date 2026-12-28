@@ -2,12 +2,23 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { catalogGrant, requireCatalogAccess } from '@adport/provider-tiktok';
 import { PostgresTikTokCatalogAccessStore } from '@/lib/connections/platforms/tiktok-catalog-access';
 const mocks = vi.hoisted(() => ({ sql: vi.fn(), begin: vi.fn() }));
-vi.mock('@/lib/db', () => ({ db: () => Object.assign(mocks.sql, { begin: mocks.begin }) }));
+class Identifier { constructor(readonly name: string) {} }
+// Like postgres.js: sql('name') is an identifier inside the query text, every other value is bound.
+const tag = (parts: TemplateStringsArray | string, ...values: unknown[]) => {
+  if (typeof parts === 'string') return new Identifier(parts);
+  const text = [parts[0]!], bound: unknown[] = [];
+  values.forEach((value, index) => {
+    if (value instanceof Identifier) text.push(text.pop()! + value.name + parts[index + 1]!);
+    else { bound.push(value);text.push(parts[index + 1]!); }
+  });
+  return mocks.sql(text, ...bound);
+};
+vi.mock('@/lib/db', () => ({ db: () => Object.assign(tag, { begin: mocks.begin }) }));
 const scope = { accountId: '123', businessId: '456', resourceId: '789', kind: 'catalog' as const }, principal = { organizationId: 'b310e750-d001-4427-8184-09bd05920e01', userId: 'owner', role: 'owner' as const, scopes: ['tools:read', 'tools:write', 'connections:manage'] };
 const row = { accountId: '123', businessId: '456', resourceKind: 'catalog', resourceId: '789', accessMode: 'read', revision: '1' };
 const store = () => new PostgresTikTokCatalogAccessStore(principal, new Set(['123']), true);
 beforeEach(() => {
-  vi.resetAllMocks();mocks.begin.mockImplementation(async run => run(mocks.sql));
+  vi.resetAllMocks();mocks.begin.mockImplementation(async run => run(tag));
   mocks.sql.mockImplementation(async (parts: TemplateStringsArray) => {
     const query = parts.join('?');
     if (query.includes('select account.enabled')) return [{ enabled: true, status: 'connected', accountSelectionId: null }];
@@ -16,9 +27,9 @@ beforeEach(() => {
   });
 });
 describe('Postgres project/catalog grant boundary', () => {
-  it('keeps all five scope coordinates bound in SQL and returns exact read/write permissions', async () => {
+  it('keeps the platform and all five scope coordinates bound in SQL and returns exact read/write permissions', async () => {
     const result = await store().get(scope);expect(result).toMatchObject({ scope, mode: 'read', revision: 1 });
-    const call = mocks.sql.mock.calls.at(-1)!;expect(call.slice(1)).toEqual([principal.organizationId, '123', '456', 'catalog', '789']);expect(call[0].join('?')).toContain("provider = 'tiktok'");await expect(requireCatalogAccess(store(), scope, true)).rejects.toThrow('write access');
+    const call = mocks.sql.mock.calls.at(-1)!;expect(call.slice(1)).toEqual([principal.organizationId, 'tiktok', '123', '456', 'catalog', '789']);expect(call[0].join('?')).toContain('provider = ?');await expect(requireCatalogAccess(store(), scope, true)).rejects.toThrow('write access');
   });
   it('rejects out-of-scope accounts and OAuth/API-key/member administrative writes before SQL', async () => {
     await expect(new PostgresTikTokCatalogAccessStore(principal, new Set()).get(scope)).rejects.toThrow('not enabled');

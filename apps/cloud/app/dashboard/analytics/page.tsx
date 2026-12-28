@@ -30,7 +30,7 @@ async function AnalyticsPage({ searchParams }: { searchParams: Promise<{
   select_provider?: string; selection_id?: string; selection_unavailable?: string;
 }> }) {
   const tenant = await requireDashboardTenant();
-  if (isSyntheticReviewer(tenant.organizationId)) return <SyntheticReviewer tenant={tenant} />;
+  if (isSyntheticReviewer(tenant.organizationId)) return <SyntheticReviewer />;
   const [connections, inventory, params, assistants] = await Promise.all([
     listConnections(tenant.organizationId, tenant.userId), listOrganizationAdAccounts(tenant.organizationId), searchParams, assistantAccess(tenant.organizationId, tenant.userId),
   ]);
@@ -72,7 +72,7 @@ async function AnalyticsPage({ searchParams }: { searchParams: Promise<{
       <ProviderConnections organizationId={tenant.organizationId} projectName={tenant.organizationName} canManage={canManage}
         returnTo="/dashboard/analytics" oauthProviders={providers} connections={views} />
     </section>
-    <PendingAccountSelections connections={pending} canManage={canManage} noun="sources" />
+    <PendingAccountSelections connections={pending} canManage={canManage} />
     {accounts.length > 0 || !pending.length || providerFilter ? <div id="account-access" className="stack">
       {providerFilter ? <div><Link className="button secondary small" href="/dashboard/analytics#account-access">View all sources</Link></div> : null}
       {accounts.length ? <AccountAccessManager key={tenant.organizationId} category="analytics"

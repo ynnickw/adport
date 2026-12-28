@@ -1,17 +1,11 @@
 import { writePlanFor } from '@adport/core';
 import type { WriteGuard } from '@adport/core';
-import { createHash } from 'node:crypto';
-import { AdportError, gtmWriteSchemas, operationSummary, type AdProvider, type Account, type NormalizedQuery, type Report,
+import { AdportError, canonicalHash, gtmWriteSchemas, operationSummary, type AdProvider, type Account, type NormalizedQuery, type Report,
   type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import { GtmClient, type GtmResource } from './client.js';
 
 function numeric(value: unknown): string {
   if (typeof value !== 'string' || !/^\d+$/.test(value)) throw new AdportError('INVALID_INPUT', 'GTM IDs must be numeric strings.');
-  return value;
-}
-function stable(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(stable);
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, stable(item)]));
   return value;
 }
 function assertFingerprint(resource: GtmResource, expected: unknown) {
@@ -45,7 +39,7 @@ export class GtmProvider implements AdProvider {
     const base = `/containers/${numeric(containerId)}/workspaces/${numeric(workspaceId)}`;
     const workspace = await this.read(accountId, base);
     const status = await this.read(accountId, `${base}/status`);
-    const workspace_hash = createHash('sha256').update(JSON.stringify(stable({ workspace, status }))).digest('hex');
+    const workspace_hash = canonicalHash({ workspace, status });
     return { workspace, status, workspace_hash };
   }
   private async plan(op: WriteOperation) {

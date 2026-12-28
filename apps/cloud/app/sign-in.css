@@ -51,7 +51,6 @@
 .saml-value { gap: .4rem; font: 650 .875rem var(--font-sans); }
 .saml-value > div { display: flex; align-items: center; gap: .6rem; justify-content: space-between; padding: .5rem .65rem; border-radius: .55rem; background: var(--dashboard-canvas); }
 .saml-value code { color: var(--ink-soft); font: 500 .78rem/1.5 var(--font-mono); overflow-wrap: anywhere; user-select: all; }
-.saml-value [role=status]:empty { display: none; }
 .saml-actions { justify-content: space-between; }
 @media(max-width:600px) {
   .login-panel { padding: 1.65rem 1.25rem; }

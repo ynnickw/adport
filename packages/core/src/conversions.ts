@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { AdportError } from './errors.js';
-import { count, reasons, type Table } from './people.js';
+import { AdportError, invalid } from './errors.js';
+import { count, reasons, showNumber, type Table } from './people.js';
 import type { ReviewField } from './tools/review.js';
 
 /** Sales and leads that a person sends to an ad platform, from a CSV or a short list. Each platform adds its own data to match people. */
@@ -12,8 +12,6 @@ export interface Conversion {
   id?: string; value?: number; currency?: string; order_id?: string; content_ids?: string[]; content_type?: string; url?: string; customer: Record<string, string>;
 }
 export const MAX_FILE_CONVERSIONS = 20_000, MAX_CONVERSION_FILE_BYTES = 20 * 1024 * 1024;
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
-const number = (value: number) => value.toLocaleString('en');
 
 export const currencyField = z.string().regex(/^[A-Za-z]{3}$/).transform(value => value.toUpperCase());
 /** Fields that mean the same on every platform. */
@@ -84,7 +82,7 @@ export function readConversions<K extends string, T extends Conversion>({ rows, 
   timeZone: string; now: number; defaults?: { event_name?: string; currency?: string }; name: (value: string) => string; finish: (event: Omit<Conversion, 'customer'>, cell: (key: K | ConversionKey) => string) => T | string;
 }): { found: T[]; skipped: Map<string, number> } {
   const { timeZone, now, defaults = {}, name: standard, finish } = options;
-  if (rows.length > MAX_FILE_CONVERSIONS) invalid(`A file can have up to ${number(MAX_FILE_CONVERSIONS)} events. Split it.`);
+  if (rows.length > MAX_FILE_CONVERSIONS) invalid(`A file can have up to ${showNumber(MAX_FILE_CONVERSIONS)} events. Split it.`);
   if (!columns.has('event_time')) invalid(`The file needs a column with the time of each event. It has: ${[...unused, ...columns.keys()].join(', ')}. Name it with columns, such as {"event_time": "Paid on"}.`);
   if (!columns.has('event_name') && !defaults.event_name) invalid('Say what happened: add a column event_name, or pass it in defaults, such as Purchase.');
   const found: T[] = [], skipped = new Map<string, number>();
@@ -108,7 +106,7 @@ export function conversionReview(found: readonly Conversion[], timeZone: string)
   const names = new Map<string, number>(), values = new Map<string, number>(), times = found.map(item => item.at), first = times.reduce((a, b) => Math.min(a, b)), last = times.reduce((a, b) => Math.max(a, b));
   for (const item of found) { count(names, item.name); if (item.currency && item.value) count(values, item.currency, item.value); }
   return { names, fields: [
-    { label: 'Events', after: [...names].map(([key, value]) => `${number(value)} ${key}`).join(', ') },
+    { label: 'Events', after: [...names].map(([key, value]) => `${showNumber(value)} ${key}`).join(', ') },
     ...(values.size ? [{ label: 'Total value', after: [...values].map(([key, value]) => `${value.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${key}`).join(', ') }] : []),
     { label: 'Happened', after: `${first === last ? showTime(first, timeZone) : `${showTime(first, timeZone)} to ${showTime(last, timeZone)}`} (${timeZone})` },
   ] };
@@ -143,7 +141,7 @@ export async function sendConversions<T>(platform: string, sourceId: string, eve
   let received = 0;
   for (let start = 0; start < events.length; start += size) {
     try { received += await send(events.slice(start, start + size), start); } catch (error) {
-      throw new AdportError('PROVIDER_ERROR', `${platform} received ${number(received)} of ${number(events.length)} events, then stopped: ${error instanceof AdportError ? error.message : `The connection to ${platform} was interrupted.`}\n  ${next?.(received) ?? `Correct the problem and send the same events again within 48 hours. Each one has an ID, so ${platform} keeps only the first copy.`}`, { resourceIds: [sourceId], events_received: received });
+      throw new AdportError('PROVIDER_ERROR', `${platform} received ${showNumber(received)} of ${showNumber(events.length)} events, then stopped: ${error instanceof AdportError ? error.message : `The connection to ${platform} was interrupted.`}\n  ${next?.(received) ?? `Correct the problem and send the same events again within 48 hours. Each one has an ID, so ${platform} keeps only the first copy.`}`, { resourceIds: [sourceId], events_received: received });
     }
   }
   return received;

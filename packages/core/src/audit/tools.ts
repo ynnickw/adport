@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { AdportError } from '../errors.js';
-import { DATE_PRESETS } from '../model.js';
+import { dateRangeSchema } from '../tools/builtin.js';
 import { defineTool, type AnyToolDefinition, type ToolContext } from '../tools/registry.js';
 import { fullCampaignReplacement } from '../tools/campaign-mappings.js';
 import { AuditRunner } from './runner.js';
@@ -8,13 +8,11 @@ import { FindingsStore } from './store.js';
 import type { AuditFinding } from './types.js';
 import { auditOutput, recommendationsOutput, dismissOutput, recommendationApplyOutput } from '../tools/outputs.js';
 
-const dateRangeSchema = z.union([
-  z.enum(DATE_PRESETS),
-  z.object({
-    start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  }),
-]);
+const auditInput = z.object({
+  provider: z.string().optional(),
+  account_ids: z.array(z.string()).optional(),
+  date_range: dateRangeSchema.default('last_30_days'),
+});
 
 function visibleFindings(findings: AuditFinding[], ctx: ToolContext): AuditFinding[] {
   const profile = ctx.catalog?.selection.profile;
@@ -37,6 +35,17 @@ function visibleFindings(findings: AuditFinding[], ctx: ToolContext): AuditFindi
   });
 }
 
+async function runAudit(input: z.infer<typeof auditInput>, ctx: ToolContext, persist: boolean) {
+  const runner = new AuditRunner(ctx.providers, ctx.findings ?? new FindingsStore());
+  const result = await runner.run({
+    provider: input.provider,
+    accountIds: input.account_ids,
+    dateRange: input.date_range,
+    persist,
+  });
+  return { ...result, findings: visibleFindings(result.findings, ctx) };
+}
+
 export function auditTools(): AnyToolDefinition[] {
   return [
     defineTool({
@@ -46,22 +55,9 @@ export function auditTools(): AnyToolDefinition[] {
       description:
         'Evaluate the cross-platform audit rule packs over connected accounts and return structured findings ' +
         'without persisting them. Use this read-only audit in Reader workspaces or for one-off analysis.',
-      input: z.object({
-        provider: z.string().optional(),
-        account_ids: z.array(z.string()).optional(),
-        date_range: dateRangeSchema.default('last_30_days'),
-      }),
+      input: auditInput,
       annotations: { readOnly: true, openWorld: false },
-      async handler(input, ctx) {
-        const runner = new AuditRunner(ctx.providers, ctx.findings ?? new FindingsStore());
-        const result = await runner.run({
-          provider: input.provider,
-          accountIds: input.account_ids,
-          dateRange: input.date_range,
-          persist: false,
-        });
-        return { ...result, findings: visibleFindings(result.findings, ctx) };
-      },
+      handler: (input, ctx) => runAudit(input, ctx, false),
     }),
     defineTool({
       name: 'audit_run',
@@ -70,22 +66,10 @@ export function auditTools(): AnyToolDefinition[] {
       description:
         'Run the cross-platform audit rule packs over connected accounts (campaign level). ' +
         'Persists structured findings for recommendation lifecycle management; some carry a ready-to-apply proposed action.',
-      input: z.object({
-        provider: z.string().optional(),
-        account_ids: z.array(z.string()).optional(),
-        date_range: dateRangeSchema.default('last_30_days'),
-      }),
+      input: auditInput,
       // Both provider reads and persisted findings stay within connected accounts.
       annotations: { readOnly: false, openWorld: false },
-      async handler(input, ctx) {
-        const runner = new AuditRunner(ctx.providers, ctx.findings ?? new FindingsStore());
-        const result = await runner.run({
-          provider: input.provider,
-          accountIds: input.account_ids,
-          dateRange: input.date_range,
-        });
-        return { ...result, findings: visibleFindings(result.findings, ctx) };
-      },
+      handler: (input, ctx) => runAudit(input, ctx, true),
     }),
     defineTool({
       name: 'recommendations_list',

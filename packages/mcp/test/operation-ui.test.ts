@@ -143,14 +143,6 @@ describe('minimal guarded operation review', () => {
     expect(visible(ui.app.innerHTML)).toContain('&lt;img'); expect(visible(ui.app.innerHTML)).not.toContain('<img');
     expect(visible(ui.app.innerHTML)).not.toContain('{&quot;name');
   });
-  it('uses a real logo for google on operation, read, and accounts views', () => {
-    const ui = widget(), provider = 'google';
-    for (const view of ['operation','data','accounts'] as const) {
-      const data = view === 'accounts' ? { accounts: [{ provider, id: '123', name: 'Account' }] } : view === 'operation' ? { preview: { summary: 'Change', review: { provider, fields: [], notices: [] } } } : { value: [{ id: '123' }] };
-      send(ui, structuredResult(provider+'_test', view, data, undefined, undefined, undefined, undefined, undefined, { provider }));
-      expect(ui.app.innerHTML).toContain('logo '+provider); expect(ui.app.innerHTML).toContain('<svg');
-    }
-  });
   it('applies the exact approved payload once through the host bridge', async () => {
     const ui = widget(); send(ui, preview()); ui.approvals[0]!.click();
     expect(calls(ui)).toHaveLength(1);

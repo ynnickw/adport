@@ -1,4 +1,4 @@
-import { AdportError, isRefusedStatus, statusCode, trackWriteRequest } from '@adport/core';
+import { AdportError, isRefusedStatus, OAuthGrant, oauthTokenSchema, statusCode, trackWriteRequest, type OAuthToken } from '@adport/core';
 import { z } from 'zod';
 
 export const SNAPCHAT_API_BASE = 'https://adsapi.snapchat.com/v1/';
@@ -19,7 +19,7 @@ export async function exchangeSnapchatCode(input: { clientId: string; clientSecr
     redirect: 'error', signal: AbortSignal.timeout(30_000),
   });
   if (!response.ok) throw new AdportError('PROVIDER_ERROR', `snapchat: OAuth exchange failed (HTTP ${response.status})`);
-  const parsed = tokenSchema.safeParse(await response.json().catch(() => undefined));
+  const parsed = oauthTokenSchema.safeParse(await response.json().catch(() => undefined));
   if (!parsed.success || !parsed.data.refresh_token) throw new AdportError('PROVIDER_ERROR', 'snapchat: OAuth response did not include a valid refresh token');
   return parsed.data.refresh_token;
 }
@@ -61,9 +61,6 @@ const eventsSchema = z.looseObject({
   status: z.string().optional(), reason: z.string().optional(),
   event_logs: z.array(z.looseObject({ event: z.number().optional(), errors: z.looseObject({ error_msgs: z.array(z.string()).optional() }).nullish() })).optional(),
 });
-const tokenSchema = z.object({
-  access_token: z.string().min(1), expires_in: z.number().positive(), refresh_token: z.string().min(1).optional(),
-});
 
 export function snapchatUploadPath(path: string, mediaId: string, action: 'ADD' | 'FINALIZE'): URL {
   if (!/^[A-Za-z0-9_-]+$/.test(mediaId)) throw new AdportError('INVALID_INPUT', 'snapchat: invalid media ID');
@@ -73,12 +70,10 @@ export function snapchatUploadPath(path: string, mediaId: string, action: 'ADD' 
 }
 
 export class SnapchatAdsClient {
-  private token?: { value: string; expiresAt: number };
-  private refreshToken: string;
-  private refreshing?: Promise<string>;
+  private readonly grant: OAuthGrant;
 
   constructor(private readonly credentials: SnapchatCredentials, private readonly fetchImpl: typeof fetch = fetch) {
-    this.refreshToken = credentials.refreshToken;
+    this.grant = new OAuthGrant(credentials.refreshToken, refreshToken => this.refresh(refreshToken), credentials.onRefreshToken);
   }
 
   async collection<T>(path: string, plural: string, singular: string, schema: z.ZodType<T>, params: Record<string, string> = {}): Promise<T[]> {
@@ -159,7 +154,7 @@ export class SnapchatAdsClient {
   /** Conversions go to a host of their own. An answer other than VALID means that Snapchat took none of the events. */
   async events(pixelId: string, body: { data: unknown[]; test_event_code?: string }): Promise<void> {
     if (!/^[A-Za-z0-9_-]+$/.test(pixelId)) throw new AdportError('INVALID_INPUT', 'snapchat: invalid pixel ID');
-    const token = await this.accessToken(), refuse = trackWriteRequest();
+    const token = await this.grant.accessToken(), refuse = trackWriteRequest();
     // This host documents the token only as a query parameter, not as a header.
     const response = await this.fetchImpl(`https://tr.snapchat.com/v3/${pixelId}/events?${new URLSearchParams({ access_token: token })}`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(30_000),
@@ -192,7 +187,7 @@ export class SnapchatAdsClient {
   }
 
   private redact(value: string) {
-    return [this.credentials.clientSecret, this.credentials.clientId, this.credentials.refreshToken, this.refreshToken, this.token?.value].reduce<string>((text, secret) => secret ? text.replaceAll(secret, '[redacted]') : text, value).replace(/Bearer\s+\S+/gi, 'Bearer [redacted]').replace(/\b[a-f0-9]{64}\b/gi, '[redacted hash]').slice(0, 2000);
+    return [this.credentials.clientSecret, this.credentials.clientId, this.credentials.refreshToken, this.grant.refreshToken, this.grant.token?.access_token].reduce<string>((text, secret) => secret ? text.replaceAll(secret, '[redacted]') : text, value).replace(/Bearer\s+\S+/gi, 'Bearer [redacted]').replace(/\b[a-f0-9]{64}\b/gi, '[redacted hash]').slice(0, 2000);
   }
   private errorDetails(input: Record<string, unknown>) {
     return Object.fromEntries(['error_code', 'display_message', 'debug_message', 'sub_request_error_reason'].flatMap(key => typeof input[key] === 'string' || typeof input[key] === 'number' ? [[key, this.redact(String(input[key]))]] : []));
@@ -213,7 +208,7 @@ export class SnapchatAdsClient {
   }
 
   private async send(url: URL, method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', body?: unknown, retry = true, acceptBatchFailure = false): Promise<z.infer<typeof envelopeSchema>> {
-    const token = await this.accessToken();
+    const token = await this.grant.accessToken();
     const multipart = body instanceof FormData;
     const refuse = method === 'GET' ? undefined : trackWriteRequest();
     const response = await this.fetchImpl(url.href, {
@@ -226,7 +221,7 @@ export class SnapchatAdsClient {
       redirect: 'error', signal: AbortSignal.timeout(30_000),
     });
     if (response.status === 401 && method === 'GET' && retry) {
-      if (this.token?.value === token) this.token = undefined;
+      if (this.grant.token?.access_token === token) this.grant.token = undefined;
       return this.send(url, method, body, false, acceptBatchFailure);
     }
     if (!response.ok) {
@@ -247,30 +242,18 @@ export class SnapchatAdsClient {
     return parsed.data;
   }
 
-  private async accessToken(): Promise<string> {
-    if (this.token && this.token.expiresAt > Date.now() + 60_000) return this.token.value;
-    if (!this.refreshing) this.refreshing = this.refresh().finally(() => { this.refreshing = undefined; });
-    return this.refreshing;
-  }
-
-  private async refresh(): Promise<string> {
+  private async refresh(refreshToken: string): Promise<OAuthToken> {
     const response = await this.fetchImpl(SNAPCHAT_TOKEN_URL, {
       method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         grant_type: 'refresh_token', client_id: this.credentials.clientId,
-        client_secret: this.credentials.clientSecret, refresh_token: this.refreshToken,
+        client_secret: this.credentials.clientSecret, refresh_token: refreshToken,
       }),
       redirect: 'error', signal: AbortSignal.timeout(30_000),
     });
     if (!response.ok) throw new AdportError('PROVIDER_ERROR', `snapchat: OAuth refresh failed (HTTP ${response.status}); re-authorize if the grant was revoked or expired`);
-    const parsed = tokenSchema.safeParse(await response.json().catch(() => undefined));
+    const parsed = oauthTokenSchema.safeParse(await response.json().catch(() => undefined));
     if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'snapchat: malformed OAuth response');
-    const token = parsed.data;
-    if (token.refresh_token && token.refresh_token !== this.refreshToken) {
-      this.refreshToken = token.refresh_token;
-      await this.credentials.onRefreshToken?.(token.refresh_token);
-    }
-    this.token = { value: token.access_token, expiresAt: Date.now() + token.expires_in * 1000 };
-    return token.access_token;
+    return parsed.data;
   }
 }

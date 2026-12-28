@@ -1,6 +1,6 @@
 import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
-import { MicrosoftNativeService, microsoftId as id, microsoftNativeId as nativeId, microsoftRows as rows, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
+import { MicrosoftNativeService, microsoftId as id, microsoftNativeId as nativeId, microsoftRows as rows, type MicrosoftPlan } from './native.js';
 import type { MicrosoftAdsProvider } from './provider.js';
 
 const target = z.discriminatedUnion('type', [z.object({ type: z.literal('Campaign'), campaign_id: id }), z.object({ type: z.literal('AdGroup'), campaign_id: id, ad_group_id: id })]);

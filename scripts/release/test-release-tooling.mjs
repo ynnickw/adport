@@ -89,7 +89,8 @@ const publishedVersion = (version = '1.2.3') => ({ status: 0, stdout: JSON.strin
 const npmFailure = (code) => ({ status: 1, stdout: '', stderr: `npm error code ${code}\n` });
 const stagedConflict = () => ({ status: 1, stdout: '[E409] 409 Conflict - Cannot publish over previously staged version "1.2.3".', stderr: '' });
 const packageFixture = (name) => ({ folder: `/fixture/${name}`, manifest: { name } });
-const publisherEnv = { PATH: process.env.PATH, NODE_AUTH_TOKEN: 'test-only', NPM_TOKEN: 'test-only' };
+const publisherEnv = { PATH: process.env.PATH, GITHUB_ACTIONS: 'true', ACTIONS_ID_TOKEN_REQUEST_URL: 'https://oidc.example.test', ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'fixture' };
+const pack = () => ({ tarball: '/fixture/package.tgz', cleanup: () => {} });
 function fakeClock(timeoutMs = 15 * 60 * 1000) {
   let elapsed = 0;
   const pauses = [];
@@ -100,11 +101,9 @@ test('a staged-version conflict waits through an eight-minute visibility delay w
   const clock = fakeClock();
   const writes = [];
   await publishPackages({
-    version: '1.2.3', packages: [packageFixture('@adport/core'), packageFixture('adport')], env: publisherEnv, ...clock,
+    version: '1.2.3', packages: [packageFixture('@adport/core'), packageFixture('adport')], env: publisherEnv, pack, ...clock,
     run(command, args, options) {
-      if (command === 'npm') {
-        assert.equal(options.env.NODE_AUTH_TOKEN, undefined);
-        assert.equal(options.env.NPM_TOKEN, undefined);
+      if (args[0] === 'view') {
         assert(args.includes('--prefer-online'));
         assert(args.includes('--fetch-retries=0'));
         return args[1] === '@adport/core@1.2.3' && clock.now() >= 8 * 60 * 1000 ? publishedVersion() : missingVersion();
@@ -123,8 +122,8 @@ test('an invisible staged version stops at its deadline without another publish 
   const clock = fakeClock(10000);
   let writes = 0;
   await assert.rejects(publishPackages({
-    version: '1.2.3', packages: [packageFixture('adport')], env: publisherEnv, ...clock,
-    run(command) { if (command === 'npm') return missingVersion(); writes += 1; return stagedConflict(); },
+    version: '1.2.3', packages: [packageFixture('adport')], env: publisherEnv, pack, ...clock,
+    run(command, args) { if (args[0] === 'view') return missingVersion(); writes += 1; return stagedConflict(); },
   }), /Timed out waiting for adport@1.2.3/);
   assert.equal(clock.now(), 10000);
   assert.equal(writes, 1);
@@ -135,9 +134,9 @@ test('transient lookup errors retry reads, then skip the confirmed public versio
   let reads = 0;
   let writes = 0;
   await publishPackages({
-    version: '1.2.3', packages: [packageFixture('adport')], env: publisherEnv, ...clock,
-    run(command) {
-      if (command !== 'npm') { writes += 1; return { status: 0 }; }
+    version: '1.2.3', packages: [packageFixture('adport')], env: publisherEnv, pack, ...clock,
+    run(command, args) {
+      if (args[0] !== 'view') { writes += 1; return { status: 0 }; }
       reads += 1;
       return reads < 3 ? npmFailure(reads === 1 ? 'E429' : 'ECONNRESET') : publishedVersion();
     },
@@ -151,8 +150,8 @@ test('authentication and malformed lookup responses never turn into a publish re
     const clock = fakeClock();
     let writes = 0;
     await assert.rejects(publishPackages({
-      version: '1.2.3', packages: [packageFixture('adport')], env: publisherEnv, ...clock,
-      run(command) { if (command === 'npm') return result; writes += 1; return { status: 0 }; },
+      version: '1.2.3', packages: [packageFixture('adport')], env: publisherEnv, pack, ...clock,
+      run(command, args) { if (args[0] === 'view') return result; writes += 1; return { status: 0 }; },
     }), /Registry lookup/);
     assert.equal(writes, 0);
     assert.deepEqual(clock.pauses, []);
@@ -164,8 +163,8 @@ test('unconfirmed write errors fail without retrying publication or continuing t
     const clock = fakeClock();
     let writes = 0;
     await assert.rejects(publishPackages({
-      version: '1.2.3', packages: [packageFixture('@adport/core'), packageFixture('adport')], env: publisherEnv, ...clock,
-      run(command) { if (command === 'npm') return missingVersion(); writes += 1; return result; },
+      version: '1.2.3', packages: [packageFixture('@adport/core'), packageFixture('adport')], env: publisherEnv, pack, ...clock,
+      run(command, args) { if (args[0] === 'view') return missingVersion(); writes += 1; return result; },
     }), /Publishing @adport\/core/);
     assert.equal(writes, 1);
     assert.deepEqual(clock.pauses, []);
@@ -182,8 +181,8 @@ test('only an explicit existing-version conflict permits visibility recovery', (
 test('prerelease publication retains its next tag during recovery changes', async () => {
   const calls = [];
   await publishPackages({
-    version: '1.2.3-rc.1', packages: [packageFixture('adport')], env: publisherEnv, ...fakeClock(),
-    run(command, args) { if (command === 'npm') return missingVersion(); calls.push(args); return { status: 0 }; },
+    version: '1.2.3-rc.1', packages: [packageFixture('adport')], env: publisherEnv, pack, ...fakeClock(),
+    run(command, args) { if (args[0] === 'view') return missingVersion(); calls.push(args); return { status: 0 }; },
   });
   assert.equal(calls[0][calls[0].indexOf('--tag') + 1], 'next');
 });
@@ -285,11 +284,10 @@ test('the registry deadline remains bounded and permanent errors are not retried
 });
 
 test('trusted publishing packs a workspace and uses npm OIDC without circulating credentials into registry lookup or packing', async () => {
-  const oidc = { PATH: process.env.PATH, ADPORT_NPM_AUTH: 'oidc', GITHUB_ACTIONS: 'true', ACTIONS_ID_TOKEN_REQUEST_URL: 'https://oidc.example.test', ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'fixture' };
   let cleaned = false;
   let published = false;
   await publishPackages({
-    version: '1.2.3', packages: [packageFixture('adport')], env: oidc, ...fakeClock(),
+    version: '1.2.3', packages: [packageFixture('adport')], env: publisherEnv, ...fakeClock(),
     pack(folder, env) {
       assert.equal(folder, '/fixture/adport');
       assert.equal(env.ACTIONS_ID_TOKEN_REQUEST_TOKEN, undefined);
@@ -311,6 +309,6 @@ test('trusted publishing packs a workspace and uses npm OIDC without circulating
     },
   });
   assert(published && cleaned);
-  await assert.rejects(publishPackages({ version: '1.2.3', packages: [], env: { ...oidc, NODE_AUTH_TOKEN: 'fixture' } }), /must not receive/);
-  await assert.rejects(publishPackages({ version: '1.2.3', packages: [], env: { ADPORT_NPM_AUTH: 'oidc' } }), /OIDC credentials/);
+  await assert.rejects(publishPackages({ version: '1.2.3', packages: [], env: { ...publisherEnv, NODE_AUTH_TOKEN: 'fixture' } }), /must not receive/);
+  await assert.rejects(publishPackages({ version: '1.2.3', packages: [], env: {} }), /OIDC credentials/);
 });

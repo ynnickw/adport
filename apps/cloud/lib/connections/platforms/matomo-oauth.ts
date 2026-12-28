@@ -40,8 +40,8 @@ export function matomoRedirectUri(instance: string): string {
 
 export function matomoOAuth(app?: MatomoApplication): OAuthAdapter<'matomo'> {
   return {
-    provider: 'matomo', flowLabel: 'Matomo OAuth 2.0', pkce: true, codeParam: 'code', scopes: [scope],
-    manualRevocationUrl: 'https://matomo.org/faq/how-to/set-up-oauth-2-0-authentication-for-the-matomo-api/', configured: () => true,
+    codeParam: 'code', scopes: [scope],
+    configured: () => true,
     authorizationUrl({ state, challenge }) {
       if (!app) throw new Error('Select the Matomo instance before connecting.');
       const url = endpoint(app, 'authorize');

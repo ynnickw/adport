@@ -2,8 +2,8 @@ import 'server-only';
 import type postgres from 'postgres';
 import { db } from '@/lib/db';
 import { HttpError } from '@/lib/http';
-import { getOrganizationEntitlement, recommendedUpgradePlan } from '../billing/plans';
-import { PlanLimitError } from '../billing/plan-limit';
+import { getOrganizationEntitlement } from '../billing/plans';
+import { PlanLimitError, recommendUpgradePlan } from '../billing/plan-limit';
 import { capturePlanLimitReached } from '../product-analytics/plan-limit-analytics';
 import type { TenantPrincipal } from '../types';
 
@@ -35,7 +35,7 @@ export async function requireEditingSeat(sql: postgres.TransactionSql, projectId
   const members = await editingMemberCapacity(projectId, userId, sql);
   if (!members.existing && members.count >= entitlement.plan.maxMembers) {
     const error = new PlanLimitError({ kind: 'members', currentPlan: entitlement.plan.name,
-      recommendedPlan: recommendedUpgradePlan(entitlement.plan.id, { members: members.count + 1 }),
+      recommendedPlan: recommendUpgradePlan(entitlement.plan.id, { members: members.count + 1 }),
       message: 'Your organization has reached its editing-member limit. Read-only viewers are free.' });
     capturePlanLimitReached({ userId: actorUserId, organizationId: projectId }, error.details, 'dashboard');
     throw error;
@@ -48,7 +48,7 @@ export async function refuseWithoutEditingSeat(principal: TenantPrincipal): Prom
     editingMemberCapacity(principal.organizationId),
   ]);
   const error = new PlanLimitError({ kind: 'members', currentPlan: plan.name,
-    recommendedPlan: recommendedUpgradePlan(plan.id, { members: members.count }),
+    recommendedPlan: recommendUpgradePlan(plan.id, { members: members.count }),
     message: 'You do not have an editing seat on this plan, so your key cannot change ads. Upgrade or free an editing seat, or create the key without ad changes.' });
   capturePlanLimitReached(principal, error.details, 'dashboard');
   throw error;

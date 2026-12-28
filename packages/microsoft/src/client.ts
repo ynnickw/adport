@@ -1,4 +1,4 @@
-import { AdportError, errorCode, isRefusedStatus, trackWriteRequest } from '@adport/core';
+import { AdportError, asRecord as fields, errorCode, isRefusedStatus, safeJson, trackWriteRequest } from '@adport/core';
 
 export interface MicrosoftCredentials {
   developerToken: string;
@@ -9,7 +9,7 @@ export interface MicrosoftCredentials {
   sandbox?: boolean;
 }
 
-const TOKEN_URL = 'https://login.microsoftonline.com/common/oauth2/v2.0/token';
+export const TOKEN_URL = 'https://login.microsoftonline.com/common/oauth2/v2.0/token';
 export const MSADS_SCOPE = 'https://ads.microsoft.com/msads.manage offline_access';
 /** Published universal sandbox developer token (anyone may use it in sandbox). */
 export const SANDBOX_DEVELOPER_TOKEN = 'BBD37VB98';
@@ -149,16 +149,7 @@ export class MicrosoftAdsClient {
   }
 }
 
-function safeJson(raw: string): unknown {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return raw;
-  }
-}
-
 type Fields = Record<string, unknown>;
-const fields = (value: unknown): Fields => value && typeof value === 'object' && !Array.isArray(value) ? value as Fields : {};
 const present = (value: unknown): Fields[] => Array.isArray(value) ? value.filter(item => item !== null).map(fields) : [];
 /** What a successful answer says was refused: whole items, or parts of one such as a single negative keyword. */
 export const refusedItems = (result: Fields): Fields[] => [...present(result.PartialErrors), ...present(result.NestedPartialErrors).flatMap(error => present(error.BatchErrors).length ? present(error.BatchErrors) : [error])];

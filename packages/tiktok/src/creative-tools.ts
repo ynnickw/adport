@@ -1,11 +1,10 @@
-import { entityName, creativesOutput, defineTool, guardedWriteTool, mediaSourceFields, type AnyToolDefinition } from '@adport/core';
+import { entityName, creativesOutput, defineTool, guardedWriteTool, mediaSourceFields, landingUrl as url, type AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
 import type { TikTokAdsProvider } from './provider.js';
 
 const id = z.string().regex(/^\d+$/);
 const status = z.enum(['ENABLE', 'DISABLE']);
 const page = { page: z.number().int().positive().default(1), page_size: z.number().int().positive().max(1000).default(100) };
-const url = z.string().url().refine(value => { const u = new URL(value); return ['https:', 'http:'].includes(u.protocol) && !u.username && !u.password; });
 const strings = z.array(z.string().min(1));
 const utcTime = z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/).refine(value => Number.isFinite(Date.parse(`${value.replace(' ', 'T')}Z`)), 'Expected a UTC time as YYYY-MM-DD HH:mm:ss');
 const targetingShape = { location_ids: strings.optional(), zipcode_ids: strings.optional(), age_groups: strings.optional(), gender: z.string().min(1).optional(), languages: strings.optional(), operating_systems: strings.optional(), interest_category_ids: strings.optional(), interest_keyword_ids: strings.optional(), audience_ids: strings.optional(), excluded_audience_ids: strings.optional(), network_types: strings.optional(), device_model_ids: strings.optional(), dayparting: z.string().regex(/^[01]{336}$/).optional(), smart_audience_enabled: z.boolean().optional(), smart_interest_behavior_enabled: z.boolean().optional() };

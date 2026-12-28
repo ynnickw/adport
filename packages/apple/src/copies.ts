@@ -1,13 +1,12 @@
-import { AdportError, type CopyInto, type CopyLevel, type CopySource, type CopyTarget } from '@adport/core';
+import { AdportError, asRecord as row, invalid, type CopyInto, type CopyLevel, type CopySource, type CopyTarget } from '@adport/core';
 import type { AppleAdsClient } from './client.js';
+import { owned } from './native.js';
 
 type Row = Record<string, unknown>;
 /** Keywords that fill the new campaign or ad group. The ID of the new object goes into each one. */
 interface Part { what: string; path: 'keywords' | 'negative-keywords'; parentKey: 'campaignId' | 'adGroupId'; items: Row[] }
 type Source = CopySource & { unsupported?: string };
 
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
-const row = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const rows = (value: unknown): Row[] => Array.isArray(value) ? value.map(row) : [];
 const list = (value: unknown): string[] => Array.isArray(value) ? value.map(String) : [];
 const pick = (value: unknown, fields: string[]): Row => Object.fromEntries(fields.map(field => [field, row(value)[field]] as const).filter(([, item]) => item !== undefined && item !== null && item !== ''));
@@ -106,10 +105,8 @@ class AppleCopies implements CopyTarget {
     return id;
   }
 
-  private async owned(level: CopyLevel, id: string): Promise<Row> {
-    const { result } = await this.client.request<Row>('GET', `${COLLECTIONS[level]}/${id}`, { adAccountId: this.account });
-    if (!result || gone(result) || String(result.id) !== id || result.adAccountId != null && String(result.adAccountId) !== this.account) invalid(`This ${this.labels[level]} was not found in the selected ad account, or it was deleted.`);
-    return result as Row;
+  private owned(level: CopyLevel, id: string): Promise<Row> {
+    return owned(this.client, this.account, COLLECTIONS[level], id, this.labels[level]);
   }
 
   private async query(path: string, filters: Row[], limit = Infinity): Promise<Row[]> {

@@ -1,4 +1,4 @@
-import { AdportError, type CopyInto, type CopySource, type CopyTarget } from '@adport/core';
+import { AdportError, batches, invalid, type CopyInto, type CopySource, type CopyTarget } from '@adport/core';
 import { z } from 'zod';
 import type { EbayClient } from './client.js';
 import { adPageSchema, campaignSchema, renameCampaignSchema, type EbayCampaign } from './schemas.js';
@@ -28,12 +28,10 @@ const rows = z.looseObject({ responses: z.array(z.looseObject({
 })) });
 const maxCpc = z.looseObject({ maxCpc: z.looseObject({ amount }) });
 
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
 const micros = (value: string) => Math.round(Number(value) * 1_000_000);
 const money = ({ currency, value }: Amount) => ({ currency, value });
 const utc = (value: string | number) => new Date(value).toISOString().replace(/\.\d{3}Z$/, 'Z');
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
-function* chunks<T>(items: T[], size: number) { for (let at = 0; at < items.length; at += size) yield items.slice(at, at + size); }
 
 /**
  * eBay cannot create a paused campaign, and it pauses only running ones. A campaign without listings shows no ads and costs nothing, so the
@@ -84,7 +82,7 @@ export function ebayCopies(client: Api, campaign: (accountId: string, id: string
       const ids = new Map<string, string>(), missing: string[] = [], path = `ad_campaign/${id}`;
       const send = async <T>(target: string, items: T[], size: number, body: (item: T) => unknown, what: string, name: (item: T) => string): Promise<Array<string | undefined>> => {
         const keys: Array<string | undefined> = [];
-        for (const batch of chunks(items, size)) {
+        for (const batch of batches(items, size)) {
           const { data: { responses } } = await client.post('marketing', target, rows, { requests: batch.map(body) });
           if (responses.length !== batch.length) throw new AdportError('PROVIDER_ERROR', `eBay confirmed only ${responses.length} of ${plural(batch.length, what)}.`);
           responses.forEach((row, index) => {

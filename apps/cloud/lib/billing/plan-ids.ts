@@ -1,7 +1,7 @@
 export const PLAN_IDS = ['free', 'pro', 'growth', 'business', 'enterprise'] as const;
 export type PlanId = (typeof PLAN_IDS)[number];
 
-export const legacyIds = {
+const legacyIds = {
   free: 'reader', pro: 'operator', growth: 'premium', business: 'agency', enterprise: 'enterprise',
 } as const satisfies Record<PlanId, string>;
 

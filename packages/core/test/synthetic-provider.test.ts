@@ -1,17 +1,13 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createContext } from '../src/context.js';
 import { SyntheticProvider, syntheticSeed, syntheticTools, type SyntheticStateStore } from '../src/testing/synthetic-provider.js';
+import { useTempHome } from './fixtures/temp-home.js';
 
-let home: string;
 beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), 'adport-synthetic-test-'));
-  vi.stubEnv('ADPORT_HOME', home);
+  useTempHome();
   vi.stubGlobal('fetch', vi.fn(() => { throw new Error('Synthetic provider must never access the network'); }));
 });
-afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); rmSync(home, { recursive: true, force: true }); });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 function fixture() {
   let state = syntheticSeed();

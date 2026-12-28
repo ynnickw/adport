@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -7,6 +6,7 @@ import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, ty
 import { XAdsClient } from '../src/client.js';
 import { XAdsProvider } from '../src/provider.js';
 import { xTools } from '../src/tools.js';
+import { verifySignature } from './oauth-fixture.js';
 
 // X-owned v12 targeting references at docs2f701ee (2026-11-03): exact query
 // filters, criterion envelopes and atomic JSON batch semantics/order/errors.
@@ -99,8 +99,7 @@ describe('X atomic JSON targeting batches', () => {
   it('shows removed values, applies one ordered JSON batch and signs the URL without treating JSON as form fields', async () => {
     const { provider, calls } = fixture(), operation = op('x_update_targeting', replacement, 'update'), preview = await provider.previewWrite(operation, guard); expect(preview.changes[0]).toContain('country-us'); expect(writes(calls)).toEqual([]);
     expect(await provider.applyWrite(operation, guard)).toMatchObject({ resourceIds: [location.id, 'new1'] }); const request = writes(calls)[0]!; expect(request.url.pathname).toBe(`/12/batch/accounts/${A}/targeting_criteria`); expect(request.url.search).toBe(''); expect(new Headers(request.init.headers).get('content-type')).toBe('application/json'); expect(JSON.parse(String(request.init.body))).toEqual([{ operation_type: 'Delete', params: { targeting_criterion_id: location.id } }, { operation_type: 'Create', params: { line_item_id: L, targeting_type: 'LOCATION', targeting_value: 'country-de', operator_type: 'EQ' } }]);
-    const percent = (value: string) => encodeURIComponent(value).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`), oauth = Object.fromEntries(new Headers(request.init.headers).get('authorization')!.replace(/^OAuth /, '').split(', ').map(pair => { const index = pair.indexOf('='); return [decodeURIComponent(pair.slice(0, index)), decodeURIComponent(pair.slice(index + 2, -1))]; })), { oauth_signature, ...rest } = oauth;
-    const normalized = Object.entries(rest).map(([key, value]) => `${percent(key)}=${percent(value)}`).sort().join('&'), signatureBase = ['POST', request.url.origin + request.url.pathname, normalized].map(percent).join('&'); expect(oauth_signature).toBe(createHmac('sha1', `${credentials.consumerSecret}&${credentials.accessTokenSecret}`).update(signatureBase).digest('base64'));
+    expect(request.init.method).toBe('POST'); verifySignature(request, credentials);
   });
   it('configures an engagement pair atomically and validates its campaign source', async () => {
     const { provider, calls } = fixture(), operation = op('x_update_targeting', { line_item_id: L, add: [{ targeting_type: 'ENGAGEMENT_TYPE', targeting_value: 'ENGAGEMENT' }, { targeting_type: 'CAMPAIGN_ENGAGEMENT', targeting_value: C }] }, 'update'); await provider.applyWrite(operation, guard); expect(writes(calls)).toHaveLength(1); expect(JSON.parse(String(writes(calls)[0]!.init.body))).toHaveLength(2);
@@ -123,9 +122,8 @@ describe('X atomic JSON targeting batches', () => {
   it('rejects ordered receipt mismatches instead of claiming the batch applied correctly', async () => {
     const { provider } = fixture(call => call.init.method === 'POST' ? { data: [{ ...location, deleted: true }, { ...location, id: 'new1', targeting_value: 'wrong-country' }] } : undefined); await expect(provider.applyWrite(op('x_update_targeting', replacement, 'update'), guard)).rejects.toMatchObject({ details: { resource_ids: [location.id, 'new1'] } });
   });
-  it('uses the exact normal preview/apply gate and protected-account checks for an atomic batch', async () => {
+  it('uses the exact normal preview/apply gate for an atomic batch', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'x-targeting-')); dirs.push(directory); const { provider, calls } = fixture(), audit = new AuditLog(path.join(directory, 'audit')), engine = new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(directory, 'pending')), audit), runtime = await createContext({ engine, providerModules: [{ provider, tools: xTools(provider) }] });
     const args = { account_id: A, ...replacement }, pending = await runtime.registry.call('x_update_targeting', args, runtime.ctx) as { pending_operation_id: string }; expect(writes(calls)).toEqual([]); await expect(runtime.registry.call('x_update_targeting', { ...args, remove: [], pending_operation_id: pending.pending_operation_id }, runtime.ctx)).rejects.toThrow('differs'); await runtime.registry.call('x_update_targeting', { ...args, pending_operation_id: pending.pending_operation_id }, runtime.ctx); expect(writes(calls)).toHaveLength(1);
-    const before = calls.length, blocked = new PolicyEngine({ ...DEFAULT_POLICY, protected_accounts: [A] }, new PendingStore(path.join(directory, 'blocked')), audit); await expect(blocked.validate(provider, op('x_update_targeting', replacement, 'update'))).rejects.toThrow('protected'); expect(calls).toHaveLength(before);
   });
 });

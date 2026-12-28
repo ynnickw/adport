@@ -19,11 +19,9 @@ Allowances are shared per organization, across unlimited projects. Read-only vie
 
 ## Plan ID rollout
 
-Deploy the compatible app first. It accepts both old and current IDs in links, actions, analytics and Stripe price mappings. The old IDs `reader`, `operator`, `premium` and `agency` correspond to `free`, `pro`, `growth` and `business`. Enterprise stays `enterprise`. Use these aliases when grouping historical analytics. Keep historical events, existing checkout parameters and subscription metadata intact.
+The app accepts both old and current IDs in links, actions, analytics and Stripe price mappings. The old IDs `reader`, `operator`, `premium` and `agency` correspond to `free`, `pro`, `growth` and `business`. Enterprise stays `enterprise`. Use these aliases when grouping historical analytics. Keep historical events, existing checkout parameters and subscription metadata intact.
 
-After older workers drain, verify the backup and apply `20261224100000_canonical_cloud_plan_ids.sql` in one transaction. The PostgreSQL enum renames preserve stored values, defaults and check constraints. The migration also replaces the capacity trigger function. Compare plan counts, active Stripe IDs, renewal dates and managed limits before and after. Check both paid and complimentary access.
-
-For rollback, keep the compatible application live. In one transaction reverse the four enum renames and restore the capacity function from `20261215124358_managed_annual_contracts.sql` before reverting the app. Do not replay checkout or change Stripe subscriptions.
+Subscription writes use the current IDs, so apply `20261224100000_canonical_cloud_plan_ids.sql` before this version runs. Verify the backup first and apply it in one transaction. The PostgreSQL enum renames preserve stored values, defaults and check constraints. The migration also replaces the capacity trigger function. Compare plan counts, active Stripe IDs, renewal dates and managed limits before and after. Check both paid and complimentary access.
 
 ## Stripe
 
@@ -52,7 +50,7 @@ The plan also sets how long the audit history is kept; it is not a project setti
 
 An explicit manual paid grant with its Stripe binding removed is preserved when old customer events arrive. Starting a new Checkout reserves a billing customer before it can emit subscription events. An incomplete or failed payment does not remove an existing manual grant; an active or trialing subscription from that checkout can replace it with the selected plan.
 
-Checkout verifies ownership of the billing organization and checks Stripe for an existing subscription, even before its webhook arrives. It commits a stable attempt and exact parameters before creating a session, then uses that attempt ID as the Stripe idempotency key. Concurrent requests reuse the same open session. A new plan selection expires the preceding unpaid session; completed payments cannot be expired or replaced. Old sessions predating this table are also expired before a replacement is offered. Customers with an ended subscription can subscribe again with immediate billing.
+Checkout verifies ownership of the billing organization and checks Stripe for an existing subscription, even before its webhook arrives. It commits a stable attempt and exact parameters before creating a session, then uses that attempt ID as the Stripe idempotency key. Concurrent requests reuse the same open session. A new plan selection expires the preceding unpaid session; completed payments cannot be expired or replaced. Customers with an ended subscription can subscribe again with immediate billing.
 
 Set a random production `CRON_SECRET` of at least 32 characters. Vercel calls `/api/billing/reconcile` hourly at minute 17 using that bearer secret. The endpoint checks up to 50 Stripe-backed billing organizations, oldest reconciliation attempt first, within a bounded run. Failed customers rotate too, so one invalid customer cannot prevent other organizations from being checked. It compares current Stripe state and writes an audit entry only when subscription details actually change. Manual test/beta plans without a Stripe subscription are excluded. Nonzero `failed` counts return HTTP 500 for monitoring; do not interpret a failed Stripe lookup as cancellation or revoke access on that basis.
 

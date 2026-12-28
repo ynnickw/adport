@@ -1,17 +1,15 @@
-import { AdportError, LocalMediaResolver, creativeStatusAction, operationSummary, renameOnly, scheduleChanges, type Creative, type MediaResolver, type MediaSource, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, LocalMediaResolver, asRecord as record, creativeStatusAction, operationSummary, renameOnly, scheduleChanges, webUrl, type Creative, type MediaResolver, type MediaSource, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import { RedditAdsClient } from './client.js';
-import { bidStrategy, createAd, createGroup, createPost, importAsset, setGroupSchedule, stageCopy, targeting, textAsset, updateAd, updateGroup, uploadAsset } from './creative-tools.js';
+import { bidStrategy, createAd, createGroup, createPost, importAsset, setGroupSchedule, stageCopy, targeting, type targetingDimension, textAsset, updateAd, updateGroup, uploadAsset } from './creative-tools.js';
 import { micros, redditId as id } from './schemas.js';
 
 type Row = Record<string, unknown>;
 type Entity = 'campaigns' | 'ad_groups' | 'ads';
 interface Page { account_id: string; page_size: number; cursor?: string }
 export interface RedditCreativePlan extends Omit<WritePreview, 'serverValidated'> { execute: () => Promise<WriteResult> }
-const rowSchema = z.looseObject({ id }), record = (v: unknown): Row => v && typeof v === 'object' && !Array.isArray(v) ? v as Row : {};
+const rowSchema = z.looseObject({ id });
 const string = (v: unknown): v is string => typeof v === 'string' && Boolean(v);
-const safeUrl = (v: unknown): string | undefined => { if (!string(v)) return undefined; try { const u = new URL(v); return u.protocol === 'https:' && !u.username && !u.password ? v : undefined; } catch { return undefined; } };
-const landing = (v: unknown): string[] => { if (!string(v)) return []; try { const u = new URL(v); return ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password ? [v] : []; } catch { return []; } };
 
 /** Typed manual campaign children and current structured-post/asset APIs. */
 export class RedditCreativeService {
@@ -30,7 +28,7 @@ export class RedditCreativeService {
     else { const parent = await this.owned(account, 'ad_groups', id.parse(row.ad_group_id)); if (row.campaign_id !== undefined && row.campaign_id !== parent.campaign_id) throw new AdportError('PROVIDER_ERROR', 'reddit: ad parent hierarchy mismatch'); }
     return row;
   }
-  private async page(path: string, input: Page, params: Row = {}) {
+  async page(path: string, input: Page, params: Row = {}) {
     const url = input.cursor ? this.client.nextUrl(input.cursor, path) : path;
     const data = await this.client.get<unknown>(url, input.cursor ? {} : { ...params, 'page.size': input.page_size });
     if (!Array.isArray(data.data) || data.data.some(row => !row || typeof row !== 'object' || Array.isArray(row))) throw new AdportError('PROVIDER_ERROR', 'reddit: malformed collection response');
@@ -75,7 +73,7 @@ export class RedditCreativeService {
   async posts(input: Page & { profile_id: string }) {
     const profile = await this.profile(input.account_id, input.profile_id), data = await this.page(`profiles/${profile.id}/structured_posts`, input);
     if (data.items.some(row => !rowSchema.safeParse(row).success || !this.profileMatch(row.profile_id, profile))) throw new AdportError('PROVIDER_ERROR', 'reddit: post collection profile mismatch');
-    const creatives: Creative[] = data.items.map(row => { const content = record(row.creative), title = string(content.headline) ? content.headline : String(row.id); return { id: String(row.id), provider: 'reddit', account_id: input.account_id, name: title, type: String(content.type ?? 'POST'), headlines: [title], descriptions: string(content.body) ? [content.body] : [], landing_urls: landing(record(content.destination).url), media: postMedia(content, row), actions: [] }; });
+    const creatives: Creative[] = data.items.map(row => { const content = record(row.creative), title = string(content.headline) ? content.headline : String(row.id); return { id: String(row.id), provider: 'reddit', account_id: input.account_id, name: title, type: String(content.type ?? 'POST'), headlines: [title], descriptions: string(content.body) ? [content.body] : [], landing_urls: [webUrl(record(content.destination).url) ?? []].flat(), media: postMedia(content, row), actions: [] }; });
     return { ...data, creatives };
   }
   private async asset(account: string, profileId: string, assetId: string) {
@@ -88,7 +86,7 @@ export class RedditCreativeService {
   private async readyAsset(account: string, profile: string, assetId: string, type: string) {
     const { asset } = await this.asset(account, profile, assetId);
     if (asset.type !== type || !['ACTIVE', 'DUPLICATE_ASSET'].includes(String(asset.status))) throw new AdportError('INVALID_INPUT', 'reddit: asset is not ready or has the wrong type');
-    const url = safeUrl(record(asset.media).permanent_url) ?? safeUrl(record(asset.media).url);
+    const url = webUrl(record(asset.media).permanent_url, true) ?? webUrl(record(asset.media).url, true);
     if (!url) throw new AdportError('INVALID_INPUT', 'reddit: asset has no usable HTTPS media URL');
     return { media: { type: 'URL', url } };
   }
@@ -96,7 +94,7 @@ export class RedditCreativeService {
     const profile = await this.profile(input.account_id, input.profile_id), data = await this.page(`profiles/${profile.id}/creative_assets`, input);
     const items = data.items.map(row => rowSchema.parse(row.result));
     const creatives: Creative[] = items.map(row => {
-      const url = safeUrl(record(row.media).permanent_url) ?? safeUrl(record(row.media).url);
+      const url = webUrl(record(row.media).permanent_url, true) ?? webUrl(record(row.media).url, true);
       return { id: row.id, provider: 'reddit', account_id: input.account_id, name: String(row.name ?? row.text ?? row.call_to_action ?? row.id), type: `${row.type}_ASSET`, ...(string(row.status) ? { status: row.status } : {}), headlines: string(row.text) ? [row.text] : [], descriptions: [`Library readiness: ${row.status ?? 'unknown'}`, ...(string(row.call_to_action) ? [row.call_to_action] : [])], landing_urls: [], media: url && ['IMAGE', 'VIDEO'].includes(String(row.type)) ? [{ type: row.type === 'VIDEO' ? 'video' : 'image', url }] : [], actions: row.status === 'DELETED' ? [] : [{ label: 'Rename shared profile asset', tool: 'reddit_rename_asset', arguments: { account_id: input.account_id, profile_id: profile.id, creative_asset_id: row.id }, fields: [{ key: 'name', label: 'Asset name', type: 'text', value: String(row.name ?? '') }] }] };
     });
     return { ...data, items, creatives };
@@ -114,7 +112,7 @@ export class RedditCreativeService {
       const title = string(content.headline) ? content.headline : string(post?.headline) ? post.headline : undefined;
       const actions: Creative['actions'] = ['ACTIVE', 'PAUSED'].includes(status) ? [creativeStatusAction('reddit_set_ad_status', args, status, ['ACTIVE', 'PAUSED']), { label: 'Edit ad name', tool: 'reddit_update_ad', arguments: args, fields: [{ key: 'name', label: 'Ad name', type: 'text', value: String(row.name ?? '') }] }] : [];
       if (profile && ['TEXT', 'IMAGE', 'VIDEO', 'CAROUSEL'].includes(String(content.type)) && !['ARCHIVED', 'DELETED'].includes(status)) actions.push({ label: 'Stage a creative copy', tool: 'reddit_stage_post_copy', arguments: { ...args, source_post_id: row.post_id, profile_id: profile.id }, fields: [{ key: 'headline', label: 'Headline', type: 'text', value: title ?? '', max_length: 300 }, ...(body ? [{ key: 'body', label: 'Body', type: 'text' as const, value: body, max_length: 40_000 }] : [])] });
-      return { id: String(row.id), provider: 'reddit', account_id: input.account_id, name: String(row.name ?? row.id), type: String(content.type ?? 'POST_AD'), status, ...(string(row.campaign_id) ? { campaign_id: row.campaign_id } : {}), ...(string(row.ad_group_id) ? { ad_group_id: row.ad_group_id } : {}), headlines: title ? [title] : [], descriptions: body ? [body] : [], landing_urls: landing(row.click_url).length ? landing(row.click_url) : landing(record(content.destination).url), media: postMedia(content, post), actions };
+      return { id: String(row.id), provider: 'reddit', account_id: input.account_id, name: String(row.name ?? row.id), type: String(content.type ?? 'POST_AD'), status, ...(string(row.campaign_id) ? { campaign_id: row.campaign_id } : {}), ...(string(row.ad_group_id) ? { ad_group_id: row.ad_group_id } : {}), headlines: title ? [title] : [], descriptions: body ? [body] : [], landing_urls: [webUrl(row.click_url) ?? webUrl(record(content.destination).url) ?? []].flat(), media: postMedia(content, post), actions };
     });
     return { ...data, creatives, warnings };
   }
@@ -131,9 +129,8 @@ export class RedditCreativeService {
     if (row.status !== 'PROCESSING_MEDIA' && (!rowSchema.safeParse(row.result).success || !['IMAGE', 'VIDEO', 'HEADLINE', 'CTA'].includes(String(record(row.result).type)))) throw new AdportError('PROVIDER_ERROR', 'reddit: completed asset upload is missing a valid stored asset');
     return { upload_id: row.id, status: row.status, ...(row.result ? { result: row.result } : {}), ...(record(row.result).status === 'DUPLICATE_ASSET' ? { warning: 'Reddit reused an existing asset. This is not proof that the asset was newly created.' } : {}) };
   }
-  async targetingOptions(input: Page & { dimension: string; query?: string; country?: string; postal_code?: string; cities_search?: string }) {
-    id.parse(input.account_id); const dimensions = ['carriers', 'communities', 'communities_search', 'devices', 'geolocations', 'interests', 'languages', 'third_party_audiences'];
-    if (!dimensions.includes(input.dimension)) throw new AdportError('INVALID_INPUT', 'reddit: unsupported targeting dimension');
+  async targetingOptions(input: Page & { dimension: z.infer<typeof targetingDimension>; query?: string; country?: string; postal_code?: string; cities_search?: string }) {
+    id.parse(input.account_id);
     const path = `targeting/${input.dimension === 'communities_search' ? 'communities/search' : input.dimension}`;
     if (['geolocations', 'interests'].includes(input.dimension)) {
       if (input.cursor) throw new AdportError('INVALID_INPUT', 'reddit: this native dimension is not paginated; narrow its query instead');
@@ -141,7 +138,7 @@ export class RedditCreativeService {
       if (!Array.isArray(data.data) || data.data.some(row => !row || typeof row !== 'object' || Array.isArray(row))) throw new AdportError('PROVIDER_ERROR', 'reddit: malformed targeting choices');
       return { items: data.data.slice(0, input.page_size), truncated: data.data.length > input.page_size, ...(data.data.length > input.page_size ? { warning: 'Native endpoint has no pagination. Narrow the filter or increase page_size to inspect more choices.' } : {}) };
     }
-    return this.page(path, input, { ...(input.dimension === 'communities_search' ? { query: input.query } : {}), ...(input.dimension === 'geolocations' ? { country: input.country, postal_code: input.postal_code, cities_search: input.cities_search } : {}) });
+    return this.page(path, input, input.dimension === 'communities_search' ? { query: input.query } : {});
   }
   private async verifyTargeting(account: string, value: Row) {
     const references = [...(Array.isArray(value.custom_audience_ids) ? value.custom_audience_ids : []), ...(Array.isArray(value.excluded_custom_audience_ids) ? value.excluded_custom_audience_ids : [])];
@@ -222,8 +219,8 @@ export class RedditCreativeService {
         if (poster) await this.media.read(poster, { contentTypes: ['image/png', 'image/jpeg', 'image/webp'] });
         return { summary: `Import approved Reddit ${input.type} asset`, changes: [`Profile ${profile.id}; ${file.name}, ${file.bytes.byteLength}bytes, SHA-256 ${file.sha256}. Reddit downloads a temporary immutable project source after approval; no ad is created.`], coercions, budgetDeltas, execute: async () => {
           const source = await this.media.providerUrl!(input, options), payload: Row = { type: input.type, name: input.name, media: { type: 'URL', url: source.url } };
-          if (source.sha256 !== file.sha256 || !safeUrl(source.url) || !Number.isFinite(Date.parse(source.expires_at)) || Date.parse(source.expires_at) <= Date.now()) throw new AdportError('INVALID_INPUT', 'reddit: invalid or changed immutable provider media source');
-          if (poster) { const image = await this.media.providerUrl!(poster, { contentTypes: ['image/png', 'image/jpeg', 'image/webp'] }); if (image.sha256 !== poster.expected_sha256.toLowerCase() || !safeUrl(image.url) || !Number.isFinite(Date.parse(image.expires_at)) || Date.parse(image.expires_at) <= Date.now()) throw new AdportError('INVALID_INPUT', 'reddit: invalid poster source'); payload.poster = { type: 'URL', url: image.url }; }
+          if (source.sha256 !== file.sha256 || !webUrl(source.url, true) || !Number.isFinite(Date.parse(source.expires_at)) || Date.parse(source.expires_at) <= Date.now()) throw new AdportError('INVALID_INPUT', 'reddit: invalid or changed immutable provider media source');
+          if (poster) { const image = await this.media.providerUrl!(poster, { contentTypes: ['image/png', 'image/jpeg', 'image/webp'] }); if (image.sha256 !== poster.expected_sha256.toLowerCase() || !webUrl(image.url, true) || !Number.isFinite(Date.parse(image.expires_at)) || Date.parse(image.expires_at) <= Date.now()) throw new AdportError('INVALID_INPUT', 'reddit: invalid poster source'); payload.poster = { type: 'URL', url: image.url }; }
           return this.assetUpload(account, profile, payload);
         } };
       }
@@ -275,9 +272,9 @@ export class RedditCreativeService {
 
 function postMedia(creative: Row, legacy?: Row): Creative['media'] {
   const result: Creative['media'] = [];
-  for (const [key, type] of [['image', 'image'], ['video', 'video'], ['thumbnail', 'image']] as const) { const asset = record(creative[key]), media = record(asset.media), url = safeUrl(media.url) ?? safeUrl(media.permanent_url); if (url) result.push({ type, url }); }
-  if (Array.isArray(creative.carousel)) for (const card of creative.carousel) { const url = safeUrl(record(record(record(card).image).media).url); if (url) result.push({ type: 'image', url }); }
-  if (!result.length && Array.isArray(legacy?.content)) for (const card of legacy.content) { const url = safeUrl(record(card).media_url); if (url && ['IMAGE', 'VIDEO', 'CAROUSEL'].includes(String(legacy?.type))) result.push({ type: legacy?.type === 'VIDEO' ? 'video' : 'image', url }); }
+  for (const [key, type] of [['image', 'image'], ['video', 'video'], ['thumbnail', 'image']] as const) { const asset = record(creative[key]), media = record(asset.media), url = webUrl(media.url, true) ?? webUrl(media.permanent_url, true); if (url) result.push({ type, url }); }
+  if (Array.isArray(creative.carousel)) for (const card of creative.carousel) { const url = webUrl(record(record(record(card).image).media).url, true); if (url) result.push({ type: 'image', url }); }
+  if (!result.length && Array.isArray(legacy?.content)) for (const card of legacy.content) { const url = webUrl(record(card).media_url, true); if (url && ['IMAGE', 'VIDEO', 'CAROUSEL'].includes(String(legacy?.type))) result.push({ type: legacy?.type === 'VIDEO' ? 'video' : 'image', url }); }
   return result.slice(0, 40);
 }
 function writableCopy(source: Row): Row {
@@ -285,7 +282,7 @@ function writableCopy(source: Row): Row {
   const allowed = ['type', 'headline', 'body', 'text_format', 'destination', 'image', 'video', 'thumbnail', 'carousel', 'supplementary_text', 'event', 'enhancements'];
   if (Object.keys(source).some(key => !allowed.includes(key))) throw new AdportError('INVALID_INPUT', 'reddit: source creative contains unsupported fields; refusing a copy that could omit them');
   const result = structuredClone(source);
-  const cleanMedia = (value: unknown) => { const asset = record(value), media = record(asset.media), url = safeUrl(media.url) ?? safeUrl(media.permanent_url); if (!url) throw new AdportError('INVALID_INPUT', 'reddit: source creative media has no safe HTTPS URL'); return { ...Object.fromEntries(Object.entries(asset).filter(([key]) => ['crop', 'name', 'gifify'].includes(key))), media: { type: 'URL', url } }; };
+  const cleanMedia = (value: unknown) => { const asset = record(value), media = record(asset.media), url = webUrl(media.url, true) ?? webUrl(media.permanent_url, true); if (!url) throw new AdportError('INVALID_INPUT', 'reddit: source creative media has no safe HTTPS URL'); return { ...Object.fromEntries(Object.entries(asset).filter(([key]) => ['crop', 'name', 'gifify'].includes(key))), media: { type: 'URL', url } }; };
   for (const key of ['image', 'video', 'thumbnail']) if (result[key] !== undefined && result[key] !== null) result[key] = cleanMedia(result[key]);
   if (Array.isArray(result.carousel)) result.carousel = result.carousel.map(value => { const card = record(value); return { ...card, image: cleanMedia(card.image) }; });
   return result;

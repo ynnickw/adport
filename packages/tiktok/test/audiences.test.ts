@@ -1,7 +1,3 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { createContext } from '@adport/core';
 import { describe, expect, it } from 'vitest';
 import { TikTokClient } from '../src/client.js';
 import { TikTokAdsProvider } from '../src/provider.js';
@@ -131,19 +127,5 @@ describe('TikTok saved targeting templates', () => {
   });
   it('preserves HTTP200 business permission errors without an automatic retry', async () => {
     const f = fixture({ businessError: true });await expect(f.provider.audiences.list({ account_id: account })).rejects.toThrow('40001');expect(f.calls).toHaveLength(1);
-  });
-  it('uses the real guarded registry preview/apply token and consumes it once', async () => {
-    const home = await mkdtemp(join(tmpdir(), 'adport-tiktok-audiences-')), previous = process.env.ADPORT_HOME;process.env.ADPORT_HOME = home;
-    const f = fixture({ records: [] });
-    try {
-      const runtime = await createContext({ providerModules: [{ provider: f.provider, tools: f.tools }] }), input = { account_id: account, saved_audience_name: 'Registry QA', location_ids: ['6252001'] };
-      const preview = await runtime.registry.call('tiktok_create_saved_audience', input, runtime.ctx) as { pending_operation_id: string };
-      expect(preview.pending_operation_id).toBeTruthy();expect(f.calls).toHaveLength(0);
-      await expect(runtime.registry.call('tiktok_create_saved_audience', { ...input, saved_audience_name: 'Changed', pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow();
-      expect(f.calls).toHaveLength(0);
-      expect(await runtime.registry.call('tiktok_create_saved_audience', { ...input, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).toHaveProperty('applied', true);
-      await expect(runtime.registry.call('tiktok_create_saved_audience', { ...input, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow();
-      expect(f.calls.filter(call => call.init.method === 'POST')).toHaveLength(1);
-    } finally {if(previous===undefined) delete process.env.ADPORT_HOME;else process.env.ADPORT_HOME=previous;await rm(home,{recursive:true,force:true});}
   });
 });

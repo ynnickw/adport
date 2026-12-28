@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
+import { buildGoogleAuthUrl, exchangeGoogleCode, GOOGLE_ADS_SCOPE, GOOGLE_DATA_MANAGER_SCOPE } from '@adport/provider-google';
+import { buildMicrosoftAuthUrl } from '@adport/provider-microsoft';
+import { buildRedditAuthUrl, exchangeRedditCode } from '@adport/provider-reddit';
+import { authorizeInBrowser } from '../src/connect/authorize.js';
 import {
-  buildGoogleAuthUrl,
-  buildMicrosoftAuthUrl,
-  buildRedditAuthUrl,
-  exchangeCodeForTokens,
-  exchangeRedditCode,
   generateOAuthState,
   generatePkce,
   parseClientSecretJson,
@@ -13,7 +12,7 @@ import {
 
 describe('buildGoogleAuthUrl', () => {
   it('requests offline access with the adwords scope', () => {
-    const url = new URL(buildGoogleAuthUrl('my-client', 'http://127.0.0.1:1234', 'challenge', 'state'));
+    const url = new URL(buildGoogleAuthUrl('my-client', 'http://127.0.0.1:1234', 'challenge', 'state', [GOOGLE_ADS_SCOPE]));
     expect(url.origin + url.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth');
     expect(url.searchParams.get('scope')).toBe('https://www.googleapis.com/auth/adwords');
     expect(url.searchParams.get('access_type')).toBe('offline');
@@ -24,7 +23,7 @@ describe('buildGoogleAuthUrl', () => {
     expect(url.searchParams.get('state')).toBe('state');
   });
   it('adds Data Manager only with the explicit opt-in while preserving PKCE and offline access', () => {
-    const url = new URL(buildGoogleAuthUrl('client', 'http://127.0.0.1:1234', 'challenge', 'state', true));
+    const url = new URL(buildGoogleAuthUrl('client', 'http://127.0.0.1:1234', 'challenge', 'state', [GOOGLE_ADS_SCOPE, GOOGLE_DATA_MANAGER_SCOPE]));
     expect(url.searchParams.get('scope')?.split(' ')).toEqual(['https://www.googleapis.com/auth/adwords', 'https://www.googleapis.com/auth/datamanager']);
     expect(url.searchParams.get('code_challenge')).toBe('challenge');
     expect(url.searchParams.get('access_type')).toBe('offline');
@@ -44,7 +43,7 @@ describe('parseClientSecretJson', () => {
   });
 });
 
-describe('exchangeCodeForTokens', () => {
+describe('exchangeGoogleCode', () => {
   it('posts the authorization code and returns tokens', async () => {
     const fetchImpl = vi.fn(async (_url: string | URL, init?: RequestInit) => {
       const body = new URLSearchParams(String(init?.body));
@@ -53,7 +52,7 @@ describe('exchangeCodeForTokens', () => {
       expect(body.get('code_verifier')).toBe('verifier');
       return new Response(JSON.stringify({ refresh_token: 'rt', access_token: 'at' }));
     });
-    const tokens = await exchangeCodeForTokens(
+    const tokens = await exchangeGoogleCode(
       {
         clientId: 'id',
         clientSecret: 'secret',
@@ -63,13 +62,13 @@ describe('exchangeCodeForTokens', () => {
       },
       fetchImpl as unknown as typeof fetch,
     );
-    expect(tokens).toEqual({ refreshToken: 'rt', accessToken: 'at' });
+    expect(tokens).toEqual({ refreshToken: 'rt', accessToken: 'at', scopes: [] });
   });
 
   it('fails clearly when no refresh token comes back', async () => {
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ access_token: 'at' })));
     await expect(
-      exchangeCodeForTokens(
+      exchangeGoogleCode(
         { clientId: 'id', clientSecret: 'secret', code: 'c', redirectUri: 'r', codeVerifier: 'v' },
         fetchImpl as unknown as typeof fetch,
       ),
@@ -102,6 +101,41 @@ describe('startLoopbackServer', () => {
   });
 });
 
+describe('authorizeInBrowser', () => {
+  let redirectUri: string;
+  const authorize = (onUrl: (state: string) => void) => authorizeInBrowser({
+    platform: 'Test',
+    prompt: 'Authorize',
+    openBrowser: false,
+    io: { out: vi.fn(), err: vi.fn() },
+    authUrl: (state, uri) => {
+      redirectUri = uri;
+      onUrl(state);
+      return 'https://provider.example/authorize';
+    },
+    exchange: async (code, uri) => ({ code, uri }),
+  });
+
+  it('exchanges the code returned with its own state and stops listening', async () => {
+    const result = await authorize((state) => { void fetch(`${redirectUri}/?code=abc123&state=${state}`); });
+    expect(result).toEqual({ code: 'abc123', uri: redirectUri });
+    await expect(fetch(redirectUri)).rejects.toThrow();
+  });
+
+  it('gives up after five minutes without an answer and stops listening', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const failure = expect(authorize(() => {})).rejects.toThrow('Test authorization timed out after five minutes.');
+      await vi.waitUntil(() => vi.getTimerCount() === 1);
+      await vi.advanceTimersByTimeAsync(300_000);
+      await failure;
+    } finally {
+      vi.useRealTimers();
+    }
+    await expect(fetch(redirectUri)).rejects.toThrow();
+  });
+});
+
 describe('OAuth security parameters', () => {
   it('generates PKCE and state values and includes them in Microsoft authorization', () => {
     const pkce = generatePkce();
@@ -110,7 +144,7 @@ describe('OAuth security parameters', () => {
     expect(pkce.challenge).not.toBe(pkce.verifier);
     expect(state.length).toBeGreaterThan(32);
 
-    const url = new URL(buildMicrosoftAuthUrl('client', 'http://localhost:1234', pkce.challenge, state));
+    const url = new URL(buildMicrosoftAuthUrl({ clientId: 'client', redirectUri: 'http://localhost:1234', codeChallenge: pkce.challenge, state, prompt: 'login' }));
     expect(url.searchParams.get('code_challenge')).toBe(pkce.challenge);
     expect(url.searchParams.get('code_challenge_method')).toBe('S256');
     expect(url.searchParams.get('state')).toBe(state);

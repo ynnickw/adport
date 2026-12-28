@@ -1,22 +1,18 @@
-import { createHash } from 'node:crypto';
-import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type ReviewField, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, asRecord as object, canonicalHash as digest, defineTool, guardedWriteTool, type AnyToolDefinition, type ReviewField, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
 import { GoogleAdsRestClient, normalizeCustomerId } from './client.js';
+import type { WritePlan } from './experiments.js';
 import type { GoogleAdsProvider } from './provider.js';
 import { adSchedule, nativeTargetingCriterion, targetingList, targetingUpdate } from './targeting-schemas.js';
 
 type Row = Record<string, unknown>;
 type Criterion = z.infer<typeof nativeTargetingCriterion>;
 type Schedule = z.infer<typeof adSchedule>;
-interface Plan extends Omit<WritePreview, 'serverValidated'> { execute(validateOnly: boolean): Promise<string[]>; resultDetails(): unknown }
 const BOUND = 20_000;
 const fields = ['resource_name', 'criterion_id', 'campaign', 'type', 'status', 'negative', 'bid_modifier', 'location.geo_target_constant', 'language.language_constant', 'device.type', 'ad_schedule.day_of_week', 'ad_schedule.start_hour', 'ad_schedule.start_minute', 'ad_schedule.end_hour', 'ad_schedule.end_minute'].map(field => `campaign_criterion.${field}`);
 const types = ['LOCATION', 'LANGUAGE', 'DEVICE', 'AD_SCHEDULE', 'LOCATION_GROUP', 'PROXIMITY'];
 const infoFields: Partial<Record<Criterion['type'], 'location' | 'language' | 'device' | 'adSchedule'>> = { LOCATION: 'location', LANGUAGE: 'language', DEVICE: 'device', AD_SCHEDULE: 'adSchedule' };
 const minuteWire = ['ZERO', 'FIFTEEN', 'THIRTY', 'FORTY_FIVE'] as const;
-const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
-const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)])) : value;
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
 const equal = (a: unknown, b: unknown) => digest(a) === digest(b);
 const float = (value: unknown) => typeof value === 'number' ? Math.fround(value) : value;
 const comparable = (value: Criterion) => ({ ...value, ...(value.bidModifier !== undefined ? { bidModifier: float(value.bidModifier) } : {}) });
@@ -86,7 +82,7 @@ export class GoogleTargetingService {
     const end = offset + page.length;
     return { account_id: context.account_id, campaign_id: input.campaign_id, campaign: context.campaign, customer: context.customer, budget: context.budget, snapshot_hash: context.snapshot_hash, records, criteria: page, total_criteria: context.criteria.length, truncated: end < context.criteria.length, ...(end < context.criteria.length ? { next_cursor: Buffer.from(JSON.stringify({ account: context.account_id, campaign: input.campaign_id, hash: context.snapshot_hash, offset: end, size: input.page_size })).toString('base64url') } : {}), notes: [languageNote, 'LOCATION_GROUP and PROXIMITY references are retained and are not edited by this tool. A location-ID list is not the entire geographic targeting model.', ...notes], warnings };
   }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan> {
     if (op.provider !== 'google' || op.kind !== 'update' || op.tool !== 'google_update_targeting') throw new AdportError('INVALID_INPUT', 'google: targeting operation provider/kind mismatch');
     const input = targetingUpdate.parse(op.payload), before = await this.context(op.accountId, input.campaign_id);
     if (before.snapshot_hash !== input.expected_snapshot_hash) throw new AdportError('PENDING_MISMATCH', 'google: targeting, parent or budget configuration changed; read and preview it again');
@@ -132,7 +128,6 @@ export class GoogleTargetingService {
     const operations: Row[] = [...removals].map(resource => ({ campaignCriterionOperation: { remove: resource } }));
     for (const [resourceName, changes] of updates) {
       const current = before.criteria.find(row => row.resourceName === resourceName)!;
-      if (removals.has(resourceName)) throw new AdportError('INVALID_INPUT', 'google: cannot edit and remove the same criterion');
       const info = Object.fromEntries(['location', 'language', 'device', 'adSchedule'].filter(key => current[key as keyof Criterion] !== undefined).map(key => [key, current[key as keyof Criterion]]));
       operations.push({ campaignCriterionOperation: { update: { resourceName, ...info, ...changes }, updateMask: Object.keys(changes).map(key => key === 'bidModifier' ? 'bid_modifier' : key).join(',') } });
     }

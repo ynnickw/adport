@@ -10,10 +10,10 @@ const mocks = vi.hoisted(() => ({ question: vi.fn(), exchange: vi.fn(), authUrl:
 vi.mock('node:readline/promises', () => ({ default: { createInterface: () => ({ question: mocks.question, close: vi.fn() }) } }));
 vi.mock('../src/connect/oauth.js', () => ({
   generateOAuthState: () => 'state', generatePkce: () => ({ challenge: 'challenge', verifier: 'verifier' }),
-  buildGoogleAuthUrl: mocks.authUrl, openInBrowser: vi.fn(),
+  openInBrowser: vi.fn(),
   startLoopbackServer: async () => ({ redirectUri: 'http://127.0.0.1:12345', waitForCode: Promise.resolve('code'), close: vi.fn() }),
-  exchangeCodeForTokens: mocks.exchange,
 }));
+vi.mock('@adport/provider-google', async importOriginal => ({ ...await importOriginal<typeof import('@adport/provider-google')>(), buildGoogleAuthUrl: mocks.authUrl, exchangeGoogleCode: mocks.exchange }));
 
 let dir: string;
 const io = { out: vi.fn(), err: vi.fn() };
@@ -53,7 +53,7 @@ describe('Google tokenless connection', () => {
     await new CredentialStore().set({ provider: 'google', source: 'byo', data: { client_id: 'client', client_secret: 'secret', refresh_token: 'old-refresh' } });
     vi.spyOn(GoogleAdsRestClient.prototype, 'dataManagerAccess').mockResolvedValue({ required_scope: 'https://www.googleapis.com/auth/datamanager', scope_status: 'GRANTED' });
     await connectGoogle({ openBrowser: false, dataManager: true, io });
-    expect(mocks.authUrl).toHaveBeenCalledWith('client', 'http://127.0.0.1:12345', 'challenge', 'state', true);
+    expect(mocks.authUrl).toHaveBeenCalledWith('client', 'http://127.0.0.1:12345', 'challenge', 'state', ['https://www.googleapis.com/auth/adwords', 'https://www.googleapis.com/auth/datamanager']);
     expect((await new CredentialStore().get('google'))!.data.refresh_token).toBe('new-refresh');
     expect(io.out.mock.calls.flat().join(' ')).toContain('Data Manager is explicitly requested');
   });
@@ -70,7 +70,7 @@ describe('Google tokenless connection', () => {
     await writeFile(path.join(dir, 'google-ads.yaml'), 'client_id: client\nclient_secret: secret\nrefresh_token: imported-refresh\n');
     vi.spyOn(GoogleAdsRestClient.prototype, 'dataManagerAccess').mockResolvedValueOnce({ required_scope: 'https://www.googleapis.com/auth/datamanager', scope_status: 'MISSING' }).mockResolvedValueOnce({ required_scope: 'https://www.googleapis.com/auth/datamanager', scope_status: 'GRANTED' });
     await connectGoogle({ openBrowser: false, dataManager: true, io });
-    expect(mocks.authUrl).toHaveBeenCalledWith('client', 'http://127.0.0.1:12345', 'challenge', 'state', true);
+    expect(mocks.authUrl).toHaveBeenCalledWith('client', 'http://127.0.0.1:12345', 'challenge', 'state', ['https://www.googleapis.com/auth/adwords', 'https://www.googleapis.com/auth/datamanager']);
     expect((await new CredentialStore().get('google'))!.data.refresh_token).toBe('new-refresh');
   });
 });

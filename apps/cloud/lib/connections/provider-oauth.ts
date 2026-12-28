@@ -2,25 +2,25 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { GA4_SCOPES, GSC_SCOPES, GTM_SCOPES } from '@adport/core';
 import { AppleAdsClient, createClientSecret, type AppleCredentials } from '@adport/provider-apple';
+import { GOOGLE_ADS_SCOPE, GOOGLE_DATA_MANAGER_SCOPE } from '@adport/provider-google';
 import { DEFAULT_GRAPH_VERSION } from '@adport/provider-meta';
+import { buildMicrosoftAuthUrl, exchangeMicrosoftCode, MSADS_SCOPE } from '@adport/provider-microsoft';
+import { buildRedditAuthUrl, exchangeRedditCode, REDDIT_ADS_SCOPES, REDDIT_CONVERSIONS_SCOPE } from '@adport/provider-reddit';
 import { TIKTOK_API_VERSION } from '@adport/provider-tiktok';
 import { env } from '@/lib/env';
 import {
   buildGoogleAuthorizationUrl,
   exchangeGoogleCode,
-  GOOGLE_ADS_SCOPE,
-  GOOGLE_DATA_MANAGER_SCOPE,
   googleConfigured,
   revokeGoogleToken,
 } from './platforms/google-oauth';
-import type { OAuthProvider, ProviderCredentialMap, StoredProviderCredential } from '../types';
+import type { OAuthGrantOptions, OAuthProvider, ProviderCredentialMap, StoredProviderCredential } from '../types';
 import { extraOAuthAdapters, pinterestManagementAdapter } from './provider-oauth-extra';
 import { gravityOAuth } from './platforms/gravity-oauth';
 import { appleUserDigest } from './platforms/apple-shared-login';
 import { ebayOAuth } from './platforms/ebay-oauth';
 import { matomoOAuth } from './platforms/matomo-oauth';
 import { posthogOAuth } from './platforms/posthog-oauth';
-import type { MatomoApplication } from '../types';
 import { xOAuthAdapter } from './provider-oauth-x';
 import { providerAllowedForOrganization } from './provider-rollout';
 
@@ -31,21 +31,14 @@ import { providerAllowedForOrganization } from './provider-rollout';
  * a tenant grant, and revoke that grant again on disconnect.
  */
 export interface OAuthAdapter<P extends OAuthProvider = OAuthProvider> {
-  provider: P;
-  /** Human-readable name of the provider's OAuth application flow. */
-  flowLabel: string;
   /** Scopes recorded on the connection row (informational). */
   scopes: string[];
-  /** Whether the authorization request carries a PKCE S256 challenge. */
-  pkce: boolean;
   /** Query parameter that carries the authorization code on the callback. */
   codeParam: string;
   /** OAuth 1.0a correlates callbacks with oauth_token rather than state. */
   stateParam?: string;
   /** Obtain temporary credentials before saving the one-time transaction. */
   prepare?(): Promise<{ state: string; verifier: string; authorizationUrl: string }>;
-  /** Where the tenant can revoke Adport's access on the provider side. */
-  manualRevocationUrl: string;
   configured(): boolean;
   authorizationUrl(input: { state: string; challenge: string }): string;
   exchange(input: { code: string; verifier: string; state?: string }): Promise<ProviderCredentialMap[P]>;
@@ -69,12 +62,8 @@ function providerMessage(provider: string, action: string, detail?: string): Err
 // ── Google Ads ────────────────────────────────────────────────────────────
 
 const google: OAuthAdapter<'google'> = {
-  provider: 'google',
-  flowLabel: 'Google OAuth 2.0 (verified Adport project)',
   scopes: [GOOGLE_ADS_SCOPE],
-  pkce: true,
   codeParam: 'code',
-  manualRevocationUrl: 'https://myaccount.google.com/permissions',
   configured: googleConfigured,
   authorizationUrl: buildGoogleAuthorizationUrl,
   async exchange({ code, verifier }) {
@@ -116,12 +105,8 @@ async function metaTokenRequest(params: Record<string, string>): Promise<MetaTok
 }
 
 const meta: OAuthAdapter<'meta'> = {
-  provider: 'meta',
-  flowLabel: 'Facebook Login for Business',
   scopes: META_SCOPES,
-  pkce: false,
   codeParam: 'code',
-  manualRevocationUrl: 'https://www.facebook.com/settings?tab=business_tools',
   configured: () => Boolean(env().META_APP_ID && env().META_APP_SECRET && env().META_LOGIN_CONFIG_ID),
   authorizationUrl({ state }) {
     const url = new URL(`https://www.facebook.com/${metaVersion()}/dialog/oauth`);
@@ -169,12 +154,8 @@ function tiktokApp(): { appId: string; secret: string } {
 }
 
 const tiktok: OAuthAdapter<'tiktok'> = {
-  provider: 'tiktok',
-  flowLabel: 'TikTok for Business advertiser authorization',
   scopes: ['ads_management', 'reporting'],
-  pkce: false,
   codeParam: 'auth_code',
-  manualRevocationUrl: 'https://business.tiktok.com/manage/authorized_apps',
   configured: () => Boolean(env().TIKTOK_APP_ID && env().TIKTOK_APP_SECRET),
   authorizationUrl({ state }) {
     const url = new URL('https://business-api.tiktok.com/portal/auth');
@@ -230,12 +211,8 @@ function appleApp(): AppleCredentials {
 }
 
 const apple: OAuthAdapter<'apple'> = {
-  provider: 'apple',
-  flowLabel: 'Apple Ads service-provider authorization',
   scopes: [APPLE_SCOPE],
-  pkce: false,
   codeParam: 'code',
-  manualRevocationUrl: 'https://ui.ads.apple.com/',
   configured: () => Boolean(env().APPLE_ADS_CLIENT_ID && env().APPLE_ADS_TEAM_ID && env().APPLE_ADS_KEY_ID && env().APPLE_ADS_PRIVATE_KEY),
   authorizationUrl({ state }) {
     const application = appleApp();
@@ -276,10 +253,6 @@ const apple: OAuthAdapter<'apple'> = {
 
 // ── Microsoft Advertising (Microsoft identity platform) ───────────────────
 
-const MS_AUTHORIZE = 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize';
-const MS_TOKEN = 'https://login.microsoftonline.com/common/oauth2/v2.0/token';
-const MS_SCOPE = 'https://ads.microsoft.com/msads.manage offline_access';
-
 function microsoftApp(): { clientId: string; clientSecret: string; developerToken: string } {
   const value = env();
   if (!value.MICROSOFT_ADS_CLIENT_ID || !value.MICROSOFT_ADS_CLIENT_SECRET || !value.MICROSOFT_ADS_DEVELOPER_TOKEN) {
@@ -289,42 +262,23 @@ function microsoftApp(): { clientId: string; clientSecret: string; developerToke
 }
 
 const microsoft: OAuthAdapter<'microsoft'> = {
-  provider: 'microsoft',
-  flowLabel: 'Microsoft identity platform (Entra) consent',
-  scopes: MS_SCOPE.split(' '),
-  pkce: true,
+  scopes: MSADS_SCOPE.split(' '),
   codeParam: 'code',
-  manualRevocationUrl: 'https://account.live.com/consent/Manage',
   configured: () => Boolean(env().MICROSOFT_ADS_CLIENT_ID && env().MICROSOFT_ADS_CLIENT_SECRET && env().MICROSOFT_ADS_DEVELOPER_TOKEN),
   authorizationUrl({ state, challenge }) {
-    const url = new URL(MS_AUTHORIZE);
-    url.search = new URLSearchParams({
-      client_id: microsoftApp().clientId,
-      response_type: 'code',
-      response_mode: 'query',
-      redirect_uri: oauthRedirectUri('microsoft'),
-      scope: MS_SCOPE,
-      code_challenge: challenge,
-      code_challenge_method: 'S256',
-      prompt: 'select_account',
+    return buildMicrosoftAuthUrl({
+      clientId: microsoftApp().clientId,
+      redirectUri: oauthRedirectUri('microsoft'),
+      codeChallenge: challenge,
       state,
-    }).toString();
-    return url.toString();
+      prompt: 'select_account',
+      responseMode: 'query',
+    });
   },
   async exchange({ code, verifier }) {
     const { clientId, clientSecret } = microsoftApp();
-    const response = await fetch(MS_TOKEN, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        client_id: clientId, client_secret: clientSecret, scope: MS_SCOPE, code,
-        redirect_uri: oauthRedirectUri('microsoft'), grant_type: 'authorization_code', code_verifier: verifier,
-      }),
-      cache: 'no-store',
-    });
-    const body = (await response.json().catch(() => ({}))) as { refresh_token?: string; error?: string };
-    if (!response.ok || !body.refresh_token) throw providerMessage('Microsoft', 'token exchange', body.error);
-    return { refreshToken: body.refresh_token, grantId: randomUUID() };
+    const { refreshToken } = await exchangeMicrosoftCode({ clientId, clientSecret, code, redirectUri: oauthRedirectUri('microsoft'), codeVerifier: verifier });
+    return { refreshToken, grantId: randomUUID() };
   },
   // The identity platform exposes no app-initiated refresh-token revocation; the
   // user removes Adport under their Microsoft account's app permissions.
@@ -333,11 +287,7 @@ const microsoft: OAuthAdapter<'microsoft'> = {
 
 // ── Reddit Ads ────────────────────────────────────────────────────────────
 
-const REDDIT_AUTHORIZE = 'https://www.reddit.com/api/v1/authorize';
-const REDDIT_TOKEN = 'https://www.reddit.com/api/v1/access_token';
 const REDDIT_REVOKE = 'https://www.reddit.com/api/v1/revoke_token';
-const REDDIT_SCOPES = 'adsread,adsedit,adsdatadeletion';
-export const REDDIT_CONVERSIONS_SCOPE = 'adsconversions';
 
 function redditApp(): { clientId: string; clientSecret: string; userAgent: string } {
   const value = env();
@@ -345,15 +295,6 @@ function redditApp(): { clientId: string; clientSecret: string; userAgent: strin
     throw new Error('Reddit OAuth is not configured. Set REDDIT_CLIENT_ID, REDDIT_CLIENT_SECRET, and REDDIT_USER_AGENT.');
   }
   return { clientId: value.REDDIT_CLIENT_ID, clientSecret: value.REDDIT_CLIENT_SECRET, userAgent: value.REDDIT_USER_AGENT };
-}
-
-function redditAuthorizationUrl(state: string, scope: string): string {
-  const url = new URL(REDDIT_AUTHORIZE);
-  url.search = new URLSearchParams({
-    client_id: redditApp().clientId, response_type: 'code', state,
-    redirect_uri: oauthRedirectUri('reddit'), duration: 'permanent', scope,
-  }).toString();
-  return url.toString();
 }
 
 function redditHeaders(): Record<string, string> {
@@ -366,27 +307,14 @@ function redditHeaders(): Record<string, string> {
 }
 
 const reddit: OAuthAdapter<'reddit'> = {
-  provider: 'reddit',
-  flowLabel: 'Reddit OAuth 2.0 (permanent grant)',
-  scopes: REDDIT_SCOPES.split(','),
-  pkce: false,
+  scopes: REDDIT_ADS_SCOPES.split(','),
   codeParam: 'code',
-  manualRevocationUrl: 'https://www.reddit.com/prefs/apps',
   configured: () => Boolean(env().REDDIT_CLIENT_ID && env().REDDIT_CLIENT_SECRET && env().REDDIT_USER_AGENT),
   authorizationUrl({ state }) {
-    return redditAuthorizationUrl(state, REDDIT_SCOPES);
+    return buildRedditAuthUrl(redditApp().clientId, oauthRedirectUri('reddit'), state, this.scopes.includes(REDDIT_CONVERSIONS_SCOPE));
   },
   async exchange({ code }) {
-    const response = await fetch(REDDIT_TOKEN, {
-      method: 'POST',
-      headers: redditHeaders(),
-      body: new URLSearchParams({ grant_type: 'authorization_code', code: code.replace(/#_$/, ''), redirect_uri: oauthRedirectUri('reddit') }),
-      cache: 'no-store',
-    });
-    const body = (await response.json().catch(() => ({}))) as { refresh_token?: string; error?: string; scope?: string };
-    if (!response.ok || !body.refresh_token) throw providerMessage('Reddit', 'token exchange', body.error);
-    if (this.scopes.includes(REDDIT_CONVERSIONS_SCOPE) && !String(body.scope ?? '').split(/[\s,]+/).includes(REDDIT_CONVERSIONS_SCOPE)) throw new Error('Reddit did not confirm the conversion-events permission. The previous connection was preserved.');
-    return { refreshToken: body.refresh_token };
+    return exchangeRedditCode({ ...redditApp(), code, redirectUri: oauthRedirectUri('reddit'), conversions: this.scopes.includes(REDDIT_CONVERSIONS_SCOPE) });
   },
   async revoke(credential) {
     const response = await fetch(REDDIT_REVOKE, {
@@ -400,51 +328,39 @@ const reddit: OAuthAdapter<'reddit'> = {
   },
 };
 
-const gtm: OAuthAdapter<'gtm'> = {
-  provider: 'gtm', flowLabel: 'Google Tag Manager OAuth 2.0', scopes: GTM_SCOPES,
-  pkce: true, codeParam: 'code', manualRevocationUrl: 'https://myaccount.google.com/permissions',
-  configured: () => googleConfigured(),
-  authorizationUrl(input) {
-    if (!this.configured()) throw new Error('Google Tag Manager authorization is not enabled.');
-    return buildGoogleAuthorizationUrl(input, { provider: 'gtm', scopes: GTM_SCOPES });
-  },
-  async exchange({ code, verifier }) {
-    if (!this.configured()) throw new Error('Google Tag Manager authorization is not enabled.');
-    const tokens = await exchangeGoogleCode(code, verifier, 'gtm');
-    if (GTM_SCOPES.some(scope => !tokens.scopes.includes(scope))) {
-      throw new Error('Google Tag Manager permissions were incomplete. Reconnect and approve the requested GTM permissions.');
-    }
-    return { refreshToken: tokens.refreshToken };
-  },
-  // Google can revoke every service granted to this OAuth application together.
-  // Remove the local GTM connection; direct users to Google for app-wide revocation.
-  async revoke() { return false; },
-};
-
-function analyticsAdapter<P extends 'ga4' | 'gsc'>(provider: P, scopes: string[]): OAuthAdapter<P> {
+function googleServiceAdapter<P extends 'ga4' | 'gsc' | 'gtm'>(provider: P, scopes: string[], errors: { notEnabled: string; missingScope: string }): OAuthAdapter<P> {
   return {
-    provider, flowLabel: provider === 'ga4' ? 'Google Analytics 4 OAuth 2.0 (read-only)' : 'Google Search Console OAuth 2.0 (read-only)',
-    scopes, pkce: true, codeParam: 'code', manualRevocationUrl: 'https://myaccount.google.com/permissions',
+    scopes, codeParam: 'code',
     configured: () => googleConfigured(provider),
     authorizationUrl(input) {
-      if (!this.configured()) throw new Error('This analytics authorization is not enabled.');
+      if (!this.configured()) throw new Error(errors.notEnabled);
       return buildGoogleAuthorizationUrl(input, { provider, scopes });
     },
     async exchange({ code, verifier }) {
-      if (!this.configured()) throw new Error('This analytics authorization is not enabled.');
+      if (!this.configured()) throw new Error(errors.notEnabled);
       const tokens = await exchangeGoogleCode(code, verifier, provider);
-      if (scopes.some(scope => !tokens.scopes.includes(scope))) throw new Error('Google did not grant the requested read-only analytics permission. The existing connection was preserved.');
+      if (scopes.some(scope => !tokens.scopes.includes(scope))) throw new Error(errors.missingScope);
       return { refreshToken: tokens.refreshToken };
     },
-    // Google revocation can affect other services using the same application.
+    // Google can revoke every service granted to this OAuth application together.
+    // Remove the local connection; direct users to Google for app-wide revocation.
     async revoke() { return false; },
   };
 }
-const ga4 = analyticsAdapter('ga4', GA4_SCOPES), gsc = analyticsAdapter('gsc', GSC_SCOPES);
+const analyticsErrors = {
+  notEnabled: 'This analytics authorization is not enabled.',
+  missingScope: 'Google did not grant the requested read-only analytics permission. The existing connection was preserved.',
+};
+const ga4 = googleServiceAdapter('ga4', GA4_SCOPES, analyticsErrors);
+const gsc = googleServiceAdapter('gsc', GSC_SCOPES, analyticsErrors);
+const gtm = googleServiceAdapter('gtm', GTM_SCOPES, {
+  notEnabled: 'Google Tag Manager authorization is not enabled.',
+  missingScope: 'Google Tag Manager permissions were incomplete. Reconnect and approve the requested GTM permissions.',
+});
 
 const adapters = { gravity: gravityOAuth(), matomo: matomoOAuth(), posthog: posthogOAuth(), ga4, gsc, gtm, google, meta, tiktok, microsoft, reddit, apple, ...extraOAuthAdapters, x: xOAuthAdapter, ebay: ebayOAuth } satisfies { [P in OAuthProvider]: OAuthAdapter<P> };
 
-export function oauthAdapter<P extends OAuthProvider>(provider: P, options: { gravityAccess?: 'read' | 'write' | 'spend'; matomoApplication?: MatomoApplication; posthogRegion?: 'us' | 'eu'; googleDataManager?: boolean; redditConversions?: boolean; pinterestPinManagement?: boolean; pinterestSecretPins?: boolean; pinterestCatalogManagement?: boolean } = {}): OAuthAdapter<P> {
+export function oauthAdapter<P extends OAuthProvider>(provider: P, options: OAuthGrantOptions = {}): OAuthAdapter<P> {
   if (provider === 'gravity') return gravityOAuth(options.gravityAccess) as OAuthAdapter<P>;
   if (provider === 'matomo') return matomoOAuth(options.matomoApplication) as OAuthAdapter<P>;
   if (provider === 'posthog') return posthogOAuth(options.posthogRegion) as OAuthAdapter<P>;
@@ -454,14 +370,13 @@ export function oauthAdapter<P extends OAuthProvider>(provider: P, options: { gr
   }
   if (options.redditConversions) {
     if (provider !== 'reddit' || options.googleDataManager) throw new Error('Conversion-events authorization is supported only for Reddit.');
-    const scopes = [...REDDIT_SCOPES.split(','), REDDIT_CONVERSIONS_SCOPE];
-    return { ...reddit, flowLabel: 'Reddit OAuth 2.0 with additional conversion-events permission', scopes, authorizationUrl: ({ state }) => redditAuthorizationUrl(state, scopes.join(',')) } as OAuthAdapter<P>;
+    const scopes = [...REDDIT_ADS_SCOPES.split(','), REDDIT_CONVERSIONS_SCOPE];
+    return { ...reddit, scopes } as OAuthAdapter<P>;
   }
   if (options.googleDataManager) {
     if (provider !== 'google') throw new Error('Data Manager authorization is supported only for Google.');
     return {
       ...google,
-      flowLabel: 'Google OAuth 2.0 with additional Data Manager permission',
       scopes: [GOOGLE_ADS_SCOPE, GOOGLE_DATA_MANAGER_SCOPE],
       authorizationUrl: input => buildGoogleAuthorizationUrl(input, true),
       async exchange({ code, verifier }) {
@@ -480,30 +395,8 @@ export function revokeGrant(provider: OAuthProvider, credential: StoredProviderC
 
 /** Availability of every hosted OAuth application, for the connections UI. */
 export function oauthAvailability(organizationId?: string): Record<OAuthProvider, boolean> {
-  const availability: Record<OAuthProvider, boolean> = {
-    gravity: true,
-    matomo: true,
-    posthog: adapters.posthog.configured(),
-    ga4: ga4.configured(),
-    gsc: gsc.configured(),
-    gtm: gtm.configured(),
-    google: google.configured(),
-    meta: meta.configured(),
-    tiktok: tiktok.configured(),
-    microsoft: microsoft.configured(),
-    reddit: reddit.configured(),
-    apple: apple.configured(),
-    snapchat: adapters.snapchat.configured(),
-    spotify: adapters.spotify.configured(),
-    pinterest: adapters.pinterest.configured(),
-    linkedin: adapters.linkedin.configured(),
-    x: adapters.x.configured(),
-    ebay: adapters.ebay.configured(),
-  };
-  for (const provider of Object.keys(availability) as OAuthProvider[]) {
-    availability[provider] &&= providerAllowedForOrganization(provider, organizationId);
-  }
-  return availability;
+  return Object.fromEntries(Object.entries(adapters).map(([id, adapter]) =>
+    [id, adapter.configured() && providerAllowedForOrganization(id as OAuthProvider, organizationId)])) as Record<OAuthProvider, boolean>;
 }
 
 /**

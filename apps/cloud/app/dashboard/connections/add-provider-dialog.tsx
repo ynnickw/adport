@@ -9,9 +9,9 @@ import { ProviderConnections, type ConnectionView, type OAuthProviderView } from
 import { FunnelStep } from '@/components/product-analytics/billing-analytics';
 import { matchesProvider } from '@/lib/connections/providers';
 
-export function AddProviderDialog({ projectId, projectName, providers, connections, category, className = 'button' }: {
+export function AddProviderDialog({ projectId, projectName, providers, connections, category }: {
   projectId: string; projectName: string; providers: OAuthProviderView[]; connections: ConnectionView[];
-  category: 'advertising' | 'analytics'; className?: string;
+  category: 'advertising' | 'analytics';
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -21,7 +21,7 @@ export function AddProviderDialog({ projectId, projectName, providers, connectio
   const unavailable = query.trim() && providers.some(provider => !provider.available && matchesProvider(provider.id, query));
   const matching = choices.filter(provider => matchesProvider(provider.id, query));
   return <>
-    <Button type="button" className={className} onClick={event => { event.currentTarget.focus({ preventScroll: true }); setQuery(''); setOpen(true); }}>{label}</Button>
+    <Button type="button" className="button" onClick={event => { event.currentTarget.focus({ preventScroll: true }); setQuery(''); setOpen(true); }}>{label}</Button>
     {open ? <Dialog title={label} className="provider-chooser-dialog" onClose={() => setOpen(false)}>
       <FunnelStep interaction={{ event: 'provider_chooser_opened', surface: category }} />
       <p className="plan-kicker">Project · {projectName}{analytics ? ' · No ad-account slots needed' : ''}</p>

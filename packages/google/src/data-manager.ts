@@ -1,12 +1,9 @@
-import { createHash } from 'node:crypto';
-import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation } from '@adport/core';
+import { AdportError, asRecord as object, canonicalHash as digest, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
-import { GoogleAdsRestClient, isDataManagerFieldPath, normalizeCustomerId } from './client.js';
+import { GoogleAdsRestClient, isDataManagerFieldPath, normalizeCustomerId, wire } from './client.js';
 import { GoogleConversionService, recordsReview, type GoogleConversionPlan } from './conversions.js';
 import type { GoogleAdsProvider } from './provider.js';
 
-type Row = Record<string, unknown>;
-const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const id = z.string().regex(/^[1-9]\d*$/), hash = z.string().regex(/^[a-f0-9]{64}$/), opaque = z.string().min(1).max(4096);
 const identifierHash = z.string().regex(/^[a-fA-F0-9]{64}$/);
 const timestamp = z.iso.datetime({ offset: true }).refine(value => Number.isFinite(Date.parse(value)) && (value.match(/\.(\d+)/)?.[1]?.length ?? 0) <= 9, 'Use a real RFC3339 timestamp with at most nanosecond precision');
@@ -43,17 +40,6 @@ const account = z.string().regex(/^\d{10}$/), productAccount = z.object({ accoun
 const destination = z.object({ operatingAccount: productAccount, loginAccount: productAccount, productDestinationId: id }).strict();
 const receipt = z.object({ kind: z.literal('google_conversion_ingestion_v1'), account_id: account, destination, request_id: z.string().min(1).max(512).regex(/^[^\x00-\x20\x7f]+$/), batch_sha256: hash, event_count: z.number().int().min(1).max(2000), expires_at: z.number().int().positive().safe() }).strict();
 const receiptInput = z.string().min(1).max(4096);
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)]));
-  return value;
-}
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
-function wire(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(wire);
-  if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [key.replace(/_([a-z])/g, (_match, char: string) => char.toUpperCase()), wire(item)]));
-  return value;
-}
 function warnings(value: unknown): string[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) return ['Data Manager returned unrecognized optional-field warnings; inspect diagnostics before relying on all supplied fields.'];

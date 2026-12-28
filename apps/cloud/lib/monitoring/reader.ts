@@ -1,8 +1,7 @@
 import { providerFailure } from '@adport/core';
 import 'server-only';
-import type { DateRange, MetricName, Report } from '@adport/core';
+import { canonicalAccountId, type DateRange, type MetricName, type Report } from '@adport/core';
 import { db } from '@/lib/db';
-import { canonicalAccountId } from '../connections/account-scope';
 import { describeProviderError } from '../connections/provider-errors';
 import { emailReady } from '../email/send';
 import { createTenantRuntime } from '../runtime/runtime';

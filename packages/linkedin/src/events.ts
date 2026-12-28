@@ -1,14 +1,10 @@
-import { AdportError, CONVERSION_HEADERS, CONVERSION_KEYS, LIST_HEADERS, MAX_CONVERSION_FILE_BYTES, PERSON_HEADERS, PERSON_LABELS, contentHash, conversionFields, conversionIds, conversionReview, countryCodeField, currencyField, fileFields, fromFile, guardedWriteTool, hashed, isHash, normalized, personField, readConversions, readTable, reasons, sendConversions, showTime, type AnyToolDefinition, type Conversion, type MediaResolver, type MediaSource, type ReviewField, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, CONVERSION_HEADERS, CONVERSION_KEYS, LIST_HEADERS, MAX_CONVERSION_FILE_BYTES, PERSON_HEADERS, PERSON_LABELS, contentHash, conversionFields, conversionIds, conversionReview, countryCodeField, currencyField, fileFields, fileOrEvents, guardedWriteTool, hashed, invalid, isHash, normalized, personField, readConversions, readTable, reasons, sendConversions, showNumber, showTime, type AnyToolDefinition, type Conversion, type MediaResolver, type MediaSource, type ReviewField, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { LINKEDIN_CONVERSION_EVENTS_VERSION, type LinkedInAdsClient } from './client.js';
 import type { LinkedInMeasurementService } from './measurement.js';
 import { permitted, requireScope, statusOf } from './permissions.js';
 import { linkedinId as id } from './schemas.js';
-
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<WriteResult> };
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
-const number = (value: number) => value.toLocaleString('en');
 
 /** LinkedIn takes this many events in one request, and refuses all of them if one is wrong. */
 const BATCH = 5000, DAY_MS = 86_400_000;
@@ -68,11 +64,7 @@ const input = z.object({
   defaults: z.object({ currency: currencyField.optional() }).strict().optional().describe('For a file, where a row has no value of its own'),
   phone_country_code: countryCodeField, time_zone: zone.optional().describe('For times in a file without an offset, such as Europe/Berlin. Otherwise UTC'),
   events: z.array(event).min(1).max(1000).optional().describe('Only for a few events. Prefer a file'),
-}).superRefine((value, context) => {
-  const issue = (message: string) => context.addIssue({ code: 'custom', message });
-  if (Number(Boolean(value.media_id)) + Number(Boolean(value.file_path)) + Number(Boolean(value.events)) !== 1) issue('Pass one of media_id, file_path or events');
-  if (fromFile(value) && !value.expected_sha256) issue('A file needs expected_sha256');
-});
+}).superRefine(fileOrEvents);
 type Input = z.infer<typeof input>;
 
 /** LinkedIn uses names only as a pair, and work and country only together with them. */
@@ -97,7 +89,7 @@ export class LinkedInEventService {
   constructor(private readonly client: LinkedInAdsClient, private readonly measurement: LinkedInMeasurementService, private readonly media: MediaResolver) {}
   supports(tool: string): boolean { return tool === 'linkedin_send_conversion_events'; }
 
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const now = Date.now(), account = op.accountId, payload = op.payload as unknown as Input, timeZone = payload.time_zone ?? 'UTC';
     const [{ conversion: rule }] = await Promise.all([this.measurement.getConversion(account, payload.conversion_id), requireScope(this.client, 'rw_conversions')]);
     if (rule.conversionMethod !== 'CONVERSIONS_API') invalid(`"${rule.name}" counts visits to your website through the Insight Tag. To send conversions, use one with the source CONVERSIONS_API. linkedin_create_conversion makes one.`);
@@ -114,7 +106,7 @@ export class LinkedInEventService {
     const last = (count: number) => { const { at, order_id } = found[count - 1]!; return `${showTime(at, timeZone)}${order_id ? `, order ${order_id}` : ''}`; };
     const change = `+ ${total} events to conversion ${payload.conversion_id}; prepared events ${contentHash(found.map(identity))}`;
     return {
-      summary: `Send ${number(total)} conversion event${total === 1 ? '' : 's'} to LinkedIn conversion "${rule.name}"`, coercions: [], budgetDeltas: [],
+      summary: `Send ${showNumber(total)} conversion event${total === 1 ? '' : 's'} to LinkedIn conversion "${rule.name}"`, coercions: [], budgetDeltas: [],
       changes: [change], fingerprint: change,
       review: { provider: 'linkedin', accountId: account, kind: 'create', title: 'Send conversions', subject: rule.name, fields, notices: [
         'LinkedIn uses these events for reports and to optimize your ads. They cannot be taken back.',
@@ -122,7 +114,7 @@ export class LinkedInEventService {
         'Send each event only once. LinkedIn may count it again if you send it twice.',
         ...(campaigns && !campaigns.length ? ['No campaign uses this conversion yet, so LinkedIn cannot credit the events to your ads. Connect one with linkedin_set_campaign_conversion first.'] : []),
         ...(['FIXED', 'NO_VALUE'].includes(rule.valueType ?? '') && worthless < total ? [`LinkedIn ignores these values. This conversion ${rule.valueType === 'FIXED' ? `always counts ${rule.value ? `${rule.value.amount} ${rule.value.currencyCode}` : 'a fixed value'}` : 'has no value'}.`] : []),
-        ...(rule.type === 'PURCHASE' && worthless && !['FIXED', 'NO_VALUE'].includes(rule.valueType ?? '') ? [`${number(worthless)} purchase${worthless === 1 ? ' has' : 's have'} no value, so ${worthless === 1 ? 'it is' : 'they are'} missing in the return on ad spend.`] : []),
+        ...(rule.type === 'PURCHASE' && worthless && !['FIXED', 'NO_VALUE'].includes(rule.valueType ?? '') ? [`${showNumber(worthless)} purchase${worthless === 1 ? ' has' : 's have'} no value, so ${worthless === 1 ? 'it is' : 'they are'} missing in the return on ad spend.`] : []),
         'It can take up to 72 hours until the events show in reports.',
       ] },
       notes: ['LinkedIn cannot check events in advance. It decides when you approve.'],
@@ -137,10 +129,10 @@ export class LinkedInEventService {
             throw place !== undefined && found[start + place] ? new AdportError('PROVIDER_ERROR', `LinkedIn refused these events because of the one of ${last(start + place + 1)} (${reason}).`, (error as AdportError).details) : error;
           }
         }, () => {
-          const [has, rest] = sent ? [`LinkedIn has the first ${number(sent)} events of your list, up to the one of ${last(sent)}. `, 'only the rest'] : ['', 'the events again'];
+          const [has, rest] = sent ? [`LinkedIn has the first ${showNumber(sent)} events of your list, up to the one of ${last(sent)}. `, 'only the rest'] : ['', 'the events again'];
           return `${has}${unclear ? `It is not known whether it took ${sent ? 'the next ones' : 'them'}. Check the conversion in LinkedIn Campaign Manager before you send ${rest}.` : `Correct the problem and send ${rest}.`} LinkedIn may count an event again if you send it twice.`;
         });
-        return { applied: true, resourceIds: [payload.conversion_id], details: { conversion_id: payload.conversion_id, events_sent: total, events_received: received }, ...(received < total ? { warnings: [`LinkedIn took ${number(received)} of ${number(total)} events.`] } : {}) };
+        return { applied: true, resourceIds: [payload.conversion_id], details: { conversion_id: payload.conversion_id, events_sent: total, events_received: received }, ...(received < total ? { warnings: [`LinkedIn took ${showNumber(received)} of ${showNumber(total)} events.`] } : {}) };
       },
     };
   }

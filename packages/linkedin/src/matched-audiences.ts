@@ -1,14 +1,11 @@
-import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, defineTool, guardedWriteTool, invalid, type AnyToolDefinition, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import type { LinkedInAdsClient, RestliValue } from './client.js';
 import { permitted, requireScope, statusOf } from './permissions.js';
 import type { LinkedInAdsProvider } from './provider.js';
-import { accountUrn, linkedinId as id, type targetingSchema } from './schemas.js';
+import { accountUrn, linkedinId as id, sponsoredAccountUrn, type targetingSchema } from './schemas.js';
 
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<WriteResult> };
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
 const nativeId = z.union([id, z.number().int().positive().safe()]).transform(String), size = z.number().int().nonnegative().safe();
-const urn = (account: string) => `urn:li:sponsoredAccount:${id.parse(account)}`;
 /** The ID in a campaign's targeting. A list has another ID, under which people are added to it. */
 const targetingUrn = (value: string) => `urn:li:adSegment:${value}`;
 
@@ -56,10 +53,10 @@ export class LinkedInMatchedAudienceService {
   async list(account: string): Promise<z.infer<typeof listOutput>> {
     const [segments, lists] = await Promise.all([
       // LinkedIn's pages disagree on whether reading these needs only the ads permission.
-      permitted(this.all('adSegments', adSegment, { q: 'accounts', accounts: [urn(account)] }), 'rw_dmp_segments'),
-      this.all('dmpSegments', dmpSegment, { q: 'account', account: urn(account) }).catch((error: unknown) => { if (statusOf(error) === 403) return undefined; throw error; }),
+      permitted(this.all('adSegments', adSegment, { q: 'accounts', accounts: [sponsoredAccountUrn(account)] }), 'rw_dmp_segments'),
+      this.all('dmpSegments', dmpSegment, { q: 'account', account: sponsoredAccountUrn(account) }).catch((error: unknown) => { if (statusOf(error) === 403) return undefined; throw error; }),
     ]);
-    if (segments.some(value => value.account !== undefined && value.account !== urn(account))) throw new AdportError('PROVIDER_ERROR', 'LinkedIn answered with audiences of another ad account.');
+    if (segments.some(value => value.account !== undefined && value.account !== sponsoredAccountUrn(account))) throw new AdportError('PROVIDER_ERROR', 'LinkedIn answered with audiences of another ad account.');
     const ids = new Map((lists ?? []).flatMap(value => (value.destinations ?? []).map(({ destinationSegmentId }) => [destinationSegmentId, value.id])));
     const notes = [
       ...(lists ? [] : ['This connection may not manage customer lists yet, so audience_id is missing. LinkedIn gives that permission (rw_dmp_segments) to an app after a review.']),
@@ -79,13 +76,13 @@ export class LinkedInMatchedAudienceService {
     const unknown = 'This ad account has no audience with this ID. Use audience_id from linkedin_matched_audiences.';
     if (!id.safeParse(audienceId).success) invalid(unknown);
     const value = await permitted(this.client.get(`dmpSegments/${audienceId}`, dmpSegment), 'rw_dmp_segments').catch((error: unknown) => { if (statusOf(error) === 404) invalid(unknown); throw error; });
-    if (value.id !== audienceId || value.account !== urn(account)) invalid(unknown);
+    if (value.id !== audienceId || value.account !== sponsoredAccountUrn(account)) invalid(unknown);
     return value;
   }
 
   /** How many lists the account has. */
   async count(account: string): Promise<number | undefined> {
-    return (await permitted(this.client.get('dmpSegments', page(dmpSegment), { q: 'account', account: urn(account), start: 0, count: 1 }), 'rw_dmp_segments')).paging?.total;
+    return (await permitted(this.client.get('dmpSegments', page(dmpSegment), { q: 'account', account: sponsoredAccountUrn(account), start: 0, count: 1 }), 'rw_dmp_segments')).paging?.total;
   }
 
   /** Checks the audiences that targeting names, and describes them for the preview. */
@@ -95,7 +92,7 @@ export class LinkedInMatchedAudienceService {
     const described = await Promise.all(used.map(async ({ facet, value, verb }) => {
       const unknown = `This ad account has no audience ${value}. Use targeting_urn from linkedin_matched_audiences.`, key = /^urn:li:adSegment:([1-9]\d*)$/.exec(value)?.[1] ?? invalid(unknown);
       const audience: AdSegment = await permitted(this.client.get(`adSegments/${key}`, adSegment), 'rw_dmp_segments').catch((error: unknown) => { if (statusOf(error) === 404) invalid(unknown); throw error; });
-      if (audience.id !== key || audience.account !== urn(account)) invalid(unknown);
+      if (audience.id !== key || audience.account !== sponsoredAccountUrn(account)) invalid(unknown);
       if (['BULK', 'RETARGETING'].includes(audience.type) && facetOf(audience.type) !== facet) invalid(`The audience "${audience.name}" belongs under ${facetOf(audience.type)}.`);
       if (!TARGETABLE.includes(audience.status)) invalid(audience.status === 'EXPIRED' ? `LinkedIn has deleted the people in the audience "${audience.name}", because no campaign used it for 90 days. Upload the list again first.` : `LinkedIn does not take the audience "${audience.name}" in a campaign. Its status is ${audience.status}.`);
       const count = audience.approximateMemberCount;
@@ -105,7 +102,7 @@ export class LinkedInMatchedAudienceService {
   }
 
   supports(tool: string): boolean { return tool === 'linkedin_delete_matched_audience'; }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const { audience_id: audienceId } = removal.parse(op.payload), [audience] = await Promise.all([this.segment(op.accountId, audienceId), requireScope(this.client, 'rw_dmp_segments')]), targets = (audience.destinations ?? []).flatMap(value => value.destinationSegmentId ?? []);
     const campaigns = (await this.provider.listCampaigns(op.accountId)).filter(value => !['REMOVED', 'PENDING_DELETION', 'CANCELED'].includes(value.status) && named(value.targetingCriteria, targets)), names = (values: typeof campaigns) => values.map(value => `"${value.name}"`).join(', ');
     const active = campaigns.filter(value => value.status === 'ACTIVE'), count = audience.destinations?.[0]?.audienceSize;

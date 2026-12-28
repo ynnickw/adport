@@ -50,7 +50,6 @@ one account report including totals by currency, warnings and truncation status.
 
 Adport maintains the [node source, credentials guide and example workflow](https://github.com/ynnickw/n8n-nodes-adport)
 in a dedicated repository. Use that repository for changes and releases.
-The n8n directory here contains the original 0.1.0 implementation.
 
 ### Activepieces
 

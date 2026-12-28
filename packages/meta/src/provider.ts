@@ -1,12 +1,16 @@
-import { writePlanFor } from '@adport/core';
 import {
   AdportError,
+  collectBudgets,
+  hasField,
+  isRecord,
   LocalMediaResolver,
+  addRatios,
   resolveDateRange,
+  trimSlashes,
+  roundMetrics,
   type Account,
   type AdProvider,
   type CustomerListTarget,
-  type MetricName,
   type NormalizedQuery,
   type ProviderCapabilities,
   type Report,
@@ -17,10 +21,12 @@ import {
   type WritePreview,
   type WriteResult,
   type MediaResolver,
+  writePlanFor,
 } from '@adport/core';
+import type { z } from 'zod';
 import { ACCOUNT_STATUS, isEditLimit, MetaGraphClient, normalizeAccountId, withinEditLimit } from './client.js';
 import { campaignOutput } from './outputs.js';
-import { appPromotedObject, advertisableApplication, type AppPromotedObject } from './app-schemas.js';
+import { appPromotedObject, advertisableApplication } from './app-schemas.js';
 import { MetaAdSetService } from './ad-sets.js';
 import { MetaAbTestService } from './ab-tests.js';
 import { MetaAdService } from './ads.js';
@@ -32,6 +38,7 @@ import { MetaEventService } from './events.js';
 import { changeHistory } from './history.js';
 import { MetaManagementService } from './manage.js';
 import { CENTS_TO_MICROS, OFFSET_ONE_CURRENCIES, PAUSED_BY_POLICY, type WritePlan } from './plan.js';
+import type { createCampaignPayload } from './tools.js';
 
 export { CENTS_TO_MICROS } from './plan.js';
 const CAMPAIGN_FIELDS = 'id,account_id,name,status,effective_status,objective,daily_budget,lifetime_budget,is_skadnetwork_attribution,promoted_object';
@@ -101,7 +108,7 @@ export class MetaAdsProvider implements AdProvider {
     this.conversions = new MetaConversionService(client);
     this.management = new MetaManagementService(client);
     this.abTests = new MetaAbTestService(client, (level, id, account) => this.management.owned(account, level, id));
-    this.ads = new MetaAdService(client, { page: page => this.usePage(page), owned: (id, account, fields) => this.creatives.owned(id, account, fields), card: (content, account, ad) => this.creatives.card(content, account, ad), creativeFields });
+    this.ads = new MetaAdService(client, { page: page => this.usePage(page), owned: (id, account, fields) => this.creatives.owned(id, account, fields), adSet: (account, id, fields) => this.management.owned(account, 'ad_set', id, fields), card: (content, account, ad) => this.creatives.card(content, account, ad), creativeFields });
     this.adSets = new MetaAdSetService(client, {
       campaign: (account_id, campaign_id) => this.getCampaign({ account_id, campaign_id }),
       application: (account, applicationId) => this.verifyAdvertisableApplication(account, applicationId),
@@ -253,18 +260,8 @@ export class MetaAdsProvider implements AdProvider {
     // omni_purchase is Meta's canonical cross-channel purchase action.
     const conversions = actionValue(row.actions, 'omni_purchase');
     const conversionValue = actionValue(row.action_values, 'omni_purchase');
-    const all: Record<MetricName, number> = {
-      spend: round2(spend),
-      impressions,
-      clicks,
-      conversions,
-      conversion_value: round2(conversionValue),
-      ctr: impressions > 0 ? round2((clicks / impressions) * 100) : 0,
-      cpc: clicks > 0 ? round2(spend / clicks) : 0,
-      cpm: impressions > 0 ? round2((spend / impressions) * 1000) : 0,
-      cpa: conversions > 0 ? round2(spend / conversions) : 0,
-      roas: spend > 0 ? round2(conversionValue / spend) : 0,
-    };
+    const base = { spend, impressions, clicks, conversions, conversion_value: conversionValue };
+    const all = { ...roundMetrics(addRatios(base, 0)), conversions };
 
     const entity: ReportRow['entity'] =
       query.level === 'account'
@@ -412,8 +409,6 @@ export class MetaAdsProvider implements AdProvider {
     return { applied: true, resourceIds, ...(plan.resultDetails ? { details: plan.resultDetails() } : {}), ...(warnings?.length ? { warnings } : {}) };
   }
 
-  // ---- write planning ------------------------------------------------------
-
   private async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan> {
     const act = normalizeAccountId(op.accountId);
     const payload = op.payload as never;
@@ -423,13 +418,13 @@ export class MetaAdsProvider implements AdProvider {
       case 'meta_set_campaign_status':
         return this.planSetStatus(act, payload, 'campaign');
       case 'meta_set_budget':
-        return this.planSetBudget(act, payload);
+        return this.planSetBudget(act, payload, 'daily');
       case 'meta_create_ad_set':
         return this.adSets.planCreate(act, payload, guard);
       case 'meta_set_ad_set_status':
         return this.planSetStatus(act, payload, 'ad set');
       case 'meta_set_lifetime_budget':
-        return this.planSetLifetimeBudget(act, payload);
+        return this.planSetBudget(act, payload, 'lifetime');
       case 'meta_api_create':
         return this.planApiCreate(act, payload, guard);
       case 'meta_api_update':
@@ -443,32 +438,6 @@ export class MetaAdsProvider implements AdProvider {
         if (this.events.supports(op.tool)) return this.events.plan(op);
         return this.conversions.supports(op.tool) ? this.conversions.plan(op) : this.audiences.supports(op.tool) ? this.audiences.plan(op) : this.creatives.plan(op, guard);
     }
-  }
-
-  private async planSetLifetimeBudget(act: string, payload: { object_id: string; lifetime_budget_cents: number }): Promise<WritePlan> {
-    const current = await this.client.get<{ account_id?: string; name?: string; lifetime_budget?: string }>(payload.object_id, {
-      fields: 'account_id,name,lifetime_budget',
-    });
-    if (normalizeAccountId(current.account_id ?? '') !== act) throw new AdportError('INVALID_INPUT', 'Meta object does not belong to the selected ad account.');
-    const fromCents = current.lifetime_budget !== undefined ? Number(current.lifetime_budget) : undefined;
-    if (fromCents === undefined) {
-      throw new AdportError('PROVIDER_ERROR', `meta: object ${payload.object_id} has no lifetime_budget`);
-    }
-    return {
-      summary: `Change "${current.name ?? payload.object_id}" lifetime budget ${fromCents} → ${payload.lifetime_budget_cents} minor units`,
-      changes: [`~ ${payload.object_id} lifetime_budget ${fromCents} → ${payload.lifetime_budget_cents}`],
-      coercions: [],
-      budgetDeltas: [{
-        target: `"${current.name ?? payload.object_id}" lifetime budget`,
-        fromMicros: fromCents * CENTS_TO_MICROS,
-        toMicros: payload.lifetime_budget_cents * CENTS_TO_MICROS,
-      }],
-      edit: true,
-      execute: async (validateOnly) => {
-        await this.client.post(payload.object_id, this.withExecutionOptions({ lifetime_budget: payload.lifetime_budget_cents }, validateOnly));
-        return [payload.object_id];
-      },
-    };
   }
 
   private async planApiCreate(
@@ -490,18 +459,15 @@ export class MetaAdsProvider implements AdProvider {
       }
       pauseNestedSpecs(fields, coercions);
     }
-    const budgetDeltas = collectMetaCreateBudgets(fields);
+    const budgetDeltas = collectBudgets(parseJsonText(fields), key => /budget/i.test(key), CENTS_TO_MICROS, 'fields');
     return {
       summary: `Create Meta ${edge} resource`,
       changes: [`+ act_${act}/${edge} ${JSON.stringify(fields)}`],
       coercions,
       budgetDeltas,
       serverValidated: false,
-      execute: async (validateOnly) => {
-        const result = await this.client.post<{ id?: string }>(
-          `act_${act}/${edge}`,
-          this.withExecutionOptions(fields, validateOnly),
-        );
+      execute: async () => {
+        const result = await this.client.post<{ id?: string }>(`act_${act}/${edge}`, fields);
         return result.id ? [result.id] : [];
       },
     };
@@ -512,7 +478,7 @@ export class MetaAdsProvider implements AdProvider {
     payload: { object_id: string; fields: Record<string, unknown> },
   ): Promise<WritePlan> {
     requirePlainFieldNames(payload.fields);
-    if (containsMetaBudget(payload.fields)) {
+    if (hasField(parseJsonText(payload.fields), /budget/i)) {
       throw new AdportError('INVALID_INPUT', 'meta: budget updates require a typed budget tool for policy checks');
     }
     // Only rules have these fields and this status.
@@ -522,7 +488,7 @@ export class MetaAdsProvider implements AdProvider {
     if (payload.fields.status === 'DELETED') {
       throw new AdportError('INVALID_INPUT', 'meta: deleting is not an update; use meta_delete_campaign, meta_delete_ad_set, meta_delete_ad or meta_api_delete');
     }
-    await this.assertObjectOwnedByAccount(payload.object_id, act);
+    await this.creatives.owned(payload.object_id, act);
     return {
       summary: `Update Meta object ${payload.object_id}`,
       changes: [`~ ${payload.object_id} ${JSON.stringify(payload.fields)}`],
@@ -530,34 +496,26 @@ export class MetaAdsProvider implements AdProvider {
       budgetDeltas: [],
       serverValidated: false,
       edit: true,
-      execute: async (validateOnly) => {
-        await this.client.post(payload.object_id, this.withExecutionOptions(payload.fields, validateOnly));
+      execute: async () => {
+        await this.client.post(payload.object_id, payload.fields);
         return [payload.object_id];
       },
     };
   }
 
   private async planApiDelete(act: string, payload: { object_id: string }): Promise<WritePlan> {
-    await this.assertObjectOwnedByAccount(payload.object_id, act);
+    await this.creatives.owned(payload.object_id, act);
     return {
       summary: `Permanently delete Meta object ${payload.object_id}`,
       changes: [`- ${payload.object_id}`],
       coercions: [],
       budgetDeltas: [],
       serverValidated: false,
-      execute: async (validateOnly) => {
-        await this.client.delete(payload.object_id, this.withExecutionOptions({}, validateOnly));
+      execute: async () => {
+        await this.client.delete(payload.object_id);
         return [payload.object_id];
       },
     };
-  }
-
-  private async assertObjectOwnedByAccount(objectId: string, act: string): Promise<void> {
-    if (!/^\d+$/.test(objectId)) throw new AdportError('INVALID_INPUT', 'meta: object_id must be numeric');
-    const object = await this.client.get<{ account_id?: string }>(objectId, { fields: 'account_id' });
-    if (normalizeAccountId(object.account_id ?? '') !== act) {
-      throw new AdportError('INVALID_INPUT', `meta: object ${objectId} does not belong to ad account ${act}`);
-    }
   }
 
   private withExecutionOptions(fields: Record<string, unknown>, validateOnly: boolean): Record<string, unknown> {
@@ -566,16 +524,7 @@ export class MetaAdsProvider implements AdProvider {
 
   private async planCreateCampaign(
     act: string,
-    payload: {
-      name: string;
-      objective: string;
-      status?: string;
-      special_ad_categories?: string[];
-      daily_budget_cents?: number;
-      is_adset_budget_sharing_enabled?: boolean;
-      is_skadnetwork_attribution?: boolean;
-      promoted_object?: AppPromotedObject;
-    },
+    payload: z.input<typeof createCampaignPayload>,
     guard: WriteGuard,
   ): Promise<WritePlan> {
     if (payload.is_skadnetwork_attribution && (payload.objective !== 'OUTCOME_APP_PROMOTION' || !payload.promoted_object?.object_store_url)) {
@@ -643,10 +592,7 @@ export class MetaAdsProvider implements AdProvider {
   ): Promise<WritePlan> {
     const objectId = payload.campaign_id ?? payload.ad_set_id ?? payload.object_id;
     if (!objectId) throw new AdportError('INVALID_INPUT', `meta: missing id for ${kind} status change`);
-    const current = await this.client.get<{ account_id?: string; name?: string; status?: string }>(objectId, {
-      fields: 'account_id,name,status',
-    });
-    if (normalizeAccountId(current.account_id ?? '') !== act) throw new AdportError('INVALID_INPUT', 'Meta object does not belong to the selected ad account.');
+    const current = await this.creatives.owned(objectId, act, 'id,account_id,name,status');
     return {
       summary: `Set ${kind} "${current.name ?? objectId}" status ${current.status ?? '?'} → ${payload.status}`,
       changes: [`~ ${kind} ${objectId} status ${current.status ?? '?'} → ${payload.status}`],
@@ -663,38 +609,45 @@ export class MetaAdsProvider implements AdProvider {
     };
   }
 
-  /** Works for both campaigns (CBO) and ad sets. Either can own daily_budget. */
-  private async planSetBudget(act: string, payload: { object_id: string; daily_budget_cents: number }): Promise<WritePlan> {
-    const current = await this.client.get<{ account_id?: string; name?: string; daily_budget?: string }>(payload.object_id, {
-      fields: 'account_id,name,daily_budget',
+  /** Works for both campaigns (CBO) and ad sets. Either can own the budget. */
+  private async planSetBudget<Kind extends 'daily' | 'lifetime'>(
+    act: string,
+    payload: { object_id: string } & Record<`${Kind}_budget_cents`, number>,
+    kind: Kind,
+  ): Promise<WritePlan> {
+    const objectId = payload.object_id;
+    const field = `${kind}_budget` as const;
+    const toCents = payload[`${field}_cents`];
+    const current = await this.client.get<{ account_id?: string; name?: string; daily_budget?: string; lifetime_budget?: string }>(objectId, {
+      fields: `account_id,name,${field}`,
     });
     if (normalizeAccountId(current.account_id ?? '') !== act) throw new AdportError('INVALID_INPUT', 'Meta object does not belong to the selected ad account.');
-    const fromCents = current.daily_budget !== undefined ? Number(current.daily_budget) : undefined;
+    const fromCents = current[field] !== undefined ? Number(current[field]) : undefined;
     if (fromCents === undefined) {
       throw new AdportError(
         'PROVIDER_ERROR',
-        `meta: object ${payload.object_id} ("${current.name ?? '?'}") has no daily_budget. ` +
-          'The budget may live on the other level (campaign vs ad set) or be a lifetime budget.',
+        `meta: object ${objectId} ("${current.name ?? '?'}") has no ${field}. ` +
+          `The budget may live on the other level (campaign vs ad set) or be a ${kind === 'daily' ? 'lifetime' : 'daily'} budget.`,
       );
     }
     return {
-      summary: `Change "${current.name ?? payload.object_id}" daily budget ${fromCents} → ${payload.daily_budget_cents} minor units`,
-      changes: [`~ ${payload.object_id} daily_budget ${fromCents} → ${payload.daily_budget_cents}`],
+      summary: `Change "${current.name ?? objectId}" ${kind} budget ${fromCents} → ${toCents} minor units`,
+      changes: [`~ ${objectId} ${field} ${fromCents} → ${toCents}`],
       coercions: [],
       budgetDeltas: [
         {
-          target: `"${current.name ?? payload.object_id}" daily budget`,
+          target: `"${current.name ?? objectId}" ${kind} budget`,
           fromMicros: fromCents * CENTS_TO_MICROS,
-          toMicros: payload.daily_budget_cents * CENTS_TO_MICROS,
+          toMicros: toCents * CENTS_TO_MICROS,
         },
       ],
       edit: true,
       execute: async (validateOnly) => {
         await this.client.post<{ success?: boolean }>(
-          payload.object_id,
-          this.withExecutionOptions({ daily_budget: payload.daily_budget_cents }, validateOnly),
+          objectId,
+          this.withExecutionOptions({ [field]: toCents }, validateOnly),
         );
-        return [payload.object_id];
+        return [objectId];
       },
     };
   }
@@ -705,15 +658,6 @@ function actionValue(stats: ActionStat[] | undefined, actionType: string): numbe
   return stat ? Number(stat.value) : 0;
 }
 
-/** Strip surrounding slashes in linear time; a `/^\/+|\/+$/g` replace is quadratic on long slash runs. */
-function trimSlashes(value: string): string {
-  let start = 0;
-  let end = value.length;
-  while (start < end && value[start] === '/') start++;
-  while (end > start && value[end - 1] === '/') end--;
-  return value.slice(start, end);
-}
-
 function validateMetaEdge(edge: string): string {
   const normalized = trimSlashes(edge).trim();
   if (!/^[a-z][a-z0-9_]{1,80}(?:\/[a-z0-9_]+)*$/.test(normalized) || normalized.includes('..')) {
@@ -721,6 +665,7 @@ function validateMetaEdge(edge: string): string {
   }
   return normalized;
 }
+
 
 /** Batches carry encoded requests, rules and recommendations act later, and a message campaign takes no status. */
 const UNREADABLE_EDGES = /^(?:async_batch_requests|asyncadrequestsets|adrules_library|recommendations|message_campaign)(?:\/|$)/;
@@ -731,10 +676,13 @@ function requirePlainFieldNames(fields: Record<string, unknown>): void {
   if (name !== undefined) throw new AdportError('INVALID_INPUT', `meta: field name "${name}" is not supported; pass nested fields as an object`);
 }
 
-/** Forms carry objects as JSON text, so Meta reads both the same way. */
+/** Forms carry nested objects as JSON text, so Meta reads both the same way. */
 function parseJsonText(value: unknown): unknown {
-  if (typeof value !== 'string' || !/^\s*[[{]/.test(value)) return value;
-  try { return JSON.parse(value); } catch { return value; }
+  if (typeof value === 'string' && /^\s*[[{]/.test(value)) {
+    try { value = JSON.parse(value); } catch { return value; }
+  }
+  if (Array.isArray(value)) return value.map(parseJsonText);
+  return isRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, parseJsonText(item)])) : value;
 }
 
 /** An ad can create its ad set, and an ad set its campaign. */
@@ -742,46 +690,12 @@ function pauseNestedSpecs(fields: Record<string, unknown>, coercions: string[], 
   for (const key of ['adset_spec', 'campaign_spec']) {
     if (fields[key] === undefined) continue;
     const spec = parseJsonText(fields[key]);
-    if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw new AdportError('INVALID_INPUT', `meta: ${path}.${key} must be an object`);
-    const values = spec as Record<string, unknown>;
-    fields[key] = values;
-    if (values.status !== 'PAUSED') {
-      values.status = 'PAUSED';
+    if (!isRecord(spec)) throw new AdportError('INVALID_INPUT', `meta: ${path}.${key} must be an object`);
+    fields[key] = spec;
+    if (spec.status !== 'PAUSED') {
+      spec.status = 'PAUSED';
       coercions.push(`${path}.${key}.status set to PAUSED by policy (paused_creation)`);
     }
-    pauseNestedSpecs(values, coercions, `${path}.${key}`);
+    pauseNestedSpecs(spec, coercions, `${path}.${key}`);
   }
-}
-
-function collectMetaCreateBudgets(fields: Record<string, unknown>): WritePreview['budgetDeltas'] {
-  const deltas: WritePreview['budgetDeltas'] = [];
-  const visit = (raw: unknown, path: string): void => {
-    const value = parseJsonText(raw);
-    if (Array.isArray(value)) return value.forEach((item, index) => visit(item, `${path}[${index}]`));
-    if (!value || typeof value !== 'object') return;
-    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-      const childPath = `${path}.${key}`;
-      if (/budget/i.test(key)) {
-        const cents = Number(child);
-        if (Number.isFinite(cents) && cents > 0) {
-          deltas.push({ target: childPath, toMicros: Math.round(cents * CENTS_TO_MICROS) });
-        }
-      }
-      visit(child, childPath);
-    }
-  };
-  visit(fields, 'fields');
-  return deltas;
-}
-
-function containsMetaBudget(raw: unknown): boolean {
-  const value = parseJsonText(raw);
-  if (Array.isArray(value)) return value.some(containsMetaBudget);
-  if (!value || typeof value !== 'object') return false;
-  return Object.entries(value as Record<string, unknown>)
-    .some(([key, child]) => /budget/i.test(key) || containsMetaBudget(child));
-}
-
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
 }

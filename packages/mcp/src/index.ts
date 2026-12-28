@@ -267,29 +267,13 @@ const fullCompactReadOutput = new Set([
   'linkedin_videos',
 ]);
 
-function compactOutputNode(schema: z.ZodType, depth: number, maxDepth: number): z.ZodType {
-  if (schema instanceof z.ZodOptional) return compactOutputNode(schema.unwrap() as z.ZodType, depth, maxDepth).optional();
-  if (schema instanceof z.ZodNullable) return compactOutputNode(schema.unwrap() as z.ZodType, depth, maxDepth).nullable();
-  if (schema instanceof z.ZodDefault) return compactOutputNode(schema.unwrap() as z.ZodType, depth, maxDepth).optional();
-  if (schema instanceof z.ZodObject) {
-    if (depth >= maxDepth) return z.looseObject({});
-    const shape: Record<string, z.ZodType> = {};
-    for (const [key, field] of Object.entries(schema.shape)) {
-      shape[key] = compactOutputNode(field as z.ZodType, depth + 1, maxDepth);
-    }
-    return z.looseObject(shape);
-  }
-  if (schema instanceof z.ZodArray) {
-    return z.array(compactOutputNode(schema.element as z.ZodType, depth + 1, maxDepth));
-  }
-  if (schema instanceof z.ZodRecord) {
-    return z.record(z.string(), depth >= maxDepth ? z.unknown() : compactOutputNode(schema.valueType as z.ZodType, depth + 1, maxDepth));
-  }
-  if (schema instanceof z.ZodUnion) {
-    if (depth >= maxDepth) return z.unknown();
-    const options = (schema.options as readonly z.ZodType[]).map(option => compactOutputNode(option, depth + 1, maxDepth));
-    return options.length >= 2 ? z.union(options as [z.ZodType, z.ZodType, ...z.ZodType[]]) : options[0] ?? z.unknown();
-  }
+function compactOutputField(schema: z.ZodType): z.ZodType {
+  if (schema instanceof z.ZodOptional) return compactOutputField(schema.unwrap() as z.ZodType).optional();
+  if (schema instanceof z.ZodNullable) return compactOutputField(schema.unwrap() as z.ZodType).nullable();
+  if (schema instanceof z.ZodDefault) return compactOutputField(schema.unwrap() as z.ZodType).optional();
+  if (schema instanceof z.ZodObject) return z.looseObject({});
+  if (schema instanceof z.ZodArray) return z.array(compactOutputField(schema.element as z.ZodType));
+  if (schema instanceof z.ZodRecord) return z.record(z.string(), z.unknown());
   if (schema instanceof z.ZodString) return z.string();
   if (schema instanceof z.ZodNumber) return schema.isInt ? z.number().int() : z.number();
   if (schema instanceof z.ZodBoolean) return z.boolean();
@@ -299,7 +283,9 @@ function compactOutputNode(schema: z.ZodType, depth: number, maxDepth: number): 
 }
 
 function compactReadOutput(schema: z.ZodObject<z.ZodRawShape>): z.ZodObject<z.ZodRawShape> {
-  return compactOutputNode(schema, 0, 1) as z.ZodObject<z.ZodRawShape>;
+  const shape: Record<string, z.ZodType> = {};
+  for (const [key, field] of Object.entries(schema.shape)) shape[key] = compactOutputField(field as z.ZodType);
+  return z.looseObject(shape);
 }
 
 const DYNAMIC_TOOLSET_NAMESPACES = ['core', 'audit', 'campaigns', 'audiences', 'analytics', ...TOOL_PROVIDERS] as const;
@@ -477,7 +463,7 @@ export function createMcpServer({ runtime, catalog = { profile: 'full', provider
         : description,
       inputSchema,
       ...(objectOutput ? { outputSchema: objectOutput.extend({
-        ...(view ? { _adport: compactOutputSchemas ? z.looseObject({}) : z.object({
+        _adport: compactOutputSchemas ? z.looseObject({}) : z.object({
           tool: z.literal(tool.name), view: z.literal(view), providerNames: z.record(z.string(), z.string()),
           provider: z.string().optional(), accountId: z.string().optional(),
           ...(tool.pagination ? { pagination: z.object({ cursorInput: z.string() }).optional() } : {}),
@@ -486,7 +472,7 @@ export function createMcpServer({ runtime, catalog = { profile: 'full', provider
           capabilities: z.object({ can_write: z.boolean() }).optional(),
           ...(canRefresh ? { refresh: widgetArguments } : {}),
           ...(canPage ? { next: widgetArguments } : {}),
-        }) } : {}),
+        }),
         ...(runtime.dataSource === 'synthetic' ? { data_source: z.literal('synthetic') } : {}),
       }) } : {}),
       annotations: {
@@ -551,8 +537,7 @@ export function createMcpServer({ runtime, catalog = { profile: 'full', provider
         const nextArgs = !privateArguments && canPage ? nextPageArguments(tool, args, rawObject) : undefined;
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
-          ...(view ? { structuredContent: structuredResult(tool.name, view, structured, approval, typeof args.project_id === 'string' ? { project_id: args.project_id } : undefined, { can_write: !dashboardApproval && (!scopes || scopes.includes('tools:write')) }, !privateArguments && canRefresh ? { arguments: Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'pending_operation_id')) } : undefined, nextArgs ? { arguments: nextArgs } : undefined, descriptor) }
-            : tool.output ? { structuredContent: structured as Record<string, unknown> } : {}),
+          structuredContent: structuredResult(tool.name, view, structured, approval, typeof args.project_id === 'string' ? { project_id: args.project_id } : undefined, { can_write: !dashboardApproval && (!scopes || scopes.includes('tools:write')) }, !privateArguments && canRefresh ? { arguments: Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'pending_operation_id')) } : undefined, nextArgs ? { arguments: nextArgs } : undefined, descriptor),
         };
       } catch (err) {
         const planLimit = err instanceof AdportError && err.code === 'PLAN_LIMIT'
@@ -629,6 +614,24 @@ function registerDynamicToolsetControls(server: McpServer, entries: readonly Dyn
     category: z.enum(TOOL_CATEGORY_IDS).optional().describe('Category to target, e.g. "audiences", "creatives", or "measurement".'),
   });
 
+  const resolveTargets = (input: z.infer<typeof toolsetInput>) => {
+    if (!input.tools?.length && !input.provider && !input.category) {
+      const errPayload = { error: 'INVALID_INPUT', message: 'Specify at least one of tools, provider, or category.' };
+      return { content: [{ type: 'text' as const, text: JSON.stringify(errPayload, null, 2) }], isError: true };
+    }
+    const unknown = (input.tools ?? []).filter(name => !byName.has(name));
+    if (unknown.length > 0) {
+      const errPayload = { error: 'INVALID_INPUT', message: `Unknown tool(s): ${unknown.join(', ')}` };
+      return { content: [{ type: 'text' as const, text: JSON.stringify(errPayload, null, 2) }], isError: true };
+    }
+    const targetSet = new Set<DynamicToolEntry>();
+    for (const name of input.tools ?? []) targetSet.add(byName.get(name)!);
+    if (input.provider || input.category) {
+      for (const entry of matchEntries(input.provider, input.category)) targetSet.add(entry);
+    }
+    return targetSet;
+  };
+
   server.registerTool('toolsets_list', {
     title: 'List or search available toolsets',
     description: 'List local Adport toolsets grouped by namespace and category, or search individual tools by keyword so you can enable only the exact tools needed.',
@@ -704,20 +707,8 @@ function registerDynamicToolsetControls(server: McpServer, entries: readonly Dyn
     inputSchema: toolsetInput,
     annotations: { title: 'Enable toolset or tools', readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   }, async (input) => {
-    if (!input.tools?.length && !input.provider && !input.category) {
-      const errPayload = { error: 'INVALID_INPUT', message: 'Specify at least one of tools, provider, or category.' };
-      return { content: [{ type: 'text' as const, text: JSON.stringify(errPayload, null, 2) }], isError: true };
-    }
-    const unknown = (input.tools ?? []).filter(name => !byName.has(name));
-    if (unknown.length > 0) {
-      const errPayload = { error: 'INVALID_INPUT', message: `Unknown tool(s): ${unknown.join(', ')}` };
-      return { content: [{ type: 'text' as const, text: JSON.stringify(errPayload, null, 2) }], isError: true };
-    }
-    const targetSet = new Set<DynamicToolEntry>();
-    for (const name of input.tools ?? []) targetSet.add(byName.get(name)!);
-    if (input.provider || input.category) {
-      for (const entry of matchEntries(input.provider, input.category)) targetSet.add(entry);
-    }
+    const targetSet = resolveTargets(input);
+    if (!(targetSet instanceof Set)) return targetSet;
     const matched = [...targetSet];
     const newlyEnabled: string[] = [];
     for (const entry of matched) {
@@ -726,7 +717,6 @@ function registerDynamicToolsetControls(server: McpServer, entries: readonly Dyn
         newlyEnabled.push(entry.name);
       }
     }
-    if (newlyEnabled.length > 0) server.sendToolListChanged();
     const payload = {
       enabled_tools: newlyEnabled,
       newly_enabled_count: newlyEnabled.length,
@@ -742,20 +732,8 @@ function registerDynamicToolsetControls(server: McpServer, entries: readonly Dyn
     inputSchema: toolsetInput,
     annotations: { title: 'Disable toolset or tools', readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   }, async (input) => {
-    if (!input.tools?.length && !input.provider && !input.category) {
-      const errPayload = { error: 'INVALID_INPUT', message: 'Specify at least one of tools, provider, or category.' };
-      return { content: [{ type: 'text' as const, text: JSON.stringify(errPayload, null, 2) }], isError: true };
-    }
-    const unknown = (input.tools ?? []).filter(name => !byName.has(name));
-    if (unknown.length > 0) {
-      const errPayload = { error: 'INVALID_INPUT', message: `Unknown tool(s): ${unknown.join(', ')}` };
-      return { content: [{ type: 'text' as const, text: JSON.stringify(errPayload, null, 2) }], isError: true };
-    }
-    const targetSet = new Set<DynamicToolEntry>();
-    for (const name of input.tools ?? []) targetSet.add(byName.get(name)!);
-    if (input.provider || input.category) {
-      for (const entry of matchEntries(input.provider, input.category)) targetSet.add(entry);
-    }
+    const targetSet = resolveTargets(input);
+    if (!(targetSet instanceof Set)) return targetSet;
     const disabled: string[] = [];
     for (const entry of targetSet) {
       if (!entry.isBoot && entry.handle.enabled) {
@@ -763,7 +741,6 @@ function registerDynamicToolsetControls(server: McpServer, entries: readonly Dyn
         disabled.push(entry.name);
       }
     }
-    if (disabled.length > 0) server.sendToolListChanged();
     const payload = {
       disabled_tools: disabled,
       disabled_count: disabled.length,

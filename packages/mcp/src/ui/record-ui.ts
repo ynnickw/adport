@@ -54,8 +54,7 @@ ${RECORD_COLLECTION_UI}
         let url;try { const value=new URL(project.logo_url);if(value.protocol==='https:'&&!value.username&&!value.password)url=value.href; }catch {}
         return '<article class="project-row"><span class="project-logo" aria-hidden="true" data-project-initial="'+esc(initial)+'">'+(url?'<img src="'+esc(url)+'" alt="" referrerpolicy="no-referrer">':esc(initial))+'</span><div class="project-copy"><strong>'+esc(name)+'</strong>'+(subtitle?'<p>'+esc(subtitle)+'</p>':'')+'</div>'+(providerMarks(project.providers,meta,'Connected platforms')||'<p class="record-providers project-platforms-empty">No connected platforms</p>')+'</article>';
       }).join('');
-      const clean={...data};delete clean._adport;
-      app.innerHTML=chrome(operationHeader('Projects','')+notices(data)+(projects.length?'<div class="record-list" role="region" aria-label="Authorized projects" tabindex="0">'+rows+'</div>':'<p class="operation-note">No accessible projects were returned.</p>')+(projects.length>1000?'<p class="operation-note">Showing 1,000 of '+projects.length+' projects. The full response is in Details.</p>':'')+'<details><summary>Details</summary><pre>'+esc(JSON.stringify(clean,null,2))+'</pre></details>',projects.length+' project'+(projects.length===1?'':'s'));
+      app.innerHTML=chrome(operationHeader('Projects','')+notices(data)+(projects.length?'<div class="record-list" role="region" aria-label="Authorized projects" tabindex="0">'+rows+'</div>':'<p class="operation-note">No accessible projects were returned.</p>')+(projects.length>1000?'<p class="operation-note">Showing 1,000 of '+projects.length+' projects. The full response is in Details.</p>':'')+workflowDetails(data),projects.length+' project'+(projects.length===1?'':'s'));
       app.querySelectorAll('.project-logo img').forEach(image=>image.addEventListener('error',()=>{const parent=image.parentElement;parent.textContent=parent.dataset.projectInitial;},{once:true}));
     }
     function recordPayload(data) {
@@ -163,27 +162,28 @@ ${RECORD_COLLECTION_UI}
       if(next){if(!button){button=document.createElement('button');button.type='button';button.className='media-button';button.dataset.recordMore='';button.addEventListener('click',loadRecordPage);area.append(button);}button.textContent=pages.busy?'Loading…':'Load more';button.setAttribute('aria-disabled',String(!!pages.busy));}
       else if(button){const focused=button===document.activeElement;button.remove();if(focused)(app.querySelector('[data-record-list]')?.closest('[role=region]'))?.focus({preventScroll:true});}
     }
+    const recordIdentity=(row,page,index)=>object(row)&&(typeof row.id==='string'&&row.id||typeof row.id==='number'&&Number.isSafeInteger(row.id))?'id:'+String(row.id):page+':'+index;
     async function loadRecordPage() {
       const pages=recordPages,args=pages && galleryNext(pages.meta);if(!pages||pages.busy||!args||pages.rows.length>=1000)return;
       const key=galleryStable(args);if(pages.seen.has(key)){pages.meta={...pages.meta,next:undefined};renderRecordPages('No new page was returned.');return;}
       pages.busy=true;state.hasLocalResult=true;renderRecordPages();
       try {
         const response=await callTool(pages.meta.tool,args,60000),value=resultData(response),meta=value?._adport,rows=recordEntries(recordPayload(value));
-        hostResults.add(JSON.stringify(value));if(hostResults.size>16)hostResults.delete(hostResults.values().next().value);
+        rememberHostResult(JSON.stringify(value));
         if(recordPages!==pages){state.hasLocalResult=true;return;}
         if(response?.isError||value?.error||!Array.isArray(rows)||!meta||meta.view!==pages.meta.view||!galleryMatches(meta,pages.meta)||galleryScope(meta)!==pages.scope||!object(meta.refresh?.arguments)||galleryStable(meta.refresh.arguments)!==key||!rows.length&&(value.truncated!==false||galleryNext(meta)))throw new Error('The next page could not be confirmed.');
         const root=app.querySelector('[data-record-list]');if(!root)return;
         const displayMeta=currencyOf(value)?{...meta,currency:currencyOf(value)}:meta;
         let added=0;
         rows.forEach((row,index)=>{
-          const identity=object(row)&&(typeof row.id==='string'&&row.id||typeof row.id==='number'&&Number.isSafeInteger(row.id))?'id:'+String(row.id):key+':'+index;
+          const identity=recordIdentity(row,key,index);
           const previous=pages.items.get(identity);
           if(previous){if(galleryStable(previous.row)!==galleryStable(row)){const template=document.createElement('template');template.innerHTML=recordEntryMarkup(row,previous.index,displayMeta,pages.table);const node=template.content.firstElementChild;previous.node.replaceWith(node);previous.node=node;previous.row=row;pages.rows[previous.index]=row;}return;}
           if(pages.rows.length>=1000)return;
           const template=document.createElement('template');template.innerHTML=recordEntryMarkup(row,pages.rows.length,displayMeta,pages.table);const node=template.content.firstElementChild;
           pages.items.set(identity,{row,index:pages.rows.length,node});pages.rows.push(row);root.append(node);added++;
         });
-        pages.seen.add(key);pages.meta={...meta,...(!added||pages.rows.length>=1000?{next:undefined}:{})};pages.data=value;
+        pages.seen.add(key);pages.meta={...meta,...(!added||pages.rows.length>=1000?{next:undefined}:{})};
         state.hasLocalResult=true;state.result={structuredContent:{...value,records:pages.rows.slice(),_adport:pages.meta}};
         const notes=app.querySelector('.record-notes');if(notes)notes.innerHTML=notices(value);
         const settings=app.querySelector('[data-campaign-goals]');if(settings)settings.outerHTML=campaignGoalSettings(value);
@@ -214,8 +214,8 @@ ${RECORD_COLLECTION_UI}
         '<div class="record-list" data-record-list role="region" aria-label="Returned records" tabindex="0">'+markup+'</div>':'<p class="operation-note">'+(meta.tool==='google_custom_conversion_goals'?'No custom conversion goals returned.':'No results returned.')+'</p>';
       app.innerHTML=chrome(operationHeader(title,scope,meta.provider)+'<div class="record-notes">'+notices(data)+'</div>'+content+(rows.length>1000?'<p class="operation-note">Showing 1,000 of '+rows.length+' records. The full response is in Details.</p>':'')+'<div data-record-pages></div>'+campaignGoalSettings(data)+'<details data-record-details><summary>Details'+(entries?' · '+entries.length+' results':'')+'</summary><pre>'+esc(JSON.stringify(clean,null,2))+'</pre></details>','');
       if(Array.isArray(entries)&&rows.length&&galleryNext(meta)){
-        recordPages={scope:galleryScope(meta),meta,data,table,rows:rows.slice(0,1000),items:new Map(),seen:new Set([galleryStable(meta.refresh.arguments)]),busy:false};
-        const nodes=app.querySelectorAll('[data-record-list]>*');recordPages.rows.forEach((row,index)=>{const identity=object(row)&&(typeof row.id==='string'&&row.id||typeof row.id==='number'&&Number.isSafeInteger(row.id))?'id:'+String(row.id):galleryStable(meta.refresh.arguments)+':'+index;recordPages.items.set(identity,{row,index,node:nodes[index]});});
+        recordPages={scope:galleryScope(meta),meta,table,rows:rows.slice(0,1000),items:new Map(),seen:new Set([galleryStable(meta.refresh.arguments)]),busy:false};
+        const nodes=app.querySelectorAll('[data-record-list]>*');recordPages.rows.forEach((row,index)=>{const identity=recordIdentity(row,galleryStable(meta.refresh.arguments),index);recordPages.items.set(identity,{row,index,node:nodes[index]});});
         renderRecordPages();
       }
     }

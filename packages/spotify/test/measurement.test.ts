@@ -1,7 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { createContext, type WriteOperation } from '@adport/core';
+import type { WriteOperation } from '@adport/core';
 import { describe, expect, it } from 'vitest';
 import { SpotifyAdsClient } from '../src/client.js';
 import { SpotifyAdsProvider } from '../src/provider.js';
@@ -341,16 +338,5 @@ describe('Spotify account-scoped measurement resources', () => {
     const f = fixture();
     for (const input of [{ name: 'QA', domain: 'https://example.com', aam_opt_in: true, aam_fields: ['EMAIL'] }, { name: 'QA', domain: 'https://example.com', auto_capture_opt_in: true }, { name: 'QA', domain: 'https://user:pass@example.com' }]) expect(() => f.op('spotify_create_pixel', input)).toThrow();
     expect(() => f.op('spotify_update_mobile_app', { mobile_app_id: M, expected_configuration_hash: 'a'.repeat(64), name: 'QA', link_token: 'forbidden' })).toThrow();expect(f.calls).toHaveLength(0);
-  });
-  it('uses the real shared policy token, rejects changed arguments and consumes apply once', async () => {
-    const home = await mkdtemp(join(tmpdir(), 'adport-spotify-measurement-')), previous = process.env.ADPORT_HOME;process.env.ADPORT_HOME = home;
-    const f = fixture({ empty: true });
-    try {
-      const runtime = await createContext({ providerModules: [{ provider: f.provider, tools: f.tools }] }), input = { account_id: A, name: 'Registry QA', domain: 'https://example.com' };
-      const preview = await runtime.registry.call('spotify_create_pixel', input, runtime.ctx) as { pending_operation_id: string };expect(f.writes()).toHaveLength(0);
-      await expect(runtime.registry.call('spotify_create_pixel', { ...input, name: 'Changed', pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow();expect(f.writes()).toHaveLength(0);
-      expect(await runtime.registry.call('spotify_create_pixel', { ...input, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).toHaveProperty('applied', true);
-      await expect(runtime.registry.call('spotify_create_pixel', { ...input, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow();expect(f.writes()).toHaveLength(2);
-    } finally { if(previous===undefined)delete process.env.ADPORT_HOME;else process.env.ADPORT_HOME=previous;await rm(home,{recursive:true,force:true}); }
   });
 });

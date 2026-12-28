@@ -1,7 +1,6 @@
 import 'server-only';
 import { db } from '@/lib/db';
 import type { TenantPrincipal } from '../types';
-import { recommendUpgradePlan, type PlanRequirements, type UpgradePlanId } from './plan-limit';
 import { HttpError } from '@/lib/http';
 import type postgres from 'postgres';
 import catalog from './plan-catalog.json';
@@ -34,7 +33,6 @@ export interface PlanDefinition {
   /** Enabled report schedules across the organization. */
   maxScheduledReports: number | null;
   writeAccess: boolean;
-  clientWorkspaces: boolean;
   samlSso: boolean;
 }
 
@@ -121,11 +119,6 @@ export async function applyPlanToPrincipal(principal: TenantPrincipal): Promise<
     ...principal,
     role,
     grantedScopes: principal.grantedScopes ?? principal.scopes,
-    entitlement: {
-      planId: entitlement.plan.id,
-      planName: entitlement.plan.name,
-      writeAccess: entitlement.plan.writeAccess,
-    },
     scopes: principal.scopes.filter((scope) => scope !== 'tools:write' || writeAllowed),
   };
 }
@@ -144,13 +137,4 @@ export async function canWriteOnPlan(plan: PlanDefinition, organizationId: strin
     writeAllowed = seats.some(seat => seat.userId === userId);
   }
   return writeAllowed;
-}
-
-export function formatPlanLimit(value: number | null, unit: string): string {
-  if (value === null) return `Unlimited ${unit}`;
-  return `${value} ${value === 1 ? unit.replace(/s$/, '') : unit}`;
-}
-
-export function recommendedUpgradePlan(plan: PlanId, required?: PlanRequirements): UpgradePlanId {
-  return recommendUpgradePlan(plan, required);
 }

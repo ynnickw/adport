@@ -22,6 +22,38 @@ const matchTypeSchema = z.enum(['EXACT', 'PHRASE', 'BROAD']);
 const campaignTime = z.union([z.iso.date(), z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)])
   .refine((value) => Number.isFinite(Date.parse(value.replace(' ', 'T'))), 'Expected YYYY-MM-DD or YYYY-MM-DD HH:mm:ss');
 
+export const createCampaignPayload = z.object({
+  name: z.string().min(1),
+  daily_budget_micros: z.number().int().positive().describe('1 currency unit = 1,000,000 micros'),
+  channel_type: z.enum(['SEARCH', 'DISPLAY', 'SHOPPING', 'VIDEO', 'PERFORMANCE_MAX']).default('SEARCH'),
+  status: statusSchema.optional(),
+  bidding_strategy: z.enum(['MANUAL_CPC', 'MAXIMIZE_CLICKS', 'MAXIMIZE_CONVERSIONS', 'MAXIMIZE_CONVERSION_VALUE']).default('MANUAL_CPC'),
+  search_partners: z.boolean().optional().describe('SEARCH only; defaults false'),
+  display_expansion: z.boolean().optional().describe('SEARCH only; defaults false'),
+  location_ids: z.array(z.string().regex(/^\d+$/)).min(1).max(100).optional().describe('Google geo target constant IDs; omitted means unrestricted locations'),
+  language_ids: z.array(z.string().regex(/^\d+$/)).min(1).max(100).optional().describe('Eligible non-Search campaigns only. Search language matching is automatic; omit this field for Search.'),
+  location_presence_only: z.boolean().optional().describe('Target people in locations rather than people interested in them; defaults true when locations are specified'),
+  start_time: campaignTime.optional().describe('First day in the account time zone, YYYY-MM-DD'),
+  end_time: campaignTime.optional().describe('Last day in the account time zone, YYYY-MM-DD. Omit to run without an end date'),
+});
+
+export const setBiddingStrategyPayload = z.object({
+  campaign_id: z.string(),
+  strategy: z.enum(['MANUAL_CPC', 'MAXIMIZE_CLICKS', 'MAXIMIZE_CONVERSIONS', 'MAXIMIZE_CONVERSION_VALUE']),
+  target_cpa_micros: z.number().int().positive().optional(),
+  target_roas: z.number().positive().optional().describe('e.g. 3.5 = 350% return on ad spend'),
+  cpc_bid_ceiling_micros: z.number().int().positive().optional(),
+});
+
+export const createRsaPayload = z.object({
+  ad_group_id: z.string(),
+  headlines: z.array(z.string().max(30)).min(3).max(15),
+  descriptions: z.array(z.string().max(90)).min(2).max(4),
+  final_urls: z.array(z.string().url()).min(1),
+  path1: z.string().max(15).optional(),
+  path2: z.string().max(15).optional(),
+});
+
 export function googleTools(provider: GoogleAdsProvider): AnyToolDefinition[] {
   return [
     ...googlePlanningTools(provider),
@@ -85,20 +117,7 @@ export function googleTools(provider: GoogleAdsProvider): AnyToolDefinition[] {
         'Ad groups, keywords and responsive search ads have separate explicit tools. Creation remains subject to paused-creation policy.',
       provider: 'google',
       kind: 'create',
-      payload: z.object({
-        name: z.string().min(1),
-        daily_budget_micros: z.number().int().positive().describe('1 currency unit = 1,000,000 micros'),
-        channel_type: z.enum(['SEARCH', 'DISPLAY', 'SHOPPING', 'VIDEO', 'PERFORMANCE_MAX']).default('SEARCH'),
-        status: statusSchema.optional(),
-        bidding_strategy: z.enum(['MANUAL_CPC', 'MAXIMIZE_CLICKS', 'MAXIMIZE_CONVERSIONS', 'MAXIMIZE_CONVERSION_VALUE']).default('MANUAL_CPC'),
-        search_partners: z.boolean().optional().describe('SEARCH only; defaults false'),
-        display_expansion: z.boolean().optional().describe('SEARCH only; defaults false'),
-        location_ids: z.array(z.string().regex(/^\d+$/)).min(1).max(100).optional().describe('Google geo target constant IDs; omitted means unrestricted locations'),
-        language_ids: z.array(z.string().regex(/^\d+$/)).min(1).max(100).optional().describe('Eligible non-Search campaigns only. Search language matching is automatic; omit this field for Search.'),
-        location_presence_only: z.boolean().optional().describe('Target people in locations rather than people interested in them; defaults true when locations are specified'),
-        start_time: campaignTime.optional().describe('First day in the account time zone, YYYY-MM-DD'),
-        end_time: campaignTime.optional().describe('Last day in the account time zone, YYYY-MM-DD. Omit to run without an end date'),
-      }),
+      payload: createCampaignPayload,
     }),
     guardedWriteTool({
       name: 'google_set_campaign_schedule',
@@ -178,13 +197,7 @@ export function googleTools(provider: GoogleAdsProvider): AnyToolDefinition[] {
         'Also updates the target of the current strategy when the strategy stays the same.',
       provider: 'google',
       kind: 'update',
-      payload: z.object({
-        campaign_id: z.string(),
-        strategy: z.enum(['MANUAL_CPC', 'MAXIMIZE_CLICKS', 'MAXIMIZE_CONVERSIONS', 'MAXIMIZE_CONVERSION_VALUE']),
-        target_cpa_micros: z.number().int().positive().optional(),
-        target_roas: z.number().positive().optional().describe('e.g. 3.5 = 350% return on ad spend'),
-        cpc_bid_ceiling_micros: z.number().int().positive().optional(),
-      }),
+      payload: setBiddingStrategyPayload,
     }),
     guardedWriteTool({
       name: 'google_create_ad_group',
@@ -267,14 +280,7 @@ export function googleTools(provider: GoogleAdsProvider): AnyToolDefinition[] {
       description: 'Create a responsive search ad (3–15 headlines ≤30 chars, 2–4 descriptions ≤90 chars).',
       provider: 'google',
       kind: 'create',
-      payload: z.object({
-        ad_group_id: z.string(),
-        headlines: z.array(z.string()).min(3).max(15),
-        descriptions: z.array(z.string()).min(2).max(4),
-        final_urls: z.array(z.string().url()).min(1),
-        path1: z.string().max(15).optional(),
-        path2: z.string().max(15).optional(),
-      }),
+      payload: createRsaPayload,
     }),
     guardedWriteTool({
       name: 'google_api_create',

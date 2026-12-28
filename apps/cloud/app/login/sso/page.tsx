@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import { BrandLockup } from '@/components/connections/logos';
 import { AuthFrame } from '@/components/ui/ui';
 import { Input } from '@/components/ui/controls';
 import { PendingButton } from '@/components/ui/pending-button';
@@ -12,7 +11,6 @@ export default async function SsoPage({ searchParams }: { searchParams: Promise<
   const params = await searchParams;
   const returnTo = safeReturnPath(params.return_to ?? null);
   return <AuthFrame label="Company single sign-on">
-    <BrandLockup size="large" />
     <h1>Sign in with company SSO</h1>
     <p>Enter your work email to continue to your company’s sign-in page.</p>
     {params.error ? <div className="error-callout" role="alert">We couldn’t sign you in. Check your work email or ask your admin about SSO setup.</div> : null}

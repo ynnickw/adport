@@ -1,15 +1,11 @@
-import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type ReviewField, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, asRecord as object, defineTool, guardedWriteTool, invalid, type AnyToolDefinition, type ReviewField, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
-import { normalizeCustomerId, type GoogleAdsRestClient } from './client.js';
+import { normalizeCustomerId, text, type GoogleAdsRestClient, type Row } from './client.js';
+import type { WritePlan } from './experiments.js';
 import type { GoogleAdsProvider } from './provider.js';
 
-type Row = Record<string, unknown>;
-interface Plan extends Omit<WritePreview, 'serverValidated'> { execute(validateOnly: boolean): Promise<string[]>; resultDetails(): unknown }
-const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
-const text = (value: unknown): string => typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '';
 const whole = (value: unknown): number | undefined => { const read = Number(text(value) || NaN); return Number.isSafeInteger(read) && read >= 0 ? read : undefined; };
 const plain = (value: unknown): string => text(value).toLowerCase().replaceAll('_', ' ');
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
 
 const KINDS: Record<string, string> = { CRM_BASED: 'customer list', REMARKETING: 'website visitors', RULE_BASED: 'website or app visitors', LOGICAL: 'combined list', EXTERNAL_REMARKETING: 'partner list', LOOKALIKE: 'lookalike', SIMILAR: 'similar people' };
 const USES = { observe: 'Observe', target: 'Target', exclude: 'Exclude', none: 'Not used' } as const;
@@ -140,11 +136,11 @@ export class GoogleAudiences {
     };
   }
 
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan> {
     return op.tool === 'google_delete_audience' ? this.planDelete(op) : this.planUse(op);
   }
 
-  private async planUse(op: WriteOperation): Promise<Plan> {
+  private async planUse(op: WriteOperation): Promise<WritePlan> {
     const account = normalizeCustomerId(op.accountId), input = setPayload.parse(op.payload), { use } = input, level: Level = input.campaign_id ? 'campaign' : 'ad_group', target = (input.campaign_id ?? input.ad_group_id)!, { one, operation, criterion, path } = SETTING[level];
     const list = `customers/${account}/userLists/${input.audience_id}`, resource = `customers/${account}/${path}/${target}`;
     const [current, places, members] = await Promise.all([
@@ -173,7 +169,6 @@ export class GoogleAudiences {
       { label: 'Audience', after: `${current.name}, ${current.kind}` }, { label: level === 'campaign' ? 'Campaign' : 'Ad group', after: level === 'campaign' ? name : `${name} in ${text(campaign.name)}` },
       { label: 'Use', before: USES[before], after: USES[use] }, ...(turned ? [{ label: 'Other audiences here', before: `${others}, ${USES[mode].toLowerCase()}`, after: `${others}, ${USES[use].toLowerCase()}` }] : []),
     ];
-    let done: string[] = [];
     return {
       summary: use === 'none' ? `Take audience "${current.name}" out of ${one} "${name}"` : `${USES[use]} audience "${current.name}" in ${one} "${name}"`,
       changes: [`~ audience ${input.audience_id} in ${one} ${target}: ${before} -> ${use}`, ...(change ? [`~ audience setting of ${one} ${target}: ${own ?? 'not set'} -> ${use}; ${others} other audiences`] : [])],
@@ -189,7 +184,7 @@ export class GoogleAudiences {
       },
       execute: async validateOnly => {
         const response = await this.client.googleAdsMutate(account, operations, { validateOnly });
-        done = (response.mutateOperationResponses ?? []).flatMap(item => Object.values(item).flatMap(result => result?.resourceName ?? []));
+        const done = (response.mutateOperationResponses ?? []).flatMap(item => Object.values(item).flatMap(result => result?.resourceName ?? []));
         if (!validateOnly && done.length !== operations.length) throw new AdportError('PROVIDER_ERROR', 'Google did not confirm every step. Check the audience with google_audiences before you try again.', { resourceIds: done });
         return validateOnly ? [] : [resource];
       },
@@ -197,7 +192,7 @@ export class GoogleAudiences {
     };
   }
 
-  private async planDelete(op: WriteOperation): Promise<Plan> {
+  private async planDelete(op: WriteOperation): Promise<WritePlan> {
     const account = normalizeCustomerId(op.accountId), { audience_id: audienceId } = deletePayload.parse(op.payload), [current, uses] = await Promise.all([this.read(account, audienceId), this.uses(account, audienceId)]);
     if (!current.can_delete) invalid('Google manages this audience, or another account shares it. It cannot be deleted here.');
     const size = Math.max(current.people_on_search ?? 0, current.people_on_display ?? 0), shown = uses.slice(0, 5).map(item => item.name).join(', ');

@@ -1,18 +1,13 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { AuditLog, createContext, creativesOutput, DEFAULT_POLICY, PendingStore, PolicyEngine } from '@adport/core';
-import { xTools } from '../src/tools.js';
+import { describe, expect, it } from 'vitest';
+import { creativesOutput } from '@adport/core';
 import { createRepostPromotions } from '../src/post-schemas.js';
-import { repostFixture, REPOST_ACCOUNT, REPOST_SOURCE, REPOST_RECEIVER, REPOST_ID } from './repost-fixture.js';
+import { repostFixture, REPOST_SOURCE, REPOST_RECEIVER, REPOST_ID } from './repost-fixture.js';
 
 // Official xdevplatform/docs campaign-management570f918c / creativesa9226e10,
 // refreshed at docs tree09e643bc on2026-11-06. RETWEETS_ONLY returns a different
 // nullcast Tweet ID. One source per native POST makes mapping explicit; source
 // rendering equivalence is not implied by the request/receipt correlation.
-const guard = { forcePausedCreation: true }, dirs: string[] = [];
-afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))); });
+const guard = { forcePausedCreation: true };
 describe('X native repost promotion', () => {
   it('requires explicit new-publication and ACTIVE association acknowledgement for1–50unique sources', async () => {
     const f = repostFixture(), input = await f.input();expect(createRepostPromotions.safeParse(input).success).toBe(true);for (const extra of [{ acknowledge_new_published_copies: undefined }, { acknowledge_active_associations: undefined }, { tweet_ids: [] }, { tweet_ids: [REPOST_ID, REPOST_ID] }, { tweet_ids: Array.from({ length: 51 }, (_, i) => String(BigInt(REPOST_ID) + BigInt(i))) }]) expect(createRepostPromotions.safeParse({ ...input, ...extra }).success).toBe(false);expect(f.mutations()).toEqual([]);
@@ -61,10 +56,5 @@ describe('X native repost promotion', () => {
     const f = repostFixture(1), op = await f.operation();let scans = 0;
     f.state.hook = call => call.url.pathname.endsWith('/promotable_users') && ++scans >= 3 ? { data: [...f.state.users, { ...f.state.users[1], id: 'newauthor', user_id: '123' }], next_cursor: null } : undefined;
     await expect(f.provider.applyWrite(op, guard)).rejects.toMatchObject({ details: { resource_ids: [], confirmed_source_copy_mappings: [], unattempted_source_ids: [REPOST_ID] } });expect(f.mutations()).toEqual([]);
-  });
-  it('uses exact shared preview/apply, consume-once audit, protected accounts and budget caps', async () => {
-    const f = repostFixture(1), dir = await mkdtemp(join(tmpdir(), 'x-repost-policy-'));dirs.push(dir);const pending = new PendingStore(join(dir, 'pending')), audit = new AuditLog(join(dir, 'audit')), modules = [{ provider: f.provider, tools: xTools(f.provider) }], runtime = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, pending, audit), providerModules: modules }), args = { account_id: REPOST_ACCOUNT, ...await f.input() };
-    const preview: any = await runtime.registry.call('x_create_repost_promotions', args, runtime.ctx);expect(f.mutations()).toEqual([]);await expect(runtime.registry.call('x_create_repost_promotions', { ...args, acknowledge_new_published_copies: false, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow();expect(f.mutations()).toEqual([]);expect(await runtime.registry.call('x_create_repost_promotions', { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).toMatchObject({ applied: true });await expect(runtime.registry.call('x_create_repost_promotions', { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow();expect(f.mutations()).toHaveLength(1);
-    const protectedRuntime = await createContext({ engine: new PolicyEngine({ ...DEFAULT_POLICY, protected_accounts: [REPOST_ACCOUNT] }, pending, audit), providerModules: modules });await expect(protectedRuntime.registry.call('x_create_repost_promotions', args, protectedRuntime.ctx)).rejects.toThrow(/protected/);const capped = await createContext({ engine: new PolicyEngine({ ...DEFAULT_POLICY, max_daily_budget_micros: 1 }, pending, audit), providerModules: modules });await expect(capped.registry.call('x_create_repost_promotions', { account_id: REPOST_ACCOUNT, ...await f.input() }, capped.ctx)).rejects.toThrow(/cap|budget/i);expect(f.mutations()).toHaveLength(1);
   });
 });

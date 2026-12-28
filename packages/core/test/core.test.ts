@@ -1,22 +1,16 @@
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
-import os from 'node:os';
+import { statSync } from 'node:fs';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CredentialStore } from '../src/credentials/store.js';
 import { resolveDateRange, rangeDayCount } from '../src/model.js';
 import { createMockContext } from './fixtures/mock-provider.js';
+import { useTempHome } from './fixtures/temp-home.js';
 import { createContext } from '../src/context.js';
 
 let home: string;
 
 beforeEach(() => {
-  home = mkdtempSync(path.join(os.tmpdir(), 'adport-test-'));
-  process.env.ADPORT_HOME = home;
-});
-
-afterEach(() => {
-  delete process.env.ADPORT_HOME;
-  rmSync(home, { recursive: true, force: true });
+  home = useTempHome();
 });
 
 describe('CredentialStore', () => {

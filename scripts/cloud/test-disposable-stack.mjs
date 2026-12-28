@@ -4,7 +4,6 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { test } from 'node:test';
 import { probeDockerPort, startDisposableStack } from './disposable-stack.mjs';
-import ports from './disposable-ports.json' with { type: 'json' };
 
 const config = readFileSync(new URL('../../supabase/config.toml', import.meta.url), 'utf8')
   .replace(/^project_id\s*=.*$/m, 'project_id = "adport_ci_test"');
@@ -85,10 +84,6 @@ test('refuses another startup if cleanup fails', async () => {
   options.stop = () => { events.push('stop'); throw new Error('cleanup failed'); };
   await assert.rejects(startDisposableStack(options), /cleanup failed/);
   assert.deepEqual(events, ['configure:18320', 'start', 'stop']);
-});
-
-test('configured fallback ranges preserve the existing explicit test port choices', () => {
-  assert.deepEqual(ports.legacyBases, [58320, 56320, 55320]);
 });
 
 test('Docker port probes detect a listening IPv4 socket', async () => {

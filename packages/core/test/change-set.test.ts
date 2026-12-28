@@ -1,7 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdportError } from '../src/errors.js';
 import { AuditLog } from '../src/policy/audit.js';
 import { runChangeSet, type ChangeSet, type ChangeSetItem } from '../src/policy/change-set.js';
@@ -10,14 +7,13 @@ import { PendingStore } from '../src/policy/pending.js';
 import { policySchema } from '../src/policy/policy.js';
 import { writePlanFor, budgetKind, type WriteOperation } from '../src/provider.js';
 import { MockProvider } from './fixtures/mock-provider.js';
+import { useTempHome } from './fixtures/temp-home.js';
 
-let home: string, provider: MockProvider, audit: AuditLog;
+let provider: MockProvider, audit: AuditLog;
 beforeEach(() => {
-  home = mkdtempSync(path.join(os.tmpdir(), 'adport-set-'));
-  process.env.ADPORT_HOME = home;
+  useTempHome();
   provider = new MockProvider(); audit = new AuditLog();
 });
-afterEach(() => { delete process.env.ADPORT_HOME; rmSync(home, { recursive: true, force: true }); });
 
 const engineWith = (policy: Record<string, unknown> = {}, reviewer?: ChangeReviewer) =>
   new PolicyEngine(policySchema.parse(policy), new PendingStore(), audit, {}, reviewer);

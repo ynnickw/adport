@@ -1,27 +1,25 @@
-import { randomUUID } from 'node:crypto';
-import { createClient } from '@supabase/supabase-js';
 import { AdportError, trackWriteRequest, type WriteOperation } from '@adport/core';
 import { GoogleAdsProvider } from '@adport/provider-google';
 import { MetaAdsProvider } from '@adport/provider-meta';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
 const session = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/auth/principal', async original => ({ ...await original<object>(), sessionPrincipal: session }));
 
 import { POST as approve } from '@/app/api/approvals/[id]/route';
 import { closeDbForTests, db } from '@/lib/db';
+import { admin, createTestUser, describeDatabase } from './fixtures/supabase';
 import { env, resetEnvForTests } from '@/lib/env';
 import { createProject } from '@/lib/organizations/workspaces';
-import { listPendingOperations, getOrganizationPolicy, resolveMembership, upsertProviderConnection } from '@/lib/repository';
+import { listPendingOperations, getOrganizationPolicy, resolveMembership } from '@/lib/repository';
+import { connectProvider } from './connect-provider';
 import { listAuditEventPage } from '@/lib/runtime/audit-history';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
 
-const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 const TOOL = 'campaigns_bulk_update';
 type Preview = { pending_operation_id: string; dashboard_approval_url?: string; preview: { summary: string; items: Array<{ provider: string; accountId: string }> } };
 
 describeDatabase('bulk campaign changes in a hosted project', () => {
-  const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
   let user = '', project = '';
   const writes: Array<[string, string, string]> = [];
   let failing = '', refusing = false;
@@ -40,16 +38,14 @@ describeDatabase('bulk campaign changes in a hosted project', () => {
       if (!String(args[0] instanceof Request ? args[0].url : args[0]).startsWith(process.env.NEXT_PUBLIC_SUPABASE_URL!)) throw new Error('Unexpected provider request');
       return Reflect.apply(target, self, args) as unknown;
     } }));
-    const created = await admin.auth.admin.createUser({ email: `bulk-${randomUUID()}@example.test`, password: 'Local-Bulk-Test-Passw0rd!', email_confirm: true });
-    if (created.error || !created.data.user) throw created.error ?? new Error('Local fixture user failed');
-    user = created.data.user.id;
+    user = (await createTestUser('bulk')).id;
     const company = (await resolveMembership(user)).organizationId;
     await db()`update public.organization_subscriptions set plan = 'growth', status = 'active' where organization_id = ${company}`;
     project = await createProject(user, company, 'Bulk project');
     session.mockImplementation(async () => principal());
     for (const [provider, accounts] of [['google', [['1111111111', true], ['9999999999', false]]], ['meta', [['act_222', true]]]] as const) {
-      const connection = await upsertProviderConnection({ organizationId: project, userId: user, provider,
-        credential: provider === 'google' ? { refreshToken: 'local-test-only' } : { accessToken: 'local-test-only' }, scopes: [] } as Parameters<typeof upsertProviderConnection>[0]);
+      const connection = await connectProvider({ organizationId: project, userId: user, provider,
+        credential: provider === 'google' ? { refreshToken: 'local-test-only' } : { accessToken: 'local-test-only' } } as Parameters<typeof connectProvider>[0]);
       for (const [id, enabled] of accounts) await db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, currency, enabled)
         values (${project}, ${connection}, ${provider}, ${id}, ${`${provider} account`}, ${provider === 'google' ? 'EUR' : 'USD'}, ${enabled})`;
     }

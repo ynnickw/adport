@@ -46,17 +46,10 @@ export class XTargetingService {
     return data;
   }
   private async current(account: string, line: string) {
-    const items: Array<z.infer<typeof criterion>> = [], seen = new Set<string>(), ids = new Set<string>(); let cursor: string | undefined;
-    while (true) {
-      const page = await this.entities.client.request('GET', `accounts/${account}/targeting_criteria`, z.object({ data: z.array(criterion), next_cursor: z.string().nullable().optional() }), { line_item_ids: line, with_deleted: false, count: 1000, ...(cursor ? { cursor } : {}) });
-      if (page.data.some(value => value.line_item_id !== line || value.deleted)) throw new AdportError('PROVIDER_ERROR', 'x: current criteria scope/deletion mismatch');
-      if (page.data.length > 1000 || items.length + page.data.length > 5000) throw new AdportError('INVALID_INPUT', 'x: criteria context exceeds the safe mutation limit');
-      for (const value of page.data) { if (ids.has(value.id)) throw new AdportError('PROVIDER_ERROR', 'x: criteria pagination repeated an entity'); ids.add(value.id); }
-      items.push(...page.data);
-      if (!page.next_cursor) return items;
-      if (items.length >= 5000 || seen.has(page.next_cursor) || seen.size >= 25) throw new AdportError('INVALID_INPUT', 'x: criteria context exceeds the safe mutation limit or repeats pages');
-      seen.add(page.next_cursor); cursor = page.next_cursor;
-    }
+    const items = await this.entities.client.list(`accounts/${account}/targeting_criteria`, criterion, { line_item_ids: line, with_deleted: false, count: 1000 });
+    if (items.some(value => value.line_item_id !== line || value.deleted)) throw new AdportError('PROVIDER_ERROR', 'x: current criteria scope/deletion mismatch');
+    if (items.length > 5000) throw new AdportError('INVALID_INPUT', 'x: criteria context exceeds the safe mutation limit');
+    return items;
   }
   private async available(account: string, collection: 'custom_audiences' | 'promotable_users' | 'app_lists', find: (row: Row) => boolean): Promise<Row> {
     const seen = new Set<string>(); let count = 0, cursor: string | undefined;
@@ -117,10 +110,7 @@ export class XTargetingService {
     const current = await this.current(account, line.id);
     if (!add && !current.some(value => value.id === previous!.id)) throw new AdportError('INVALID_INPUT', 'x: criterion is no longer current on the selected line item');
     this.finalState(add ? [...current, input!] : current.filter(value => value.id !== previous!.id));
-    if (input) {
-      await this.source(account, input);
-      if (current.some(value => value.targeting_type === input.targeting_type && value.targeting_value === input.targeting_value && (value.operator_type ?? 'EQ') === input.operator_type)) throw new AdportError('INVALID_INPUT', 'x: identical criterion already exists');
-    }
+    if (input) await this.source(account, input);
     const item = input ?? previous!, lastLocation = !add && includedLocation(item) && current.filter(includedLocation).length === 1, changes = [`${add ? 'Add' : 'Remove'} ${JSON.stringify(item)}; line item ${line.id}, status ${line.entity_status}; ${current.length} current criteria. Active group audience can change immediately.`, ...(lastLocation ? ['This removes the last included LOCATION criterion and can broaden geographic delivery.'] : [])];
     return { summary: `${add ? 'Add' : 'Remove'} X targeting criterion`, changes, coercions: [], budgetDeltas: [], execute: async () => {
       const path = `accounts/${account}/targeting_criteria${add ? '' : `/${previous!.id}`}`, params: XParams = input ? { line_item_id: input.line_item_id, targeting_type: input.targeting_type, targeting_value: input.targeting_value, operator_type: input.operator_type } : {};

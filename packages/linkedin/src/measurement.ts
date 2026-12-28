@@ -1,12 +1,11 @@
-import { createHash } from 'node:crypto';
-import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, canonicalHash, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import type { LinkedInAdsClient } from './client.js';
+import { verified } from './management.js';
 import type { LinkedInAdsProvider } from './provider.js';
-import { accountUrn, linkedinId as id } from './schemas.js';
-import { linkedinPageState } from './paging.js';
+import { accountUrn, linkedinId as id, sponsoredAccountUrn } from './schemas.js';
+import { linkedinPageState, paging } from './paging.js';
 
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<WriteResult> };
 const nativeId = z.union([id, z.number().int().positive().safe()]).transform(String), hash = z.string().regex(/^[a-f0-9]{64}$/);
 const campaignUrn = z.string().regex(/^urn:li:sponsoredCampaign:[1-9]\d*$/), conversionUrn = z.string().regex(/^urn:lla:llaPartnerConversion:[1-9]\d*$/), tagUrn = z.string().regex(/^urn:tscp:insightTag:[1-9]\d*$/);
 const websiteTypes = ['ADD_TO_CART', 'DOWNLOAD', 'INSTALL', 'KEY_PAGE_VIEW', 'LEAD', 'PURCHASE', 'SIGN_UP', 'OTHER'] as const;
@@ -20,7 +19,6 @@ const association = z.looseObject({ campaign: campaignUrn, conversion: conversio
 const conversion = z.looseObject({ id: nativeId, account: accountUrn, name: z.string(), type: z.string(), enabled: z.boolean(), conversionMethod: z.string().optional(), ownershipType: z.enum(['OWNED', 'SHARED']).optional(), attributionType: z.string().optional(), postClickAttributionWindowSize: z.number().int().nonnegative().optional(), viewThroughAttributionWindowSize: z.number().int().nonnegative().optional(), value: money.optional(), valueType: z.string().optional(), urlMatchRuleExpression: rules.optional(), campaigns: z.array(campaignUrn).optional(), associatedCampaigns: z.array(association).optional(), lastModified: z.number().int().nonnegative().safe().optional(), imagePixelTag: z.string().optional() });
 const insightTag = z.looseObject({ id: nativeId, sponsoredAccounts: z.array(accountUrn).min(1), firstPartyTrackingEnabled: z.boolean(), tag: z.string().optional() });
 const domain = z.looseObject({ domainName: z.string(), insightTag: tagUrn, blocked: z.boolean(), created: z.number().int().nonnegative().safe().optional(), lastCallbackAt: z.number().int().nonnegative().safe().optional() });
-const paging = z.looseObject({ start: z.number().int().nonnegative().safe(), count: z.number().int().nonnegative().safe(), total: z.number().int().safe().optional(), links: z.array(z.looseObject({ rel: z.string(), href: z.string().optional() })).optional() });
 const pageInput = { start: z.number().int().nonnegative().safe().default(0), count: z.number().int().min(1).max(100).default(50) };
 const listInput = z.object({ account_id: id, ...pageInput, include_shared: z.boolean().default(false) }).strict();
 const associationInput = z.object({ account_id: id, campaign_id: id, ...pageInput, complete_snapshot: z.boolean().default(false) }).strict();
@@ -39,10 +37,9 @@ const singleConversionOutput = z.object({ ...contextOutput, conversion: conversi
 const associationsOutput = collectionOutput(association).extend({ campaign_id: id, associations_snapshot_hash: hash.optional() });
 const writes = new Set(['linkedin_create_insight_tag', 'linkedin_update_insight_tag', 'linkedin_create_conversion', 'linkedin_update_conversion', 'linkedin_set_campaign_conversion']);
 const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, key === 'amount' && typeof item === 'string' && /^\d+(?:\.\d+)?$/.test(item) ? item.replace(/^0+(?=\d)/, '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') : canonical(item)])) : value;
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value)) ?? 'undefined').digest('hex');
+const digest = (value: unknown) => canonicalHash(canonical(value));
 const same = (a: unknown, b: unknown) => digest(a) === digest(b);
 const matches = (actual: Record<string, unknown>, fields: Record<string, unknown>) => Object.entries(fields).every(([key, value]) => same(actual[key], value));
-const selectedAccount = (account: string) => `urn:li:sponsoredAccount:${id.parse(account)}`;
 const snapshot = (value: z.infer<typeof conversion>) => digest(Object.fromEntries(['id', 'account', 'name', 'type', 'enabled', 'conversionMethod', 'attributionType', 'postClickAttributionWindowSize', 'viewThroughAttributionWindowSize', 'value', 'valueType', 'urlMatchRuleExpression', 'urlRules', 'campaigns', 'associatedCampaigns', 'lastModified'].map(key => [key, value[key] ?? null])));
 const tagSnapshot = (value: z.infer<typeof insightTag>) => digest({ id: value.id, sponsoredAccounts: value.sponsoredAccounts, firstPartyTrackingEnabled: value.firstPartyTrackingEnabled });
 const notices = ['Local preview only. No tracking code is installed or executed and no conversion events are sent.', 'Native writes are not retried automatically. Reconcile returned resource IDs before a new approval after an uncertain result.'];
@@ -53,29 +50,29 @@ export class LinkedInMeasurementService {
   supports(tool: string) { return writes.has(tool); }
   private async account(account: string) { const value = await this.provider.getAccount(id.parse(account)); return { account_id: account, currency: value.currency, account_snapshot_hash: digest({ id: value.id, currency: value.currency, status: value.status }) }; }
   private owned(account: string, value: z.infer<typeof conversion>, selected?: string) {
-    if (value.account !== selectedAccount(account) || value.ownershipType === 'SHARED' || selected !== undefined && value.id !== selected || value.associatedCampaigns?.some(item => item.conversion !== `urn:lla:llaPartnerConversion:${value.id}`)) throw new AdportError('PROVIDER_ERROR', 'linkedin: conversion advertiser/ID mismatch or shared ownership');
+    if (value.account !== sponsoredAccountUrn(account) || value.ownershipType === 'SHARED' || selected !== undefined && value.id !== selected || value.associatedCampaigns?.some(item => item.conversion !== `urn:lla:llaPartnerConversion:${value.id}`)) throw new AdportError('PROVIDER_ERROR', 'linkedin: conversion advertiser/ID mismatch or shared ownership');
     return { ...value, snapshot_hash: snapshot(value) };
   }
-  private async ownedConversion(account: string, conversionId: string) { return this.owned(account, await this.client.get(`conversions/${id.parse(conversionId)}`, conversion, { account: selectedAccount(account) }), conversionId); }
+  private async ownedConversion(account: string, conversionId: string) { return this.owned(account, await this.client.get(`conversions/${id.parse(conversionId)}`, conversion, { account: sponsoredAccountUrn(account) }), conversionId); }
   private conversionRecord(value: z.infer<typeof conversion>) { return { id: value.id, name: value.name, type: value.type, status: value.enabled ? 'Enabled' : 'Disabled', source: value.conversionMethod ?? 'Insight Tag', ...(value.value ? { value: `${value.value.amount} ${value.value.currencyCode}` } : {}), ...(value.postClickAttributionWindowSize !== undefined ? { click_window_days: value.postClickAttributionWindowSize } : {}), ...(value.viewThroughAttributionWindowSize !== undefined ? { view_window_days: value.viewThroughAttributionWindowSize } : {}) }; }
   async conversions(raw: z.input<typeof listInput>) {
     const input = listInput.parse(raw), context = await this.account(input.account_id);
-    const result = await this.client.get('conversions', z.looseObject({ elements: z.array(conversion), paging: paging.optional() }), { q: 'account', account: selectedAccount(input.account_id), start: input.start, count: input.count, ...(input.include_shared ? { conversionOwnershipTypes: ['OWNED', 'SHARED'] } : {}) });
+    const result = await this.client.get('conversions', z.looseObject({ elements: z.array(conversion), paging: paging.optional() }), { q: 'account', account: sponsoredAccountUrn(input.account_id), start: input.start, count: input.count, ...(input.include_shared ? { conversionOwnershipTypes: ['OWNED', 'SHARED'] } : {}) });
     const elements = result.elements.map(value => input.include_shared && value.ownershipType === 'SHARED' ? { ...value, editable: false } : { ...this.owned(input.account_id, value), editable: true });
     if (new Set(elements.map(value => value.id)).size !== elements.length) throw new AdportError('PROVIDER_ERROR', 'linkedin: conversion finder repeated an identity');
     return { ...context, ...result, elements, records: elements.map(value => this.conversionRecord(value)), ...linkedinPageState(result, input.start, input.count, 'conversions') };
   }
   async getConversion(account: string, conversionId: string) { const context = await this.account(account), value = await this.ownedConversion(account, conversionId); return { ...context, conversion: value, records: [this.conversionRecord(value)] }; }
   private async tags(account: string) {
-    const result = await this.client.get('insightTags', z.looseObject({ elements: z.array(insightTag).max(1), paging: paging.optional() }), { q: 'account', account: selectedAccount(account) });
-    if (result.paging?.links?.some(link => link.rel === 'next') || result.elements.some(value => !value.sponsoredAccounts.includes(selectedAccount(account)) || new Set(value.sponsoredAccounts).size !== value.sponsoredAccounts.length)) throw new AdportError('PROVIDER_ERROR', 'linkedin: Insight Tag membership or single-tag finder mismatch');
+    const result = await this.client.get('insightTags', z.looseObject({ elements: z.array(insightTag).max(1), paging: paging.optional() }), { q: 'account', account: sponsoredAccountUrn(account) });
+    if (result.paging?.links?.some(link => link.rel === 'next') || result.elements.some(value => !value.sponsoredAccounts.includes(sponsoredAccountUrn(account)) || new Set(value.sponsoredAccounts).size !== value.sponsoredAccounts.length)) throw new AdportError('PROVIDER_ERROR', 'linkedin: Insight Tag membership or single-tag finder mismatch');
     return result.elements.map(value => ({ ...value, snapshot_hash: tagSnapshot(value) }));
   }
   async insightTags(account: string) { const context = await this.account(account), elements = await this.tags(account); return { ...context, elements, records: elements.map(value => ({ id: value.id, first_party_tracking_enabled: value.firstPartyTrackingEnabled, associated_accounts: value.sponsoredAccounts, shared: value.sponsoredAccounts.length > 1 })), complete: true, notes: ['An advertiser has at most one Insight Tag. Returned tag code is inert text, never executed by the widget.', ...notices] }; }
   async domains(raw: { account_id: string; start?: number; count?: number }) {
     const input = z.object({ account_id: id, ...pageInput }).parse(raw), context = await this.account(input.account_id), tags = await this.tags(input.account_id);
     if (!tags.length) return { ...context, elements: [], records: [], complete: true, truncated: false };
-    const result = await this.client.get('insightTagDomains', z.looseObject({ elements: z.array(domain), paging: paging.optional() }), { q: 'account', account: selectedAccount(input.account_id), start: input.start, count: input.count });
+    const result = await this.client.get('insightTagDomains', z.looseObject({ elements: z.array(domain), paging: paging.optional() }), { q: 'account', account: sponsoredAccountUrn(input.account_id), start: input.start, count: input.count });
     if (result.elements.some(value => value.insightTag !== `urn:tscp:insightTag:${tags[0]!.id}`) || new Set(result.elements.map(value => value.domainName)).size !== result.elements.length) throw new AdportError('PROVIDER_ERROR', 'linkedin: Insight Tag domain identity mismatch');
     return { ...context, ...result, records: result.elements.map(value => ({ domain: value.domainName, status: value.blocked ? 'Blocked' : 'Allowed', ...(value.lastCallbackAt !== undefined ? { last_callback_at: value.lastCallbackAt } : {}) })), ...linkedinPageState(result, input.start, input.count, 'insightTagDomains') };
   }
@@ -110,25 +107,21 @@ export class LinkedInMeasurementService {
       if (expression !== undefined || windows.some(days => days > 90 && !extendedWindows.has(type)) || valueType === 'FIXED' && !value) throw new AdportError('INVALID_INPUT', 'linkedin: invalid Conversions API URL rules, attribution window or value configuration');
     } else if (!(websiteTypes as readonly string[]).includes(type) || windows.some(days => ![1, 7, 30].includes(days)) || valueType !== undefined) throw new AdportError('INVALID_INPUT', 'linkedin: Insight Tag rules use documented website types and 1/7/30-day windows; value_type is Conversions API only');
   }
-  private async verified(resource: string, check: () => Promise<boolean>) {
-    try { if (!await check()) throw new Error('settings mismatch'); }
-    catch { throw new AdportError('PROVIDER_ERROR', 'linkedin: measurement write readback unconfirmed; reconcile returned resource ID before another approval', { resource_ids: [resource] }); }
-  }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const create = ['linkedin_create_conversion', 'linkedin_create_insight_tag'].includes(op.tool);
     if (op.provider !== 'linkedin' || !writes.has(op.tool) || op.kind !== (create ? 'create' : 'update')) throw new AdportError('INVALID_INPUT', 'linkedin: measurement operation kind mismatch');
     const context = await this.account(op.accountId), base = { notes: notices, coercions: [], budgetDeltas: [] };
     if (op.tool === 'linkedin_create_insight_tag') {
       const input = tagCreateInput.parse(op.payload);
       if (input.expected_account_hash !== context.account_snapshot_hash || (await this.tags(op.accountId)).length) throw new AdportError('INVALID_INPUT', 'linkedin: advertiser changed or already has an Insight Tag; read current settings');
-      const body = { sponsoredAccounts: [selectedAccount(op.accountId)] };
+      const body = { sponsoredAccounts: [sponsoredAccountUrn(op.accountId)] };
       return { ...base, summary: 'Create an unused LinkedIn Insight Tag', changes: [`+ ${JSON.stringify(body)}. Native first-party tracking defaults to true; no website installation is performed.`], review: {
         provider: 'linkedin', accountId: op.accountId, kind: 'create', title: 'Create Insight Tag',
         fields: [{ label: 'Account', after: op.accountId }, { label: 'First-party tracking (native default)', after: true }],
         notices: ['Creates an unused tag. No website code is installed and no conversion events are sent.'],
       }, execute: async () => {
         const resource = await this.client.create('insightTags', body);
-        await this.verified(resource, async () => { const found = (await this.tags(op.accountId)).find(value => value.id === resource); return !!found && same(found.sponsoredAccounts, body.sponsoredAccounts); });
+        await verified('measurement', resource, async () => { const found = (await this.tags(op.accountId)).find(value => value.id === resource); return !!found && same(found.sponsoredAccounts, body.sponsoredAccounts); });
         return { applied: true, resourceIds: [resource] };
       } };
     }
@@ -143,7 +136,7 @@ export class LinkedInMeasurementService {
         notices: ['An installed tag uses this setting. No website code is installed here.'],
       }, execute: async () => {
         await this.client.update(`insightTags/${input.insight_tag_id}`, { firstPartyTrackingEnabled: input.first_party_tracking_enabled });
-        await this.verified(input.insight_tag_id, async () => (await this.tags(op.accountId)).some(value => value.id === input.insight_tag_id && value.firstPartyTrackingEnabled === input.first_party_tracking_enabled));
+        await verified('measurement', input.insight_tag_id, async () => (await this.tags(op.accountId)).some(value => value.id === input.insight_tag_id && value.firstPartyTrackingEnabled === input.first_party_tracking_enabled));
         return { applied: true, resourceIds: [input.insight_tag_id] };
       } };
     }
@@ -158,7 +151,7 @@ export class LinkedInMeasurementService {
         notices: ['Changes campaign measurement and optimization eligibility. Campaign status and budget are preserved.'],
       }, execute: async () => {
         await this.client.setCampaignConversion(input.campaign_id, input.conversion_id, input.associated);
-        await this.verified(input.conversion_id, async () => (await this.completeAssociations(op.accountId, input.campaign_id)).some(value => value.conversion === `urn:lla:llaPartnerConversion:${input.conversion_id}`) === input.associated);
+        await verified('measurement', input.conversion_id, async () => (await this.completeAssociations(op.accountId, input.campaign_id)).some(value => value.conversion === `urn:lla:llaPartnerConversion:${input.conversion_id}`) === input.associated);
         return { applied: true, resourceIds: [input.conversion_id], details: { campaign_id: input.campaign_id, associated: input.associated } };
       } };
     }
@@ -170,7 +163,7 @@ export class LinkedInMeasurementService {
     if (value && value.currencyCode !== context.currency) throw new AdportError('INVALID_INPUT', 'linkedin: conversion value currency must match the selected advertiser');
     const fields: Record<string, unknown> = {};
     for (const [key, native] of Object.entries({ name: 'name', type: 'type', enabled: 'enabled', attribution_type: 'attributionType', post_click_window_days: 'postClickAttributionWindowSize', view_through_window_days: 'viewThroughAttributionWindowSize', value: 'value', value_type: 'valueType', url_match_rule_expression: 'urlMatchRuleExpression' })) { const value = input[key as keyof typeof input]; if (value !== undefined) fields[native] = value; }
-    if (create) { fields.account = selectedAccount(op.accountId); if (source === 'CONVERSIONS_API') fields.conversionMethod = source; }
+    if (create) { fields.account = sponsoredAccountUrn(op.accountId); if (source === 'CONVERSIONS_API') fields.conversionMethod = source; }
     if (current && matches(current, fields)) throw new AdportError('INVALID_INPUT', 'linkedin: conversion fields already match');
     const labels: Record<string, string> = { name: 'Name', type: 'Type', enabled: 'Enabled', attributionType: 'Attribution type', postClickAttributionWindowSize: 'Post-click window (days)', viewThroughAttributionWindowSize: 'View-through window (days)', value: 'Value', valueType: 'Value type', urlMatchRuleExpression: 'URL match rules' };
     const observed = current as Record<string, unknown> | undefined;
@@ -181,8 +174,8 @@ export class LinkedInMeasurementService {
       fields: [...(create ? [{ label: 'Source family', after: source }] : []), ...reviewFields], notices: [scopeNotice],
     }, execute: async () => {
       const resource = create ? await this.client.create('conversions', fields) : current!.id;
-      if (!create) await this.client.partialUpdate(`conversions/${resource}`, { $set: fields }, { account: selectedAccount(op.accountId) });
-      await this.verified(resource, async () => matches(await this.ownedConversion(op.accountId, resource), fields));
+      if (!create) await this.client.partialUpdate(`conversions/${resource}`, { $set: fields }, { account: sponsoredAccountUrn(op.accountId) });
+      await verified('measurement', resource, async () => matches(await this.ownedConversion(op.accountId, resource), fields));
       return { applied: true, resourceIds: [resource] };
     } };
   }

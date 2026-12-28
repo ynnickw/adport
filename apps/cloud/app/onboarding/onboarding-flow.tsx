@@ -27,13 +27,12 @@ import { WorkspaceNamesForm } from './workspace-names-form';
 type Step = 'welcome' | SetupStep | 'complete';
 type StepAction = 'next' | 'back' | 'platforms' | 'exit';
 
-export function OnboardingFlow({ organizationId, projectName, setupKind, projectSwitcher, resuming = false, canManage, initialStep, initialAgent, initialAssistantStatus, baseUrl, listings, connectedProvider, pendingSelection, accountsSaved = false, accountsEnabled = false, oauthError, providers, connections, accounts, maxActiveAccounts, organizationActiveCount, returnTo, workspace }: {
+export function OnboardingFlow({ organizationId, projectName, setupKind, projectSwitcher, resuming = false, initialStep, initialAgent, initialAssistantStatus, baseUrl, listings, connectedProvider, pendingSelection, accountsSaved = false, accountsEnabled = false, oauthError, providers, connections, accounts, maxActiveAccounts, organizationActiveCount, returnTo, workspace }: {
   organizationId: string;
   projectName: string;
   setupKind: 'first_project' | 'new_project';
-  projectSwitcher?: React.ReactNode;
+  projectSwitcher: React.ReactNode;
   resuming?: boolean;
-  canManage: boolean;
   initialStep: Step;
   initialAgent: string | null;
   initialAssistantStatus?: AssistantConnectionStatus;
@@ -77,7 +76,7 @@ export function OnboardingFlow({ organizationId, projectName, setupKind, project
   const hasPendingSelection = connections.some(connection => connection.status === 'connected' && connection.accountSelectionId);
   const accountStepAvailable = Boolean(accounts.length || hasPendingSelection);
   const eligibleProviders = providers.filter(provider => provider.available || byProvider.has(provider.id));
-  const canConnectPlatform = canManage && eligibleProviders.some(provider => provider.available && byProvider.get(provider.id)?.status !== 'connected');
+  const canConnectPlatform = eligibleProviders.some(provider => provider.available && byProvider.get(provider.id)?.status !== 'connected');
   const unavailable = query.trim() && providers.some(provider => !provider.available && matchesProvider(provider.id, query));
   const matchingProviders = eligibleProviders.filter(provider => matchesProvider(provider.id, query));
   useEffect(() => {
@@ -120,7 +119,7 @@ export function OnboardingFlow({ organizationId, projectName, setupKind, project
     <SuccessToast message={accountsSaved ? accountsEnabled ? 'Accounts enabled for assistants.' : 'Selection saved without enabling new accounts.' : undefined} />
     <header className="onboarding-head">
       <Link href={returnTo} aria-label="Adport dashboard" onClick={event => { event.preventDefault(); skip(); }}><BrandLockup /></Link>
-      <div className="onboarding-project">{projectSwitcher ?? <><span className="setup-project-label">Project</span><span>{projectName}</span></>}</div>
+      <div className="onboarding-project">{projectSwitcher}</div>
       <div className="onboarding-head-actions"><SupportLauncher className="support-inline" />{step !== 'agent' ? <Button type="button" className="button secondary small" disabled={busy} pending={action === 'exit'} pendingLabel="Leaving…" onClick={skip}>Set up later</Button> : null}</div>
     </header>
     <div className="setup-scroll"><div className="onboarding-shell setup-layout">
@@ -135,7 +134,7 @@ export function OnboardingFlow({ organizationId, projectName, setupKind, project
             {step === 'agent' && accountStepAvailable && canConnectPlatform ? <Button type="button" className="button secondary small" disabled={busy} pending={action === 'platforms'} pendingLabel="Opening platforms…"
               onClick={() => void advance('connect', {}, 'platforms')}>{connected ? 'Connect another platform' : 'Connect a platform'}</Button> : null}
             {workspace ? <DialogTrigger label="Edit workspace names" title="Edit workspace names" className="button secondary small">
-              <WorkspaceNamesForm {...workspace} projectId={organizationId} returnTo={returnTo} />
+              <WorkspaceNamesForm {...workspace} projectId={organizationId} />
             </DialogTrigger> : null}
           </div>
           {step === 'connect' ? <p>Choose a platform to see the last 7 days. Connecting won’t change your campaigns. Analytics sources use no ad-account slots.</p>
@@ -151,15 +150,15 @@ export function OnboardingFlow({ organizationId, projectName, setupKind, project
               {eligibleProviders.length > 5 ? <SearchField aria-label="Find a platform" placeholder="Find a platform…" value={query} onChange={event => setQuery(event.target.value)} /> : null}
             </ListToolbar> : null}
             {query.trim() && !matchingProviders.length ? <section className="card"><Empty title={unavailable ? 'Platform unavailable' : 'No matching platforms'} copy={unavailable ? 'New connections are unavailable for this project. Contact support for help.' : 'Try another platform name.'}><Button type="button" className="button secondary small" onClick={() => setQuery('')}>Clear search</Button></Empty></section> :
-              <ProviderConnections variant="onboarding" organizationId={organizationId} projectName={projectName} canManage={canManage} connections={connections} oauthProviders={matchingProviders} returnTo={onboardingPath} />}
+              <ProviderConnections variant="onboarding" organizationId={organizationId} projectName={projectName} canManage connections={connections} oauthProviders={matchingProviders} returnTo={onboardingPath} />}
           </> : null}
           {step === 'accounts' ? pendingSelection ? <ProviderAccountPicker organizationId={organizationId} selectionId={pendingSelection.id} provider={pendingSelection.provider} accounts={pendingSelection.accounts} key={pendingSelection.id} draft={pendingSelection.draft} initialPageIds={pendingSelection.initialPageIds} pages={pendingSelection.pages} initialSelectedIds={selectionInventory.map(account => account.accountId)} initialEnabledIds={selectionInventory.filter(account => account.enabled).map(account => account.accountId)} maxActiveAccounts={maxActiveAccounts} organizationActiveCount={organizationActiveCount} backHref={onboardingPath + '&step=connect'} nextPath={onboardingPath} showProgress={false} /> : <>
-            <PendingAccountSelections connections={connections} canManage={canManage} setupReturnTo={returnTo} setupResume={resuming} />
+            <PendingAccountSelections connections={connections} canManage setupReturnTo={returnTo} setupResume={resuming} />
             {providerFilter ? <Button type="button" className="link-button" onClick={() => setProviderFilter(undefined)}>View all platforms’ accounts</Button> : null}
-            {accounts.length || providerFilter ? <AccountAccessManager key={organizationId} organizationId={organizationId} accounts={accountRows} canManage={canManage} maxActiveAccounts={maxActiveAccounts} providerFilter={providerFilter} organizationActiveCount={organizationActiveCount} setupReturnTo={returnTo} /> : !hasPendingSelection ? <div className="card"><Empty title="No accounts added yet" copy="Go back to connect a platform, or connect your assistant now and add data later." /></div> : null}
+            {accounts.length || providerFilter ? <AccountAccessManager key={organizationId} organizationId={organizationId} accounts={accountRows} canManage maxActiveAccounts={maxActiveAccounts} providerFilter={providerFilter} organizationActiveCount={organizationActiveCount} setupReturnTo={returnTo} /> : !hasPendingSelection ? <div className="card"><Empty title="No accounts added yet" copy="Go back to connect a platform, or connect your assistant now and add data later." /></div> : null}
           </> : null}
           {step === 'agent' ? <>
-            <AssistantConnect baseUrl={baseUrl} projectName={projectName} initialAgent={agent} initialStatus={assistantStatus} listings={listings} onSelectionChange={setAgent} onStatusChange={setAssistantStatus} canManageAccounts={canManage}
+            <AssistantConnect baseUrl={baseUrl} projectName={projectName} initialAgent={agent} initialStatus={assistantStatus} listings={listings} onSelectionChange={setAgent} onStatusChange={setAssistantStatus} canManageAccounts
               accountAction={<Button type="button" className="link-button" disabled={busy} onClick={() => void advance(accountStepAvailable ? 'accounts' : 'connect', {}, 'back')}>Enable an account</Button>} />
           </> : null}
           </div>

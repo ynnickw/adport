@@ -5,6 +5,7 @@ import { MicrosoftAdsClient, type MicrosoftService, type RequestScope } from './
 export type MicrosoftRow = Record<string, unknown>;
 export type MicrosoftPlan = Omit<WritePreview, 'serverValidated'> & { execute: () => Promise<string[]>; resultDetails?: () => unknown; resultWarnings?: () => string[] };
 export const microsoftId = z.string().regex(/^[1-9]\d*$/);
+export const microsoftHash = z.string().regex(/^[a-f0-9]{64}$/);
 export const microsoftRows = (value: unknown): MicrosoftRow[] => z.array(z.record(z.string(), z.unknown())).parse(value ?? []);
 export const microsoftRow = (value: unknown): MicrosoftRow => z.record(z.string(), z.unknown()).parse(value);
 export function microsoftNativeId(value: unknown): string {
@@ -12,6 +13,14 @@ export function microsoftNativeId(value: unknown): string {
   const parsed = microsoftId.safeParse(typeof value === 'number' ? String(value) : value);
   if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'microsoft: invalid native resource ID');
   return parsed.data;
+}
+
+export const microsoftWireDate = (value: string) => { const [Year, Month, Day] = value.split('-').map(Number); return { Day, Month, Year }; };
+/** Microsoft answers with an object or a string, and writes "no end date" as a day in 2050. */
+export function microsoftReadDate(value: unknown): string | undefined {
+  if (typeof value === 'string') return Number(value.slice(0, 4)) < 2050 ? value.slice(0, 10) : undefined;
+  const { Day, Month, Year } = (value ?? {}) as MicrosoftRow;
+  return Day && Month && Year && Number(Year) < 2050 ? `${Year}-${String(Month).padStart(2, '0')}-${String(Day).padStart(2, '0')}` : undefined;
 }
 
 function compactErrors(errors: unknown[]): MicrosoftRow[] {
@@ -47,7 +56,7 @@ export class MicrosoftNativeService {
     });
     if (errors.length) {
       const negativeIds = Array.isArray(result.NegativeKeywordIds) ? result.NegativeKeywordIds.flatMap(group => group && typeof group === 'object' && Array.isArray(microsoftRow(group).Ids) ? [microsoftRow(group).Ids] : []) : [];
-      const ids = [result.CampaignCriterionIds, result.AdGroupCriterionIds, result.AdExtensionIdentities, result.BudgetIds, result.ConversionGoalIds, result.UetTags, result.AudienceIds, result.ExperimentIds, ...negativeIds].flatMap(value => Array.isArray(value) ? value.flatMap(item => {
+      const ids = [result.CampaignIds, result.AdGroupIds, result.AdIds, result.KeywordIds, result.CampaignCriterionIds, result.AdGroupCriterionIds, result.AdExtensionIdentities, result.BudgetIds, result.ConversionGoalIds, result.UetTags, result.AudienceIds, result.ExperimentIds, result.MediaIds, ...negativeIds].flatMap(value => Array.isArray(value) ? value.flatMap(item => {
         const id = item && typeof item === 'object' ? microsoftRow(item).Id : item;
         return id === null || id === undefined ? [] : [microsoftNativeId(id)];
       }) : []);

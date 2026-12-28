@@ -1,12 +1,10 @@
-import { createHash } from 'node:crypto';
-import { AdportError, creativesOutput, defineTool, guardedWriteTool, planningViewSchema, type AnyToolDefinition, type Creative, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, contentHash, creativesOutput, defineTool, guardedWriteTool, planningViewSchema, type AnyToolDefinition, type Creative, type WriteGuard, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import type { PinterestAdsClient } from './client.js';
 import type { PinterestAdsProvider } from './provider.js';
 import { pinterestId as id } from './schemas.js';
 
 type Row = Record<string, unknown>;
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute: () => Promise<string[]> };
 const hash = z.string().regex(/^[a-f0-9]{64}$/), cursor = z.string().min(1).max(4096);
 const parent = z.discriminatedUnion('type', [z.object({ type: z.literal('account') }).strict(), z.object({ type: z.literal('campaign'), campaign_id: id }).strict(), z.object({ type: z.literal('ad_group'), ad_group_id: id }).strict()]);
 const match = z.enum(['BROAD', 'PHRASE', 'EXACT', 'EXACT_NEGATIVE', 'PHRASE_NEGATIVE']);
@@ -21,8 +19,7 @@ const create = z.object({ ...reference, keywords: z.array(z.object({ value: z.st
 });
 const archive = z.object({ ...reference, keywords: z.array(z.object({ keyword_id: id, expected_snapshot_hash: hash }).strict()).min(1).max(100) }).strict().refine(v => new Set(v.keywords.map(k => k.keyword_id)).size === v.keywords.length, 'Use unique keyword IDs');
 type Parent = z.infer<typeof parent>;
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const snapshot = (value: Keyword) => digest({ id: value.id, parent_id: value.parent_id, parent_type: value.parent_type ?? null, match_type: value.match_type, value: value.value, archived: value.archived ?? null });
+const snapshot = (value: Keyword) => contentHash({ id: value.id, parent_id: value.parent_id, parent_type: value.parent_type ?? null, match_type: value.match_type, value: value.value, archived: value.archived ?? null });
 const writes = new Set(['pinterest_create_keywords', 'pinterest_archive_keywords']);
 
 /** Pinterest-owned v5 OpenAPI5.28.0 /keywords, fetched 2026-11-04. */
@@ -39,7 +36,7 @@ export class PinterestKeywordService {
     } else if (scope.type === 'campaign') entity = await this.entity(account, 'campaigns', scope.campaign_id);
     else { entity = await this.entity(account, 'ad_groups', scope.ad_group_id); campaign = await this.entity(account, 'campaigns', id.parse(entity.campaign_id)); }
     const parentId = id.parse(entity.id), configuration = { account_id: account, parent: scope, parent_id: parentId, status: entity.status ?? null, ...(campaign ? { campaign_id: campaign.id, campaign_status: campaign.status ?? null } : {}) };
-    return { ...configuration, entity, ...(campaign ? { campaign } : {}), parent_snapshot_hash: digest(configuration), notes: ['Account scope lists account-level negative keywords only. Campaign/ad-group keywords need their explicit parent.', 'Keywords have no native pause flag. Keyword bids are deprecated and are not exposed as writable controls.'] };
+    return { ...configuration, entity, ...(campaign ? { campaign } : {}), parent_snapshot_hash: contentHash(configuration), notes: ['Account scope lists account-level negative keywords only. Campaign/ad-group keywords need their explicit parent.', 'Keywords have no native pause flag. Keyword bids are deprecated and are not exposed as writable controls.'] };
   }
   private scoped(value: Keyword, context: { parent: Parent; parent_id: string }) {
     const types = context.parent.type === 'account' ? ['advertiser', 'account', 'adaccount'] : context.parent.type === 'campaign' ? ['campaign'] : ['adgroup'];
@@ -84,8 +81,7 @@ export class PinterestKeywordService {
     const context = await this.context(account, scope), found = (await this.find(account, context, new Set([keywordId]))).get(keywordId)!;
     return { keyword: found, snapshot_hash: snapshot(found), parent_snapshot_hash: context.parent_snapshot_hash, creatives: [this.view(account, scope, context.parent_snapshot_hash, found)], truncated: false, notes: context.notes };
   }
-  async metrics(input: { account_id: string; country_code: string; keywords: string[] }) {
-    metricsCountry.parse(input.country_code);
+  async metrics(input: { account_id: string; country_code: z.infer<typeof metricsCountry>; keywords: string[] }) {
     const data = await this.client.get(`${this.base(input.account_id)}/metrics`, z.object({ data: z.array(z.looseObject({ keyword: z.string(), metrics: z.looseObject({ keyword_query_volume: z.string().optional() }).optional() })) }), new URLSearchParams({ country_code: input.country_code, keywords: input.keywords.join(',') }));
     const wanted = new Set(input.keywords), seen = new Set<string>();
     for (const item of data.data) { if (!wanted.has(item.keyword) || seen.has(item.keyword)) throw new AdportError('PROVIDER_ERROR', 'pinterest: keyword metrics returned another or repeated keyword'); seen.add(item.keyword); }
@@ -105,7 +101,7 @@ export class PinterestKeywordService {
     }
     return ids;
   }
-  async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
+  async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan> {
     if (op.provider !== 'pinterest' || !this.supports(op.tool) || op.kind !== (op.tool === 'pinterest_create_keywords' ? 'create' : 'update')) throw new AdportError('INVALID_INPUT', 'pinterest: invalid keyword operation');
     const input = op.tool === 'pinterest_create_keywords' ? create.parse(op.payload) : archive.parse(op.payload), context = await this.context(op.accountId, input.parent);
     if (context.parent_snapshot_hash !== input.expected_parent_hash) throw new AdportError('PENDING_MISMATCH', 'pinterest: keyword parent state changed; read its context again');

@@ -38,7 +38,7 @@
   .area-pages a { flex: none; min-height: 0; padding: .15rem .7rem 0; border-radius: 0; color: var(--muted); white-space: nowrap; }
   .area-pages a:hover { background: transparent; }
   .area-pages a[aria-current="page"] { background: transparent; color: var(--ink); }
-  .area-pages a[aria-current="page"]::before { display: block; inset: auto .7rem 0; width: auto; height: 2px; border-radius: 2px 2px 0 0; background: var(--ink); transform: none; }
+  .area-pages a[aria-current="page"]::before { position: absolute; inset: auto .7rem 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--ink); content: ""; }
   .area-pages a svg, #review-dock, .area-budget, .area-tools { display: none; }
 
   .area-rail {

@@ -11,7 +11,10 @@ export function isTimeZone(value: string): boolean {
   try { new Intl.DateTimeFormat('en', { timeZone: value }); return true; } catch { return false; }
 }
 
-/** "26 Dec, 02:46 UTC". Date and time are formatted apart, because Safari joins them with "at" and the server with a comma. */
+/**
+ * "26 Dec, 02:46 UTC". Pass the time zone of the item or project, so server and browser agree and the hour matches
+ * its schedule. Date and time are formatted apart, because Safari joins them with "at" and the server with a comma.
+ */
 export function dateAndTime(value: string, timeZone: string): string {
   const at = new Date(value);
   const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone }).format(at);

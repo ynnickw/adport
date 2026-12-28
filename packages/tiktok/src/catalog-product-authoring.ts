@@ -1,19 +1,16 @@
-import { createHash } from 'node:crypto';
-import { AdportError, MAX_PROJECT_MEDIA_BYTES, verifyMedia, type MediaResolver, type WriteOperation, type WritePreview, type ReviewField } from '@adport/core';
+import { AdportError, MAX_PROJECT_MEDIA_BYTES, asRecord as object, canonicalHash as digest, canonicalJson as canonical, type MediaResolver, type WriteOperation, type ReviewField, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import type { TikTokClient } from './client.js';
 import type { TikTokCatalogFeeds } from './catalog-feeds.js';
 import type { TikTokCatalogProducts } from './catalog-products.js';
-import { catalogId, catalogInput } from './catalog-schema.js';
+import { catalogId, catalogInput, nativeId } from './catalog-schema.js';
 import { catalogProductFields } from './catalog-product-contract.js';
 import { catalogProductKinds, parseProduct, productShape, productIdentityFields, productDeleteFields, type CatalogProductKind } from './catalog-product-shapes.js';
 
 type Row = Record<string, unknown>;
 type Selection = z.infer<typeof catalogInput>;
 type Parent = { configuration_hash: string; catalog_type: string };
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<string[]> };
 const hash = z.string().regex(/^[a-f0-9]{64}$/), kind = z.enum(catalogProductKinds);
-const nativeId = z.union([catalogId, z.number().int().positive().safe()]).transform(String);
 const nativeIds = z.array(catalogId).min(1).max(5000).refine(values => new Set(values).size === values.length, 'Product IDs must be unique');
 const jsonRow = z.record(z.string(), z.json());
 const mediaAsset = z.strictObject({ product_index: z.number().int().min(0).max(4999), field: z.enum(['image_url', 'video_url', 'additional_image_urls']), image_index: z.number().int().min(0).max(19).optional(), media_id: z.string().uuid(), expected_sha256: hash }).refine(value => value.field === 'additional_image_urls' ? value.image_index !== undefined : value.image_index === undefined, 'image_index is required only for additional_image_urls');
@@ -25,9 +22,6 @@ export const catalogProductContext = selected.extend({ product_ids: nativeIds })
 export const catalogProductUpsert = payload.extend({ products: z.array(jsonRow).min(1).max(5000), media_assets: mediaAssets, acknowledge_replacement: z.literal(true) }).strict();
 export const catalogProductUpdate = payload.extend({ expected_products_hash: hash, updates: z.array(z.strictObject({ product_id: catalogId, fields: jsonRow })).min(1).max(5000), media_assets: mediaAssets }).strict();
 export const catalogProductDelete = payload.extend({ expected_products_hash: hash, product_ids: nativeIds, acknowledge_removal: z.literal(true) }).strict();
-const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
-const canonical = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
-const digest = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex');
 const fail = () => new AdportError('PROVIDER_ERROR', 'TikTok returned an unexpected product scope, identifier or selection. No request was retried.');
 function bound(value: unknown, input = false) {
   let nodes = 0;
@@ -70,9 +64,7 @@ export class TikTokCatalogProductAuthoring {
     catch { throw new AdportError('PROVIDER_ERROR', 'TikTok product configuration read failed. Verify native permissions and the selected catalog. Provider bodies and source URLs stay hidden; no request was retried.'); }
   }
   private async feed(scope: z.infer<typeof selected>) {
-    const result = await this.feeds.list({ account_id: scope.account_id, bc_id: scope.bc_id, catalog_id: scope.catalog_id, feed_id: scope.feed_id });
-    if (result.feeds.length !== 1 || result.feeds[0]!.feed_id !== scope.feed_id) throw fail();
-    return result.feeds[0]!;
+    return (await this.feeds.list({ account_id: scope.account_id, bc_id: scope.bc_id, catalog_id: scope.catalog_id, feed_id: scope.feed_id })).feeds[0]!;
   }
   async schema(value: unknown) {
     const input = catalogProductSchema.parse(value), { operation, ...scope } = input, parent = await this.authorizeParent(scope), type = kind.parse(parent.catalog_type);
@@ -92,9 +84,7 @@ export class TikTokCatalogProductAuthoring {
       const source = { media_id: asset.media_id, expected_sha256: asset.expected_sha256 }, cacheKey = `${asset.media_id}:${asset.expected_sha256}:${options.contentTypes.join(',')}`;
       let url = resolved.get(cacheKey);
       if (!url) {
-        let file;
-        try { file = await this.media!.read(source, options); } catch { throw new AdportError('INVALID_INPUT', 'Adport media bytes/checksum verification failed. Refresh the immutable media reference before previewing.'); }
-        verifyMedia(file.bytes, file.name, asset.expected_sha256, { ...options, contentType: file.contentType });
+        try { await this.media!.read(source, options); } catch { throw new AdportError('INVALID_INPUT', 'Adport media bytes/checksum verification failed. Refresh the immutable media reference before previewing.'); }
         url = `https://adport.invalid/media/${asset.media_id}/${asset.expected_sha256}`;
         if (mint) {
           let grant;
@@ -148,7 +138,7 @@ export class TikTokCatalogProductAuthoring {
       notes: ['Exact native product IDs verified in this catalog. This is not a complete catalog inventory.', 'Source URLs are represented by origin/fingerprint; native omitted fields remain unavailable. Volatile audit/delivery fields are excluded from the snapshot.', 'Product feed membership is checked by TikTok when processing the submission; a selected feed is not proof that every product belongs to it.'],
     };
   }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan> {
     if (op.provider !== 'tiktok' || !this.supports(op.tool)) throw new AdportError('INVALID_INPUT', 'Unsupported TikTok product operation.');
     const upload = op.tool === 'tiktok_upsert_catalog_products', remove = op.tool === 'tiktok_delete_catalog_products';
     if (op.kind !== (remove ? 'remove' : 'update')) throw new AdportError('INVALID_INPUT', 'TikTok product operation kind differs.');

@@ -1,4 +1,4 @@
-import { AdportError, BROWSER_DATA, LocalMediaResolver, collectConversions, conversionIdentity, conversionIds, conversionInput, conversionNames, conversionPreview, conversionText, guardedWriteTool, sendConversions, type AnyToolDefinition, type Conversion, type ConversionPayload, type ConversionPlatform, type MediaResolver, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, BROWSER_DATA, LocalMediaResolver, collectConversions, conversionIdentity, conversionIds, conversionInput, conversionNames, conversionPreview, conversionText, guardedWriteTool, sendConversions, type AnyToolDefinition, type Conversion, type ConversionPayload, type ConversionPlatform, type MediaResolver, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import type { GravityClient } from './client.js';
 import type { GravityAdvertiser } from './schemas.js';
@@ -17,13 +17,8 @@ const input = conversionInput(platform, {
 });
 type Input = ConversionPayload & { event_source: keyof typeof WHERE; test_event_code?: string };
 
-const CURRENCIES = new Set(Intl.supportedValuesOf('currency'));
-function problem(now: number, { at, value, currency, customer }: Conversion): string | undefined {
-  if (at > now + 60_000) return 'in the future';
+function problem({ customer }: Conversion): string | undefined {
   if (!Object.keys(customer).length) return 'without an email, phone, click ID or other data to match a person';
-  // Gravity would read an amount without a currency as US dollars.
-  if (value !== undefined && !currency) return 'with a value but no currency';
-  if (currency && !CURRENCIES.has(currency)) return `in a currency that does not exist (${currency})`;
   return undefined;
 }
 
@@ -37,10 +32,10 @@ function wire({ name, at, value, currency, order_id, content_ids, url, customer:
 }
 
 /** Requests, limits and answers follow Gravity's page "Track conversions", read on 2026-12-25. */
-export async function planGravityEvents(op: WriteOperation, { client, advertiser, media = new LocalMediaResolver(), timeZone }: { client: Partial<Pick<GravityClient, 'events'>>; advertiser: GravityAdvertiser; media?: MediaResolver; timeZone: string }): Promise<Omit<WritePreview, 'serverValidated'> & { execute(): Promise<WriteResult> }> {
+export async function planGravityEvents(op: WriteOperation, { client, advertiser, media = new LocalMediaResolver(), timeZone }: { client: Partial<Pick<GravityClient, 'events'>>; advertiser: GravityAdvertiser; media?: MediaResolver; timeZone: string }): Promise<WritePlan<WriteResult>> {
   if (!client.events) throw new AdportError('INVALID_INPUT', 'Gravity takes conversions only with an API key, not with a Gravity login. Connect Gravity with an API key that has the conversions scope.');
   const payload = op.payload as unknown as Input, { event_source: where, test_event_code: test } = payload, account = advertiser.advertiser_id, now = Date.now();
-  const collected = await collectConversions(platform, payload, { media, timeZone, now, problem: event => problem(now, event) }), { found } = collected;
+  const collected = await collectConversions(platform, payload, { media, timeZone, now, problem }), { found } = collected;
   const ids = conversionIds(found, conversionIdentity), events = found.map((event, index) => wire(event, ids[index]!, where));
   const preview = conversionPreview(platform, { account, sourceId: account, source: advertiser.name || account, place: 'account', timeZone, collected, settings: `; ${where}${test ? `; test code ${test}` : ''}`,
     fields: [{ label: 'Where', after: WHERE[where] }, ...(test ? [{ label: 'Test code', after: test }] : [])] });

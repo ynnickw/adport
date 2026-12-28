@@ -66,14 +66,6 @@ async function checkoutUrl(plan: PlanId, interval: BillingInterval, projectId?: 
   return url;
 }
 
-export async function startSubscription(plan: PlanId, interval: BillingInterval): Promise<void> {
-  redirect(await checkoutUrl(plan, interval));
-}
-
-export async function startSubscriptionForm(plan: PlanId, interval: BillingInterval, _state: BillingActionState, _form: FormData): Promise<BillingActionState> {
-  return startProjectSubscriptionForm(undefined, plan, interval, _state, _form);
-}
-
 export async function startProjectSubscriptionForm(projectId: string | undefined, plan: PlanId, interval: BillingInterval, _state: BillingActionState, _form: FormData): Promise<BillingActionState> {
   let url: string;
   try { url = await checkoutUrl(plan, interval, projectId); }
@@ -92,14 +84,6 @@ async function billingPortalUrl(projectId?: string): Promise<string> {
     return_url: new URL('/dashboard/billing', env().ADPORT_CLOUD_BASE_URL).toString(),
   });
   return portal.url;
-}
-
-export async function openBillingPortal(): Promise<void> {
-  redirect(await billingPortalUrl());
-}
-
-export async function openBillingPortalForm(_state: BillingActionState, _form: FormData): Promise<BillingActionState> {
-  return openProjectBillingPortalForm(undefined, _state, _form);
 }
 
 export async function openProjectBillingPortalForm(projectId: string | undefined, _state: BillingActionState, _form: FormData): Promise<BillingActionState> {

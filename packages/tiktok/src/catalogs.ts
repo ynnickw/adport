@@ -1,32 +1,25 @@
-import { createHash } from 'node:crypto';
-import { AdportError, type MediaResolver, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, canonicalHash, canonicalJson as canonical, type MediaResolver, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
-import { catalogAccessChange, catalogInput, catalogRename } from './catalog-tools.js';
+import { catalogAccessChange, catalogRename } from './catalog-tools.js';
 import { creationScope, migrationScope, catalogScopeKey, requireCatalogAccess, type TikTokCatalogAccessStore, type TikTokCatalogScope } from './catalog-access.js';
 import type { TikTokClient } from './client.js';
 import { TikTokCatalogProductSets } from './catalog-product-sets.js';
 import { TikTokCatalogFeeds } from './catalog-feeds.js';
 import { TikTokCatalogProducts } from './catalog-products.js';
 import { TikTokCatalogProductAuthoring } from './catalog-product-authoring.js';
-import { catalogPermissionSnapshot } from './catalog-schema.js';
+import { catalogFailure, catalogInput, catalogPermissionSnapshot } from './catalog-schema.js';
 import { TikTokCatalogLifecycle } from './catalog-lifecycle.js';
 import { TikTokCatalogMigration } from './catalog-migration.js';
 import { TikTokCatalogVideos } from './catalog-videos.js';
 import { TikTokCatalogEventSources } from './catalog-event-sources.js';
 
-type Row = Record<string, unknown>;
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<string[]> };
 const id = z.string().regex(/^\d{1,30}$/);
 const nativeCatalog = z.looseObject({ catalog_id: id, catalog_name: z.string(), catalog_type: z.string(), bc_info: z.looseObject({ bc_id: id, bc_name: z.string().optional() }), catalog_conf: z.record(z.string(), z.unknown()) });
 type Catalog = z.infer<typeof nativeCatalog>;
-const canonical = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
 const config = (value: Catalog) => ({ catalog_id: value.catalog_id, catalog_name: value.catalog_name, catalog_type: value.catalog_type, bc_id: value.bc_info.bc_id, catalog_conf: value.catalog_conf });
-const configurationHash = (account: string, value: Catalog) => createHash('sha256').update(canonical({ account_id: account, ...config(value) })).digest('hex');
+const configurationHash = (account: string, value: Catalog) => canonicalHash({ account_id: account, ...config(value) });
 const scopeOf = (input: { account_id: string; bc_id: string; catalog_id: string }): TikTokCatalogScope => ({ accountId: input.account_id, businessId: input.bc_id, resourceId: input.catalog_id, kind: 'catalog' });
-const nativeError = (error: unknown) => {
-  const details = error instanceof AdportError && error.details && typeof error.details === 'object' ? error.details as Row : {};
-  return new AdportError('PROVIDER_ERROR', 'TikTok catalog request failed. Check the token’s Business Center/catalog permissions and native API eligibility. No request was retried.', { ...(Number.isInteger(details.code) ? { provider_code: details.code } : {}), ...(typeof details.request_id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(details.request_id) ? { request_id: details.request_id } : {}) });
-};
+const nativeError = (error: unknown) => catalogFailure(error, 'TikTok catalog request failed. Check the token’s Business Center/catalog permissions and native API eligibility. No request was retried.');
 
 /** Account scope and catalog-resource scope are independent authorization checks. */
 export class TikTokCatalogService {
@@ -81,7 +74,7 @@ export class TikTokCatalogService {
     const catalog = await this.native(input), data = { ...catalog, configuration_hash: configurationHash(input.account_id, catalog) };
     return { catalog: data, records: [{ id: catalog.catalog_id, name: catalog.catalog_name, native_ad_eligibility: catalog.ad_creation_eligible ?? 'Not reported', type: catalog.catalog_type, business_center: catalog.bc_info.bc_name ?? input.bc_id, currency: catalog.catalog_conf.currency ?? 'Not reported', country: catalog.catalog_conf.country ?? 'Not reported' }] };
   }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan> {
     if (op.tool === 'tiktok_migrate_catalog') return this.migration.plan(op);
     if (['tiktok_create_catalog', 'tiktok_delete_catalog'].includes(op.tool)) return this.lifecycle.plan(op);
     if (['tiktok_bind_catalog_event_sources', 'tiktok_unbind_catalog_event_sources'].includes(op.tool)) return this.eventSources.plan(op);

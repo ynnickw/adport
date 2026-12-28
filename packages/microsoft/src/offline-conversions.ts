@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { AdportError, guardedWriteTool, type AnyToolDefinition, type WriteOperation } from '@adport/core';
+import { AdportError, canonicalHash as digest, guardedWriteTool, isRecord as record, type AnyToolDefinition, type WriteOperation } from '@adport/core';
 import { offlineAdjustments, offlineTimeTicks, offlineUpload } from './offline-conversion-schemas.js';
 import { MicrosoftNativeService, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
 import type { MicrosoftAdsClient, RequestScope } from './client.js';
@@ -7,9 +6,6 @@ import type { MicrosoftConversionService } from './conversions.js';
 import type { MicrosoftAdsProvider } from './provider.js';
 
 export const MICROSOFT_OFFLINE_CONVERSION_WRITES = new Set(['microsoft_upload_offline_conversions', 'microsoft_upload_offline_conversion_adjustments']);
-const record = (value: unknown): value is Row => value !== null && typeof value === 'object' && !Array.isArray(value);
-const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical) : record(value) ? Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)])) : value;
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
 const wireFields = { microsoft_click_id: 'MicrosoftClickId', hashed_email_address: 'HashedEmailAddress', hashed_phone_number: 'HashedPhoneNumber', conversion_time: 'ConversionTime', conversion_value: 'ConversionValue', conversion_currency_code: 'ConversionCurrencyCode', external_attribution_credit: 'ExternalAttributionCredit', external_attribution_model: 'ExternalAttributionModel', adjustment_time: 'AdjustmentTime', adjustment_type: 'AdjustmentType', adjustment_value: 'AdjustmentValue', adjustment_currency_code: 'AdjustmentCurrencyCode' } as const;
 const notes = [
   'This is a local preview. Microsoft has no dry run for offline imports or adjustments; no event is sent until apply.',

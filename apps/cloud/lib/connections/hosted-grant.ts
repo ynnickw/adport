@@ -11,19 +11,22 @@ const tokenResponse = z.object({
   token_type: z.string().refine(value => value.toLowerCase() === 'bearer'),
   access_token: z.string().min(1).max(32768), refresh_token: z.string().min(1).max(32768).optional(),
   expires_in: z.number().int().positive(), scope: z.string().optional(),
+  // PostHog only: the projects the user picked at consent.
+  scoped_teams: z.array(z.number().int().positive()).max(1000).optional(),
 });
 
-export async function requestGrantTokens(url: string, body: URLSearchParams, send: TokenFetch) {
+export async function requestGrantTokens(url: string, body: URLSearchParams, send: TokenFetch, label = 'The provider') {
   const response = await send(url, { method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(12_000),
     headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' } });
-  if (!response.ok) throw new Error('The provider declined the OAuth token request. Reconnect to renew access.');
+  if (!response.ok) throw new Error(`${label} declined the OAuth token request. Reconnect to renew access.`);
   const parsed = tokenResponse.safeParse(await response.json().catch(() => undefined));
-  if (!parsed.success) throw new Error('The provider returned an invalid OAuth token response.');
+  if (!parsed.success) throw new Error(`${label} returned an invalid OAuth token response.`);
   const token = parsed.data;
   const refreshToken = token.refresh_token ?? body.get('refresh_token');
   if (!refreshToken) throw new Error('Enable refresh tokens for this OAuth application and reconnect.');
   return { accessToken: token.access_token, refreshToken, expiresAt: Math.floor(Date.now() / 1000) + token.expires_in,
-    scopes: token.scope === undefined ? undefined : token.scope.split(/\s+/).filter(Boolean) };
+    scopes: token.scope === undefined ? undefined : token.scope.split(/\s+/).filter(Boolean),
+    ...(token.scoped_teams ? { projectIds: token.scoped_teams.map(String) } : {}) };
 }
 
 type GrantTokens = Pick<HostedOAuthGrant, 'accessToken' | 'refreshToken' | 'expiresAt'>;

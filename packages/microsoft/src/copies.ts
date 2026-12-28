@@ -1,7 +1,7 @@
-import { AdportError, type CopyInto, type CopyLevel, type CopySource, type CopyTarget } from '@adport/core';
+import { AdportError, asRecord as object, invalid, type CopyInto, type CopyLevel, type CopySource, type CopyTarget } from '@adport/core';
 import { microsoftAdTypes } from './child-tools.js';
 import type { MicrosoftAdsClient } from './client.js';
-import { MicrosoftNativeService, microsoftId, microsoftNativeId as nativeId, microsoftRow as row, microsoftRows, type MicrosoftRow as Row } from './native.js';
+import { MicrosoftNativeService, microsoftId, microsoftNativeId as nativeId, microsoftReadDate as day, microsoftRow as row, microsoftRows, microsoftWireDate as wire, type MicrosoftRow as Row } from './native.js';
 
 type Parent = 'Campaign' | 'AdGroup';
 /** One request that fills the new campaign or ad group. The ID of the new object goes into each item, or once beside them. */
@@ -9,10 +9,8 @@ interface Part { what: string; path: string; list: string; items: Row[]; atOnce:
 type Source = CopySource & { unsupported?: string };
 type Service = ConstructorParameters<typeof MicrosoftNativeService>;
 
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
 /** Microsoft puts null into a list for an ID that has nothing. */
 const rows = (value: unknown) => microsoftRows(Array.isArray(value) ? value.filter(item => item !== null) : value);
-const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const amount = (value: unknown) => Number(object(value).Amount ?? 0);
 const micros = (value: number) => Math.round(value * 1_000_000);
 const words = (name: string) => name.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
@@ -70,7 +68,7 @@ const AUDIENCES = ['CustomAudience', 'InMarketAudience', 'ProductAudience', 'Rem
 const EXTENSIONS = ['Action', 'App', 'Call', 'Callout', 'Disclaimer', 'FilterLink', 'Flyer', 'Image', 'Location', 'Logo', 'Price', 'Promotion', 'Review', 'Sitelink', 'StructuredSnippet', 'Video'].map(type => `${type}AdExtension`).join(', ');
 /** The list that proves the account leaves these campaigns out. */
 const UNKNOWN = 'This campaign was not found in the account, or it was deleted. A campaign with a lifetime budget or with manual CPM or CPV bids can only be copied in Microsoft Advertising.';
-const LIVE = ['Active', 'Paused', 'Expired'], NO_END_YEAR = 2050, NAME_LENGTH = { campaign: 128, ad_group: 256 }, TOO_MANY = 'This ad group has more product groups than one copy can take. Copy it in Microsoft Advertising.';
+const LIVE = ['Active', 'Paused', 'Expired'], NAME_LENGTH = { campaign: 128, ad_group: 256 }, TOO_MANY = 'This ad group has more product groups than one copy can take. Copy it in Microsoft Advertising.';
 
 /** Reads run side by side, but Microsoft limits the calls per minute. */
 async function together<T>(tasks: Array<() => Promise<T>>, width = 5): Promise<T[]> {
@@ -83,14 +81,8 @@ const missing = (error: unknown) => {
   const errors = error instanceof AdportError ? object(error.details).errors : undefined;
   return Array.isArray(errors) && errors.length > 0 && errors.every(value => /Invalid\w*Id$/.test(String(object(value).ErrorCode ?? '')));
 };
-const day = (value: unknown): string | undefined => {
-  if (typeof value === 'string') return Number(value.slice(0, 4)) < NO_END_YEAR ? value.slice(0, 10) : undefined;
-  const { Day, Month, Year } = object(value);
-  return Day && Month && Year && Number(Year) < NO_END_YEAR ? `${Year}-${String(Month).padStart(2, '0')}-${String(Day).padStart(2, '0')}` : undefined;
-};
 /** Microsoft keeps whole days. The day counts as it was written, and midnight ends the day before. */
 const written = (iso: string, end: boolean) => end && /T00:00(:00(\.0+)?)?(?=[Z+-]|$)/.test(iso) ? new Date(Date.parse(`${iso.slice(0, 10)}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10) : iso.slice(0, 10);
-const wire = (date: string) => { const [Year, Month, Day] = date.split('-').map(Number); return { Day, Month, Year }; };
 const DAYS = 'Microsoft counts dates in whole days of the time zone of the campaign.';
 const schedule = (value: Row) => { const start = day(value.StartDate), end = day(value.EndDate); return { ...(start ? { start: `${start}T00:00:00Z` } : {}), end: end ? `${end}T23:59:59Z` : null }; };
 

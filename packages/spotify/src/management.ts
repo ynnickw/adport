@@ -1,4 +1,4 @@
-import { AdportError, operationSummary, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, operationSummary, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import type { SpotifyAdsClient } from './client.js';
 import type { SpotifyCreativeService } from './creatives.js';
@@ -6,15 +6,12 @@ import { createAudience, createLookalike, createReport, deleteAudience, updateAu
 import { spotifyId } from './schemas.js';
 
 type Row = Record<string, unknown>;
-interface Plan extends Omit<WritePreview, 'serverValidated'> { execute: () => Promise<string[]> }
-const object = z.record(z.string(), z.unknown());
 const audienceSchema = z.looseObject({ id: spotifyId, type: z.enum(['CUSTOM', 'LOOKALIKE']), name: z.string() });
-function query(input: Row) { const params = new URLSearchParams(); for (const [key, value] of Object.entries(input)) if (value !== undefined) { if (Array.isArray(value)) value.forEach(item => params.append(key, String(item))); else params.set(key, String(value)); } return params; }
 
 export class SpotifyManagementService {
   constructor(private readonly client: SpotifyAdsClient, private readonly creatives: SpotifyCreativeService) {}
   private base(account: string) { return `ad_accounts/${spotifyId.parse(account)}`; }
-  async read(input: { account_id: string } & Row, path: string) { const { account_id, ...params } = input; return this.client.get(`${this.base(account_id)}/${path}`, object, query(params)); }
+  async read(input: { account_id: string } & Row, path: string) { const { account_id, ...params } = input; return this.creatives.read(account_id, path, params); }
   async audiences(input: { account_id: string; limit: number; offset: number } & Row) { const { account_id: _account, limit: _limit, offset: _offset, ...params } = input; return this.creatives.page(input, 'audiences', 'audiences', params); }
   async insights(input: { account_id: string; ad_set_id: string } & Row) {
     const { ad_set_id, ...params } = input;
@@ -31,7 +28,7 @@ export class SpotifyManagementService {
     const data = z.looseObject({ datasets: z.array(z.looseObject({ id: spotifyId })), paging: z.looseObject({ total_results: z.number().int().nonnegative(), offset: z.number().int().nonnegative() }).optional() }).parse(result);
     return { ...data, truncated: data.paging ? data.paging.offset + data.datasets.length < data.paging.total_results : data.datasets.length === input.limit };
   }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan> {
     const base = this.base(op.accountId);
     let path: string, method: 'POST' | 'PATCH' = 'POST', body: Row, expected: string | undefined, name: unknown;
     switch (op.tool) {

@@ -1,5 +1,6 @@
 import { AdportError } from '@adport/core';
 import { createXSigner, type XAdsCredentials } from './client.js';
+import { readLimited } from './limited-body.js';
 
 type App = Pick<XAdsCredentials, 'consumerKey' | 'consumerSecret'>;
 export interface XUserTokens { accessToken: string; accessTokenSecret: string }
@@ -18,20 +19,9 @@ function requireValues(...values: unknown[]): void {
 function failure(message: string): AdportError { return new AdportError('PROVIDER_ERROR', `x: ${message}`); }
 
 async function textBody(response: Response): Promise<string> {
-  const reader = response.body?.getReader();
-  if (!reader) throw failure('empty OAuth response');
-  const chunks: Uint8Array[] = []; let length = 0;
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      length += value.byteLength;
-      if (length > LIMIT) { await reader.cancel(); throw failure('OAuth response exceeded size limit'); }
-      chunks.push(value);
-    }
-    return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
-  } catch { throw failure('invalid or oversized OAuth response'); }
-  finally { reader.releaseLock(); }
+  if (!response.body) throw failure('empty OAuth response');
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(await readLimited(response.body, LIMIT)); }
+  catch { throw failure('invalid or oversized OAuth response'); }
 }
 
 async function sendSigned(app: App, url: string, parameters: Record<string, string>, token: { key: string; secret: string } | undefined, fetchImpl: typeof fetch): Promise<Response> {

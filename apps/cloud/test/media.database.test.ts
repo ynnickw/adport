@@ -2,8 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import sharp from 'sharp';
 import postgres from 'postgres';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { db, closeDbForTests } from '@/lib/db';
+import { admin, createTestUser, describeDatabase } from './fixtures/supabase';
 import { cleanupDeletedProjectMedia, ProjectMediaLibrary } from '@/lib/media/media';
 import { resolveMembership } from '@/lib/repository';
 import { PostgresAuditStore, PostgresPendingStore } from '@/lib/repository';
@@ -11,9 +12,7 @@ import { AdportError, createContext, DEFAULT_POLICY, MEDIA_UPLOAD_PART_BYTES, Po
 import { createMcpServer } from '@adport/mcp';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 
-const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 describeDatabase('project media signed-upload boundary', () => {
-  const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
   const anonymous = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
   const users: string[] = [], projects: string[] = [];
   let owner: ProjectMediaLibrary, other: ProjectMediaLibrary;
@@ -22,9 +21,8 @@ describeDatabase('project media signed-upload boundary', () => {
   beforeAll(async () => {
     if (!['localhost', '127.0.0.1'].includes(new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname)) throw new Error('Media integration tests require local Supabase.');
     for (let index = 0; index < 3; index++) {
-      const result = await admin.auth.admin.createUser({ email: `media-${randomUUID()}@example.test`, password: 'Local-Media-Test-Passw0rd!', email_confirm: true });
-      if (result.error || !result.data.user) throw result.error ?? new Error('User creation failed');
-      users.push(result.data.user.id); projects.push((await resolveMembership(result.data.user.id)).organizationId);
+      const { id } = await createTestUser('media');
+      users.push(id); projects.push((await resolveMembership(id)).organizationId);
     }
     owner = new ProjectMediaLibrary({ organizationId: projects[0]!, userId: users[0]!, role: 'owner', scopes: ['tools:read', 'tools:write'] });
     other = new ProjectMediaLibrary({ organizationId: projects[1]!, userId: users[1]!, role: 'owner', scopes: ['tools:read', 'tools:write'] });
@@ -313,6 +311,7 @@ describeDatabase('project media signed-upload boundary', () => {
     const metadata = { name: 'mcp-parts.mp4', content_type: 'video/mp4', byte_length: video.length, sha256: checksum };
     try {
       const prepared = await approve('media_prepare_upload', metadata), media_id = prepared.result.details.media_id;
+      expect(prepared.result.details).toMatchObject({ method: 'PUT', upload_url: expect.any(String), headers: { 'content-type': 'video/mp4', 'x-upsert': 'false' } });
       expect(prepared.result.details.mcp_upload).toMatchObject({ tool: 'media_upload_part', part_size: MEDIA_UPLOAD_PART_BYTES, part_count: 3 });
       const selected = { media_id, expected_sha256: checksum };
       const part = (index: number, source = video) => {

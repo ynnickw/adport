@@ -5,8 +5,7 @@ import { sessionPrincipal } from '@/lib/auth/principal';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
 import { enforceRateLimit, PostgresFindingsStore } from '@/lib/repository';
 import { ADMIN_APPROVAL_NOTE, mayApprove } from '@/lib/brief/access';
-import { env } from '@/lib/env';
-import { noStoreJson, refusedChange } from '@/lib/http';
+import { isSameOrigin, noStoreJson, refusedChange } from '@/lib/http';
 
 const finding = z.object({ id: z.string().min(1).max(1024), updatedAt: z.string().datetime() });
 const schema = z.discriminatedUnion('action', [
@@ -18,7 +17,7 @@ const schema = z.discriminatedUnion('action', [
 const fail = (error: string, status = 400) => noStoreJson({ error }, status);
 
 export async function POST(request: Request) {
-  if (request.headers.has('authorization') || request.headers.get('origin') !== new URL(env().ADPORT_CLOUD_BASE_URL).origin) return fail('Sign in to continue.', 403);
+  if (request.headers.has('authorization') || !isSameOrigin(request)) return fail('Sign in to continue.', 403);
   const project = z.uuid().safeParse(new URL(request.url).searchParams.get('projectId'));
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success || !project.success) return fail('Invalid request.');

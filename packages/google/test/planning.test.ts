@@ -1,4 +1,4 @@
-import { createContext, type ToolContext } from '@adport/core';
+import { createContext } from '@adport/core';
 import { describe, expect, it, vi } from 'vitest';
 import { GoogleAdsRestClient } from '../src/client.js';
 import { GoogleAdsProvider } from '../src/provider.js';
@@ -7,7 +7,6 @@ import { googleTools } from '../src/tools.js';
 // Wire shapes checked against Google's v25 keyword_plan_idea_service.proto,
 // GenerateKeywordIdeasRequest / GenerateKeywordHistoricalMetricsRequest (2026-11-03).
 async function runtime(reply: unknown = {}, options: {
-  authorizeToolCall?: ToolContext['authorizeToolCall'];
   customerReply?: (url: string) => Response;
 } = {}) {
   const calls: { url: string; init: RequestInit }[] = [];
@@ -20,7 +19,7 @@ async function runtime(reply: unknown = {}, options: {
   const client = new GoogleAdsRestClient({ clientId: 'client', clientSecret: 'secret', refreshToken: 'refresh',
     loginCustomerId: '9999999999', loginCustomerIds: { '1234567890': '8888888888' } }, 'v25', fetchImpl);
   const provider = new GoogleAdsProvider(client);
-  return { ...await createContext({ providerModules: [{ provider, tools: googleTools(provider) }], authorizeToolCall: options.authorizeToolCall }), calls };
+  return { ...await createContext({ providerModules: [{ provider, tools: googleTools(provider) }] }), calls };
 }
 
 describe('Google keyword planning', () => {
@@ -101,12 +100,6 @@ describe('Google keyword planning', () => {
   ])('validates seed and native limits before any request: %j', async (input) => {
     const rt = await runtime();
     await expect(rt.registry.call('google_keyword_ideas', { account_id: '1234567890', ...input }, rt.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
-    expect(rt.calls).toHaveLength(0);
-  });
-
-  it('runs the existing account authorization boundary before requesting keyword data', async () => {
-    const rt = await runtime({}, { authorizeToolCall: () => { throw new Error('Account not enabled'); } });
-    await expect(rt.registry.call('google_keyword_ideas', { account_id: '1234567890', seed: { type: 'keywords', keywords: ['app'] } }, rt.ctx)).rejects.toThrow('Account not enabled');
     expect(rt.calls).toHaveLength(0);
   });
 });

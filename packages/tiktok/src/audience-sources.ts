@@ -1,9 +1,8 @@
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { AdportError } from '@adport/core';
+import { AdportError, canonicalHash as digest } from '@adport/core';
 import type { TikTokClient } from './client.js';
 import { audienceNativeId } from './custom-audience-schemas.js';
-import { audienceSourceList, audienceIdentityList, audienceRuleContext, ruleSelection } from './audience-authoring-schemas.js';
+import { audienceSourceList, audienceIdentityList, audienceRuleContext } from './audience-authoring-schemas.js';
 import { nativeListComplete } from './pagination.js';
 import { audienceReadFailure } from './custom-audiences.js';
 import { withoutNulls } from './profiles.js';
@@ -12,8 +11,6 @@ type Input = z.infer<typeof audienceSourceList>;
 type Source = { id: string; name: string; eligible: boolean; configuration: Record<string, unknown> };
 const opaque = z.string().min(1).max(128).regex(/^[^\x00-\x1f\x7f]+$/), native = z.union([opaque, z.number().int().positive().safe()]).transform(String);
 const pageInfo = z.object({ page: z.number().int().positive().safe(), page_size: z.number().int().positive().safe(), total_page: z.number().int().nonnegative().safe().optional(), total_number: z.number().int().nonnegative().safe().optional() });
-const canonical = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
-const digest = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex');
 const invalid = () => new AdportError('PROVIDER_ERROR', 'TikTok audience source scope, identity, response or pagination could not be verified.');
 const cursorSchema = z.object({ selection: z.string(), page: z.number().int().positive().safe().optional(), timestamp: z.string().regex(/^\d+$/).optional(), offset: z.number().int().nonnegative().max(5000).optional(), snapshot: z.string().optional() }).strict();
 const encode = (value: z.infer<typeof cursorSchema>) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -88,7 +85,7 @@ export class TikTokAudienceSources {
   }
   private unique(rows: Source[]) { if (new Set(rows.map(row => row.id)).size !== rows.length) throw invalid(); }
   async context(value: unknown) {
-    const input = audienceRuleContext.parse(value), selection = ruleSelection(input), rules = [...input.rule_spec.inclusion_rule_set.rules, ...(input.rule_spec.exclusion_rule_set?.rules ?? [])], ids = [...new Set(rules.flatMap(row => row.event_source_ids ?? []))], all = rules.some(row => !row.event_source_ids), selected = new Map<string, Source>();
+    const input = audienceRuleContext.parse(value), { account_id: _account, ...selection } = input, rules = [...input.rule_spec.inclusion_rule_set.rules, ...(input.rule_spec.exclusion_rule_set?.rules ?? [])], ids = [...new Set(rules.flatMap(row => row.event_source_ids ?? []))], all = rules.some(row => !row.event_source_ids), selected = new Map<string, Source>();
     if (all) { await this.account(input.account_id);selected.set('ALL:' + input.account_id, { id: 'ALL:' + input.account_id, name: 'All current/future available advertiser ' + (input.audience_type === 'LEAD_GENERATION' ? 'lead-form events' : 'ad-group events'), eligible: true, configuration: { advertiser_id: input.account_id, audience_type: input.audience_type, includes_future_available_sources: true } }); }
     if (ids.length) {
       let cursor: string | undefined;const seenCursors = new Set<string>(), seenIds = new Set<string>();let complete = false;

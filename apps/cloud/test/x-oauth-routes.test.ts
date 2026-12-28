@@ -86,9 +86,9 @@ describe('X hosted onboarding boundaries', () => {
     expect(JSON.stringify(mocks.audit.mock.calls)).not.toContain('tenant-token');
   });
 
-  it('does not exchange when the transaction rejects a foreign user', async () => {
+  it('does not exchange when the transaction is rejected', async () => {
     const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock);
-    mocks.consume.mockRejectedValue(new Error('foreign user'));
+    mocks.consume.mockRejectedValue(new Error('transaction rejected'));
     const response = await callback(returned(), context());
     expect(response.headers.get('location')).toContain('error=');
     expect(fetchMock).not.toHaveBeenCalled(); expect(mocks.stage).not.toHaveBeenCalled();

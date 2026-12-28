@@ -1,12 +1,10 @@
-import { createHash } from 'node:crypto';
-import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type ReviewField, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, asRecord as object, batches, canonicalHash as digest, defineTool, guardedWriteTool, type AnyToolDefinition, type ReviewField, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
-import { GoogleAdsRestClient, isGoogleAdsRejection, normalizeCustomerId } from './client.js';
+import { GoogleAdsRestClient, isGoogleAdsRejection, normalizeCustomerId, type Row } from './client.js';
 import type { GoogleConversionService } from './conversions.js';
+import type { WritePlan } from './experiments.js';
 import type { GoogleAdsProvider } from './provider.js';
 
-type Row = Record<string, unknown>;
-interface Plan extends Omit<WritePreview, 'serverValidated'> { execute(validateOnly: boolean): Promise<string[]>; resultDetails?: () => unknown }
 interface Goal { resourceName: string; id: string; name: string; status: string; conversionActions: string[] }
 interface Standard { resourceName: string; category: string; origin: string; biddable: boolean }
 interface CampaignGoals { campaign: Row; config: { resourceName: string; level: 'CUSTOMER' | 'CAMPAIGN'; goal: string | null }; standard: Standard[] }
@@ -28,12 +26,8 @@ const setGoal = z.object({ campaign_ids: campaignIds, expected_snapshot_hash: ha
   if (Array.isArray(value.standard_goals) && !unique(value.standard_goals.map(item => `${item.category}~${item.origin}`))) ctx.addIssue({ code: 'custom', message: 'Each category/origin pair can appear once' });
 });
 const goalFields = 'custom_conversion_goal.resource_name, custom_conversion_goal.id, custom_conversion_goal.name, custom_conversion_goal.status, custom_conversion_goal.conversion_actions';
-const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
-const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)])) : value;
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
 const words = (value: string) => { const text = value.toLowerCase().replace(/_/g, ' '); return text.charAt(0).toUpperCase() + text.slice(1); };
 const standardLabel = (row: { category: string; origin: string }) => `${words(row.category)} · ${words(row.origin)}`;
-const chunks = <T>(values: T[], size: number) => Array.from({ length: Math.ceil(values.length / size) }, (_, index) => values.slice(index * size, index * size + size));
 export const GOOGLE_CONVERSION_GOAL_WRITES = new Set(['google_create_custom_conversion_goal', 'google_set_campaign_conversion_goal']);
 
 /**
@@ -62,7 +56,7 @@ export class GoogleConversionGoalService {
   /** Resolves action resource names to native actions; unreturned resources stay unresolved. */
   private async actions(account: string, resources: string[]) {
     const found = new Map<string, Row>(), ids = [...new Set(resources.map(resource => resource.split('/').at(-1)!))];
-    for (const batch of chunks(ids, 100)) {
+    for (const batch of batches(ids, 100)) {
       const rows = await this.client.search(account, `SELECT conversion_action.resource_name, conversion_action.id, conversion_action.name, conversion_action.status, conversion_action.category, conversion_action.type FROM conversion_action WHERE conversion_action.id IN (${batch.join(',')}) LIMIT ${batch.length * 2 + 1}`, { maxRows: batch.length * 2 + 1 });
       for (const raw of rows) {
         const action = object(raw.conversionAction);
@@ -88,17 +82,11 @@ export class GoogleConversionGoalService {
     return { conversion_customer: context.conversion_customer, goals: page.map(goal => this.goalView(goal, actions)), truncated, ...(truncated ? { next_cursor: page.at(-1)!.id } : {}), ...(selected && current ? { campaigns: selected.map(campaignId => this.campaignView(current.campaigns.get(campaignId)!, referenced, actions)), snapshot_hash: current.snapshot_hash } : {}) };
   }
 
-  private async goalById(account: string, owners: Set<string>, goalId: string) {
-    id.parse(goalId);
-    const rows = await this.client.search(account, `SELECT ${goalFields} FROM custom_conversion_goal WHERE custom_conversion_goal.id = ${goalId} LIMIT 2`, { maxRows: 2 });
+  private async checkedGoal(account: string, owners: Set<string>, input: { custom_conversion_goal_id: string; expected_goal_hash: string }) {
+    const rows = await this.client.search(account, `SELECT ${goalFields} FROM custom_conversion_goal WHERE custom_conversion_goal.id = ${input.custom_conversion_goal_id} LIMIT 2`, { maxRows: 2 });
     if (rows.length !== 1) throw new AdportError('INVALID_INPUT', 'google: custom conversion goal was not returned by the selected account. Google lists the conversion customer\'s goals from client accounts, but a goal it does not return cannot be verified here; check the goal in Google Ads or select the account that owns it');
     const goal = this.goal(rows[0]!.customConversionGoal, owners);
-    if (goal.id !== goalId) throw new AdportError('PROVIDER_ERROR', 'google: custom conversion goal ID mismatch');
-    return goal;
-  }
-
-  private async checkedGoal(account: string, owners: Set<string>, input: { custom_conversion_goal_id: string; expected_goal_hash: string }) {
-    const goal = await this.goalById(account, owners, input.custom_conversion_goal_id);
+    if (goal.id !== input.custom_conversion_goal_id) throw new AdportError('PROVIDER_ERROR', 'google: custom conversion goal ID mismatch');
     if (digest(goal) !== input.expected_goal_hash) throw new AdportError('PENDING_MISMATCH', 'google: custom conversion goal changed; read google_custom_conversion_goals again and request a fresh preview');
     return goal;
   }
@@ -121,7 +109,7 @@ export class GoogleConversionGoalService {
       const goalOwner = typeof goal === 'string' ? goal.match(/^customers\/(\d{10})\/customConversionGoals\/[1-9]\d*$/)?.[1] : undefined;
       if (!entry || configured.has(campaignId) || config.resourceName !== `customers/${account}/conversionGoalCampaignConfigs/${campaignId}` || config.campaign !== entry.campaign.resourceName || !['CUSTOMER', 'CAMPAIGN'].includes(String(config.goalConfigLevel)) || (goal !== undefined && goal !== '' && (!goalOwner || !owners.has(goalOwner)))) throw new AdportError('PROVIDER_ERROR', 'google: campaign goal configuration has an invalid identity, level or custom goal');
       configured.add(campaignId);
-      entry.config = { resourceName: config.resourceName as string, level: config.goalConfigLevel as 'CUSTOMER' | 'CAMPAIGN', goal: typeof goal === 'string' && goal ? goal : null };
+      entry.config = { resourceName: config.resourceName, level: config.goalConfigLevel as 'CUSTOMER' | 'CAMPAIGN', goal: typeof goal === 'string' && goal ? goal : null };
     }
     if (configured.size !== ids.length) throw new AdportError('PROVIDER_ERROR', 'google: a campaign goal configuration was not returned');
     const standards = await this.client.search(account, `SELECT campaign_conversion_goal.resource_name, campaign_conversion_goal.campaign, campaign_conversion_goal.category, campaign_conversion_goal.origin, campaign_conversion_goal.biddable, campaign.id FROM campaign_conversion_goal WHERE campaign.id IN (${list}) LIMIT ${bound + 1}`, { maxRows: bound + 1 });
@@ -153,7 +141,7 @@ export class GoogleConversionGoalService {
 
   private async referencedGoals(account: string, owners: Set<string>, entries: CampaignGoals[]) {
     const resources = [...new Set(entries.filter(entry => entry.config.level === 'CAMPAIGN' && entry.config.goal).map(entry => entry.config.goal!))], found = new Map<string, Goal>();
-    for (const batch of chunks(resources.map(resource => resource.split('/').at(-1)!), 100)) {
+    for (const batch of batches(resources.map(resource => resource.split('/').at(-1)!), 100)) {
       const rows = await this.client.search(account, `SELECT ${goalFields} FROM custom_conversion_goal WHERE custom_conversion_goal.id IN (${batch.join(',')}) LIMIT ${batch.length * 2 + 1}`, { maxRows: batch.length * 2 + 1 });
       for (const row of rows) { const goal = this.goal(row.customConversionGoal, owners); if (resources.includes(goal.resourceName)) found.set(goal.resourceName, goal); }
     }
@@ -163,21 +151,18 @@ export class GoogleConversionGoalService {
   /** Every referenced action must be an enabled action visible from the selected customer. */
   private async enabledActions(account: string, owners: Set<string>, ids: string[]) {
     const found = new Map<string, Row>();
-    for (const batch of chunks(ids, 100)) {
-      const rows = await this.client.search(account, `SELECT conversion_action.resource_name, conversion_action.id, conversion_action.name, conversion_action.status, conversion_action.category FROM conversion_action WHERE conversion_action.id IN (${batch.join(',')}) LIMIT ${batch.length + 1}`, { maxRows: batch.length + 1 });
-      for (const raw of rows) {
-        const action = object(raw.conversionAction), match = typeof action.resourceName === 'string' ? action.resourceName.match(/^customers\/(\d{10})\/conversionActions\/([1-9]\d*)$/) : null;
-        if (!match || !owners.has(match[1]!) || match[2] !== action.id || !batch.includes(match[2]!) || found.has(match[2]!)) throw new AdportError('PROVIDER_ERROR', 'google: conversion action lookup returned an unexpected identity');
-        if (action.status !== 'ENABLED') throw new AdportError('INVALID_INPUT', `google: conversion action ${match[2]} is ${String(action.status)}; custom goals need enabled actions`);
-        found.set(match[2]!, action);
-      }
+    for (const action of (await this.actions(account, ids)).values()) {
+      const match = String(action.resourceName).match(/^customers\/(\d{10})\/conversionActions\/([1-9]\d*)$/);
+      if (!match || !owners.has(match[1]!)) throw new AdportError('PROVIDER_ERROR', 'google: conversion action lookup returned an unexpected identity');
+      if (action.status !== 'ENABLED') throw new AdportError('INVALID_INPUT', `google: conversion action ${match[2]} is ${String(action.status)}; custom goals need enabled actions`);
+      found.set(match[2]!, action);
     }
     const missing = ids.filter(value => !found.has(value));
     if (missing.length) throw new AdportError('INVALID_INPUT', `google: conversion actions not found in the selected account or its conversion customer: ${missing.join(', ')}`);
     return ids.map(value => found.get(value)!);
   }
 
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan> {
     const kind = op.tool === 'google_create_custom_conversion_goal' ? 'create' : 'update';
     if (op.provider !== 'google' || !GOOGLE_CONVERSION_GOAL_WRITES.has(op.tool) || op.kind !== kind) throw new AdportError('INVALID_INPUT', 'google: conversion goal operation kind mismatch');
     const account = normalizeCustomerId(op.accountId), context = await this.conversions.context(account), owners = this.owners(account, context.conversion_customer);
@@ -202,7 +187,7 @@ export class GoogleConversionGoalService {
     } };
   }
 
-  private async planCampaigns(account: string, owners: Set<string>, input: z.infer<typeof setGoal>): Promise<Plan> {
+  private async planCampaigns(account: string, owners: Set<string>, input: z.infer<typeof setGoal>): Promise<WritePlan> {
     const before = await this.campaignContext(account, input.campaign_ids, owners);
     if (before.snapshot_hash !== input.expected_snapshot_hash) throw new AdportError('PENDING_MISMATCH', 'google: campaign goal configuration changed; read google_custom_conversion_goals with the same campaign_ids and preview again');
     const entries = input.campaign_ids.map(campaignId => before.campaigns.get(campaignId)!);

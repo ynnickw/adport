@@ -30,7 +30,7 @@ export function routeMcpProjects(runtime: AdportRuntime, principal: TenantPrinci
       if (!project) throw new AdportError('POLICY_VIOLATION', 'This connection does not have access to that project. Use projects_list to see available projects.');
       // Do not carry a role or plan filtered scope from a different project.
       const target = await projectRead(applyPlanToPrincipal({
-        ...principal, organizationId: project.id, role: undefined, entitlement: undefined,
+        ...principal, organizationId: project.id, role: undefined,
         scopes: principal.grantedScopes ?? principal.scopes,
       }));
       const scope = tool.annotations.readOnly ? 'tools:read' : 'tools:write';

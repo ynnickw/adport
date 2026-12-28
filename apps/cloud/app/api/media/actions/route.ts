@@ -3,24 +3,21 @@ import { z } from 'zod';
 import { sessionPrincipal, requireScope } from '@/lib/auth/principal';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
 import { enforceRateLimit } from '@/lib/repository';
-import { env } from '@/lib/env';
-import { apiError, HttpError, noStoreJson } from '@/lib/http';
+import { apiError, HttpError, isSameOrigin, noStoreJson, readLimited } from '@/lib/http';
 
 const tools = new Set(['media_get', 'media_update_metadata', 'media_delete']);
 const inputSchema = z.object({ tool: z.string().refine(value => tools.has(value)), arguments: z.record(z.string(), z.unknown()) }).strict();
 export async function POST(request: Request) {
   try {
-    if (request.headers.get('origin') !== new URL(env().ADPORT_CLOUD_BASE_URL).origin) throw new HttpError('Invalid request origin.', 403);
+    if (!isSameOrigin(request)) throw new HttpError('Invalid request origin.', 403);
     const projectId = new URL(request.url).searchParams.get('project_id');
     if (!z.string().uuid().safeParse(projectId).success) throw new HttpError('Choose a project.', 400);
     const principal = await sessionPrincipal(projectId!);
     if (!await enforceRateLimit(`media-action:${principal.userId}:${principal.organizationId}`, 120)) throw new HttpError('Too many library actions. Try again shortly.', 429);
-    const reader = request.body?.getReader(); if (!reader) throw new HttpError('A library action is required.', 400);
-    const chunks: Uint8Array[] = []; let size = 0;
-    try {
-      while (true) { const next = await reader.read(); if (next.done) break; size += next.value.byteLength; if (size > 32_768) { await reader.cancel(); throw new HttpError('Library action is too large.', 413); } chunks.push(next.value); }
-    } finally { reader.releaseLock(); }
-    const parsed = inputSchema.safeParse(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+    if (!request.body) throw new HttpError('A library action is required.', 400);
+    const bytes = await readLimited(request.body, 32_768);
+    if (!bytes) throw new HttpError('Library action is too large.', 413);
+    const parsed = inputSchema.safeParse(JSON.parse(bytes.toString('utf8')));
     if (!parsed.success) throw new HttpError('Choose a supported library action.', 400);
     const runtime = await createTenantRuntime(principal), definition = runtime.registry.get(parsed.data.tool);
     requireScope(principal, definition.annotations.readOnly ? 'tools:read' : 'tools:write');

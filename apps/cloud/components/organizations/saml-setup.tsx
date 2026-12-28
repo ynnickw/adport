@@ -6,6 +6,7 @@ import { SiOkta } from 'react-icons/si';
 import { MicrosoftIcon } from '@/components/auth/microsoft-icon';
 import { GoogleIcon } from '@/components/auth/google-icon';
 import { Button, Input } from '@/components/ui/controls';
+import { CopyButton } from '@/components/ui/copy-button';
 import { Dialog } from '@/components/ui/dialog';
 
 const providers = [
@@ -20,16 +21,9 @@ const providers = [
 ];
 
 function CopyValue({ label, value }: { label: string; value: string }) {
-  const [status, setStatus] = useState('');
-  async function copy() {
-    try { await navigator.clipboard.writeText(value); setStatus('Copied'); }
-    catch { setStatus('Select the URL to copy it manually.'); }
-    setTimeout(() => setStatus(''), 2200);
-  }
   return <div className="saml-value">
     <span>{label}</span>
-    <div><code>{value}</code><Button type="button" className="icon-button" onClick={copy} aria-label={'Copy ' + label}>{status === 'Copied' ? <PiCheck /> : <PiCopy />}</Button></div>
-    <span role="status">{status}</span>
+    <div><code>{value}</code><CopyButton value={value} label={'Copy ' + label} caption={<PiCopy aria-hidden />} /></div>
   </div>;
 }
 

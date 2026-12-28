@@ -1,20 +1,15 @@
-import { createHash } from 'node:crypto';
-import { AdportError, type Creative, type ReviewField, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, canonicalHash as hash, type Creative, type ReviewField, type WriteGuard, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
+import { completeInventory, existingPools, pageState, reportedIds } from './association-inventory.js';
 import type { XParams } from './client.js';
 import type { XCreativeService } from './creatives.js';
 import type { XAdsEntities } from './entities.js';
-import type { XPostService } from './posts.js';
+import { equal, sourceConfig, type XPostService } from './posts.js';
 import { xId } from './schemas.js';
 import { snowflake } from './creative-tools.js';
-import { createScheduled, createScheduledPromotion, deleteScheduled, deleteScheduledPromotion, nativeScheduled, nativeScheduledPromotion, scheduledFields, scheduledList, scheduledPromotionList, scheduledPromotionSelection, updateScheduled, type ScheduledPost, type ScheduledPromotion } from './scheduled-schemas.js';
+import { createScheduled, createScheduledPromotion, deleteScheduled, deleteScheduledPromotion, nativeScheduled, nativeScheduledPromotion, scheduledFields, scheduledList, scheduledPromotionList, scheduledPromotionSelection, updateScheduled, type ScheduledPost } from './scheduled-schemas.js';
 
-interface Plan extends Omit<WritePreview, 'serverValidated'> { execute(): Promise<string[] | WriteResult> }
-const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, canonical(v)])) : value;
-const equal = (left: unknown, right: unknown) => JSON.stringify(canonical(left)) === JSON.stringify(canonical(right));
-const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
 const config = (post: ScheduledPost) => { const { completed_at: _completed, ...rest } = post;return { ...rest, scheduled_at: new Date(post.scheduled_at).toISOString() }; };
-const sourceConfig = (row: Record<string, unknown>) => Object.fromEntries(Object.entries(row).filter(([key]) => !['created_at', 'updated_at', 'media_url', 'poster_media_url'].includes(key)));
 const pageSchema = <T extends z.ZodType>(item: T) => z.object({ data: z.array(item).max(1000), next_cursor: z.string().min(1).max(4096).nullable().optional() });
 const notices = ['X publishes this promoted-only post automatically at its scheduled time. No parent delivery setting is changed.', 'Previews are local plans, not native validation. Scheduling, publication, ad association and actual delivery are separate states. No write is retried automatically.'];
 
@@ -32,10 +27,6 @@ export class XScheduledService {
     if (row.account_id !== undefined && row.account_id !== account || user !== undefined && row.user_id !== user) throw new AdportError('PROVIDER_ERROR', 'x: scheduled-post account/author mismatch');
     return row;
   }
-  private paging(ids: string[], next: string | null | undefined, previous?: string) {
-    if (new Set(ids).size !== ids.length || next && next === previous) throw new AdportError('PROVIDER_ERROR', 'x: scheduled pagination repeated an ID or cursor');
-    return { truncated: next !== null, ...(next ? { next_cursor: next } : {}), ...(next === undefined ? { notes: ['Native continuation marker is missing; completeness is unconfirmed.'] } : {}) };
-  }
   private async raw(account: string, id: string, user?: string) {
     const row = (await this.entities.client.request('GET', `${this.base(account)}/scheduled_tweets/${snowflake.parse(id)}`, z.object({ data: nativeScheduled }))).data;
     if (row.id !== id) throw new AdportError('PROVIDER_ERROR', 'x: scheduled-post ID mismatch');
@@ -44,18 +35,11 @@ export class XScheduledService {
   private async promotionPage(account: string, params: XParams, line?: string) {
     const result = await this.entities.client.request('GET', `${this.base(account)}/scheduled_promoted_tweets`, pageSchema(nativeScheduledPromotion), { ...params, ...(line ? { line_item_ids: line } : {}) });
     if (result.data.some(row => row.account_id !== undefined && row.account_id !== account || line && row.line_item_id !== line)) throw new AdportError('PROVIDER_ERROR', 'x: scheduled-ad account/parent mismatch');
-    this.paging(result.data.map(row => row.id), result.next_cursor, typeof params.cursor === 'string' ? params.cursor : undefined);return result;
+    pageState('scheduled', result.data.map(row => row.id), result.next_cursor, typeof params.cursor === 'string' ? params.cursor : undefined);return result;
   }
   private async associations(account: string, scheduledId: string) {
-    const rows: ScheduledPromotion[] = [], ids = new Set<string>(), cursors = new Set<string>();let cursor: string | undefined;
-    for (let page = 0; page < 10; page++) {
-      const result = await this.promotionPage(account, { count: 200, with_deleted: false, ...(cursor ? { cursor } : {}) });
-      for (const row of result.data) { if (row.deleted || ids.has(row.id)) throw new AdportError('PROVIDER_ERROR', 'x: scheduled-ad inventory contains deleted/duplicate rows');ids.add(row.id);if (row.scheduled_tweet_id === scheduledId) rows.push(row); }
-      if (result.next_cursor === null) return rows.sort((a, b) => a.id.localeCompare(b.id));
-      if (!result.next_cursor || cursors.has(result.next_cursor)) break;
-      cursor = result.next_cursor;cursors.add(cursor);
-    }
-    throw new AdportError('INVALID_INPUT', 'x: scheduled-ad inventory is incomplete; cannot prepare a safe mutation');
+    const rows = await completeInventory(cursor => this.promotionPage(account, { count: 200, with_deleted: false, ...cursor }), { refuse: row => row.deleted, repeated: 'x: scheduled-ad inventory contains deleted/duplicate rows', incomplete: 'x: scheduled-ad inventory is incomplete; cannot prepare a safe mutation', code: 'INVALID_INPUT' });
+    return rows.filter(row => row.scheduled_tweet_id === scheduledId).sort((a, b) => a.id.localeCompare(b.id));
   }
   async get(account: string, user: string, id: string) {
     const author = await this.author(account, user), post = await this.raw(account, id, user), associations = await this.associations(account, id);
@@ -78,7 +62,7 @@ export class XScheduledService {
   async list(value: z.input<typeof scheduledList>) {
     const input = scheduledList.parse(value);await this.author(input.account_id, input.user_id);
     const result = await this.entities.client.request('GET', `${this.base(input.account_id)}/scheduled_tweets`, pageSchema(nativeScheduled), { user_id: input.user_id, count: input.count, ...(input.cursor ? { cursor: input.cursor } : {}) });
-    result.data.forEach(row => this.scoped(input.account_id, row, input.user_id));const page = this.paging(result.data.map(row => row.id), result.next_cursor, input.cursor), media = await this.visualMedia(input.account_id, result.data, input.include_media);
+    result.data.forEach(row => this.scoped(input.account_id, row, input.user_id));const page = pageState('scheduled', result.data.map(row => row.id), result.next_cursor, input.cursor), media = await this.visualMedia(input.account_id, result.data, input.include_media);
     const creatives: Creative[] = result.data.map(row => ({ id: row.id, provider: 'x', account_id: input.account_id, name: row.name ?? `Scheduled post ${row.id}`, type: row.nullcast ? 'SCHEDULED_PROMOTED_ONLY_POST' : 'SCHEDULED_ORGANIC_POST', status: row.scheduled_status, headlines: [], descriptions: [row.text, `Scheduled: ${row.scheduled_at}`, ...(row.tweet_id ? [`Published post: ${row.tweet_id}`] : [])], landing_urls: [], media: row.media_keys.flatMap(key => media.values.get(key) ?? []), actions: [] }));
     return { account_id: input.account_id, items: result.data, creatives, ...page, notes: [...(page.notes ?? []), ...media.notes] };
   }
@@ -90,7 +74,7 @@ export class XScheduledService {
     const input = scheduledPromotionList.parse(value);await this.posts.parents(input.account_id, input.line_item_id);
     const result = await this.promotionPage(input.account_id, { count: input.count, with_deleted: input.with_deleted, ...(input.cursor ? { cursor: input.cursor } : {}) }, input.line_item_id);
     if (!input.with_deleted && result.data.some(row => row.deleted)) throw new AdportError('PROVIDER_ERROR', 'x: scheduled-ad filter returned deleted rows');
-    return { account_id: input.account_id, line_item_id: input.line_item_id, items: result.data, records: result.data, ...this.paging(result.data.map(row => row.id), result.next_cursor, input.cursor) };
+    return { account_id: input.account_id, line_item_id: input.line_item_id, items: result.data, records: result.data, ...pageState('scheduled', result.data.map(row => row.id), result.next_cursor, input.cursor) };
   }
   async getPromotion(account: string, id: string) {
     const row = (await this.entities.client.request('GET', `${this.base(account)}/scheduled_promoted_tweets/${xId.parse(id)}`, z.object({ data: nativeScheduledPromotion }), { with_deleted: true })).data;
@@ -109,14 +93,12 @@ export class XScheduledService {
     return { context_hash: hash({ account, input, post, parent: parent.snapshot, existing }), post, parent: parent.snapshot, existing, notes: [...notices, 'Native scheduled associations have no status field or PUT pause. They can promote after publication when parent settings allow.'] };
   }
   private unconfirmed(error: unknown, ids: string[]): never {
-    const details = error instanceof AdportError ? error.details as Record<string, unknown> | undefined : undefined;
-    const known = Array.isArray(details?.resource_ids) ? details.resource_ids.filter((value): value is string => typeof value === 'string') : [];
-    throw new AdportError('PROVIDER_ERROR', 'x: scheduled write outcome was not confirmed. Reconcile known IDs and current inventory; do not replay the mutation.', { resource_ids: [...new Set([...ids, ...known])] });
+    throw new AdportError('PROVIDER_ERROR', 'x: scheduled write outcome was not confirmed. Reconcile known IDs and current inventory; do not replay the mutation.', { resource_ids: [...new Set([...ids, ...reportedIds(error)])] });
   }
-  async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
+  async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan<string[] | WriteResult>> {
     const account = xId.parse(op.accountId), kind = op.tool.startsWith('x_create_') ? 'create' : op.tool.startsWith('x_delete_') ? 'remove' : 'update';
     if (op.provider !== 'x' || op.kind !== kind) throw new AdportError('INVALID_INPUT', 'x: scheduled operation provider/kind mismatch');
-    const review = (title: string, fields: ReviewField[], notes = notices): Omit<Plan, 'execute'> => ({ summary: title, changes: fields.map(field => `${field.label}: ${JSON.stringify(field.after)}`), coercions: [], budgetDeltas: [], notes, review: { provider: 'x', accountId: account, kind, title, fields, notices: notes } });
+    const review = (title: string, fields: ReviewField[], notes = notices): Omit<WritePlan<string[] | WriteResult>, 'execute'> => ({ summary: title, changes: fields.map(field => `${field.label}: ${JSON.stringify(field.after)}`), coercions: [], budgetDeltas: [], notes, review: { provider: 'x', accountId: account, kind, title, fields, notices: notes } });
     if (op.tool === 'x_create_scheduled_post') {
       const { expected_context_hash, acknowledge_automatic_publication: _ack, ...input } = createScheduled.parse(op.payload), context = await this.creationContext(account, input);
       if (context.context_hash !== expected_context_hash) throw new AdportError('INVALID_INPUT', 'x: schedule source context changed; read and preview again');
@@ -164,7 +146,7 @@ export class XScheduledService {
       const { expected_context_hash, acknowledge_automatic_promotion: _ack, ...input } = createScheduledPromotion.parse(op.payload), context = await this.promotionContext(account, input);
       if (context.context_hash !== expected_context_hash || context.existing.length) throw new AdportError('INVALID_INPUT', 'x: scheduled promotion context changed or already associated; read again without replay');
       if (guard.forcePausedCreation && context.parent.line.entity_status !== 'PAUSED') throw new AdportError('POLICY_VIOLATION', 'x: paused_creation requires a currently PAUSED ad group for automatic scheduled promotion');
-      const budgetDeltas = [context.parent.line, context.parent.campaign].flatMap(entity => ['daily_budget_amount_local_micro', 'total_budget_amount_local_micro'].flatMap(key => { const amount = entity[key as keyof typeof entity];return typeof amount === 'number' ? [{ target: `${entity.id} ${key} existing pool`, currency: context.parent.campaign.currency, fromMicros: amount, toMicros: amount }] : []; }));
+      const budgetDeltas = existingPools(context.parent.campaign.currency, [context.parent.line, context.parent.campaign]);
       return { ...review('Associate scheduled post with ad group', [{ label: 'Scheduled post', after: input.scheduled_tweet_id }, { label: 'Copy', after: context.post.text }, { label: 'Publication time', after: context.post.scheduled_at }, { label: 'Ad group', after: input.line_item_id }, { label: 'Ad-group status', after: context.parent.line.entity_status }, { label: 'Campaign status', after: context.parent.campaign.entity_status }, { label: 'Promotion', after: 'Automatic after publication when parents permit delivery' }], context.notes), budgetDeltas, execute: async () => {
         const known: string[] = [];
         try {

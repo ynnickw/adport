@@ -52,7 +52,7 @@ describe('project consent', () => {
   });
 
   it('passes explicit organization consent to the issuer and preserves OAuth state', async () => {
-    const response = await consent(`all:${company}`);
+    const response = await consent('', 'allow', [company]);
     expect(response.status).toBe(303);
     expect(mocks.code).toHaveBeenCalledWith(principal, expect.objectContaining({ clientId: 'client' }), company);
     expect(new URL(response.headers.get('location')!).searchParams.get('state')).toBe('preserved-state');
@@ -60,7 +60,7 @@ describe('project consent', () => {
 
   it('rejects an organization that is absent from current project access', async () => {
     mocks.projects.mockResolvedValue([]);
-    expect((await consent(`all:${company}`)).status).toBe(400);
+    expect((await consent('', 'allow', [company])).status).toBe(400);
     expect(mocks.code).not.toHaveBeenCalled();
   });
 
@@ -81,7 +81,7 @@ describe('project consent', () => {
     expect((await consent(project)).status).toBe(303);
     expect(mocks.code).toHaveBeenCalledWith(principal, expect.any(Object));
     mocks.code.mockClear();
-    const canceled = await consent(`all:${company}`, 'deny');
+    const canceled = await consent('', 'deny', [company]);
     expect(new URL(canceled.headers.get('location')!).searchParams.get('error')).toBe('access_denied');
     expect(mocks.code).not.toHaveBeenCalled();
   });

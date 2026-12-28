@@ -1,7 +1,7 @@
 .library { position:relative; display:grid; gap:1rem; min-width:0; container: library / inline-size; }
 .library button,.assetMenu button { cursor:pointer; font:inherit; }
 .library button:disabled,.assetMenu button:disabled { cursor:default; opacity:.55; }
-.library :is(button,input,select,a):focus-visible,.dialog :is(button,input,select,a):focus-visible,.assetMenu :is(button,input,a):focus-visible { outline:2px solid var(--orange); outline-offset:3px; }
+.library :is(button,input,select,a):focus-visible,.dialog :is(button,input,select,a):focus-visible,.assetMenu :is(button,input,a):focus-visible { outline:2px solid var(--signal); outline-offset:3px; }
 .hiddenInput { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 .libraryToolbar :global(.select-control) { max-width:11rem; }
 .libraryToolbar :global(.button) { display:inline-flex; align-items:center; gap:.4rem; padding:.6rem .85rem; font-size:.8rem; }
@@ -13,7 +13,7 @@
 .refreshButton svg { width:1.1rem; height:1.1rem; }
 .refreshButton:disabled svg { animation:spin 1s linear infinite; }
 @keyframes spin { to { transform:rotate(360deg); } }
-.dropOverlay { position:absolute; inset:0; z-index:5; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:.7rem; min-height:10rem; border:2px dashed var(--orange); border-radius:.7rem; background:#fff8f1f2; color:var(--ink); pointer-events:none; font-weight:600; }
+.dropOverlay { position:absolute; inset:0; z-index:5; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:.7rem; min-height:10rem; border:2px dashed var(--signal); border-radius:.7rem; background:#fff8f1f2; color:var(--ink); pointer-events:none; font-weight:600; }
 .dropOverlay svg { width:2rem; height:2rem; }
 .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr)); gap:1rem; }
 .asset { min-width:0; overflow:hidden; border-radius:.6rem !important; box-shadow:none !important; content-visibility:auto; contain-intrinsic-size:auto 19rem; }
@@ -49,18 +49,18 @@
 .platformTags legend { font-weight:600; margin-bottom:.5rem; padding:0; }
 .platformTags > div { display:flex; flex-wrap:wrap; gap:.35rem; }
 .platformTags button { display:inline-flex; align-items:center; gap:.3rem; border:1px solid var(--line); border-radius:999px; padding:.35rem .5rem; background:var(--paper); color:var(--muted); font-size:.7rem; line-height:1.25; }
-.platformTags button[aria-pressed="true"] { border-color:var(--orange); background:var(--orange-soft); color:var(--ink); }
+.platformTags button[aria-pressed="true"] { border-color:var(--signal); background:var(--orange-soft); color:var(--ink); }
 .platformTags :global(.provider-logo) { width:14px; height:14px; padding:0; border:0; background:transparent; border-radius:2px; }
 .platformTags svg { width:14px; height:14px; flex:none; }
 .menuLinks { display:grid; gap:.6rem; border-top:1px solid var(--line-soft); margin-top:.8rem; padding-top:.75rem; }
 .menuLinks a,.menuLinks button { padding:0; border:0; background:none; color:var(--muted); text-decoration:none; text-align:left; font-size:.75rem; }
-.empty { display:grid; justify-items:center; text-align:center; padding:4rem 1rem; border:1px dashed var(--line); border-radius:.65rem; background:#fdfdfa; }
+.empty { display:grid; justify-items:center; text-align:center; padding:4rem 1rem; border:1px dashed var(--line); border-radius:var(--panel-radius); background:var(--paper); }
 .empty > svg { width:2rem; height:2rem; color:#a2a297; margin-bottom:1rem; }
 .empty h2 { margin:0; font-size:1rem; }
 .empty p { max-width:26rem; font-size:.82rem; color:var(--muted); line-height:1.6; }
 .library > :global(.error-callout) { margin:0; }
 .loadMore { justify-self:center; margin:.5rem 0; }
-.queue { border:1px solid var(--line-soft); border-radius:.6rem; overflow:hidden; }
+.queue { border:1px solid var(--line-soft); border-radius:var(--panel-radius); background:var(--paper); overflow:hidden; }
 .queueHeading { display:flex; align-items:center; justify-content:space-between; padding:.65rem 1rem; border-bottom:1px solid var(--line-soft); background:#fafaf7; font-size:.8rem; }
 .queueHeading > button,.queueItem > button { background:transparent; border:0; color:var(--muted); font-size:.72rem; }
 .queueItems { max-height:12rem; overflow:auto; }
@@ -71,7 +71,7 @@
 .queueItem > span { font-size:.7rem; color:var(--muted); }
 .queueItem > span[data-status=Ready] { color:#3d7046; }
 .queueItem > span[data-status="Needs review"] { color:#a24c31; }
-.queueItem > progress { width:100%; height:.2rem; grid-column:1 / -1; accent-color:var(--orange); }
+.queueItem > progress { width:100%; height:.2rem; grid-column:1 / -1; accent-color:var(--signal); }
 .dialog:global(.app-dialog) { padding:0; }
 .wideDialog:global(.app-dialog) { width:min(65rem,calc(100vw - 2rem)); }
 .dialog :global(.dialog-heading) { margin:0; padding:1rem 1.25rem; border-bottom:1px solid var(--line-soft); position:sticky; top:0; z-index:3; background:var(--paper); }
@@ -96,8 +96,6 @@
 
 /* The library uses the same raised panels and compact feedback as the rest of the dashboard. */
 .libraryToolbar { padding: .85rem 1rem; border: 1px solid var(--panel-line); border-radius: var(--panel-radius); background: var(--paper); box-shadow: var(--panel-shadow); }
-.queue { background: var(--paper); border-radius: var(--panel-radius); }
-.empty { background: var(--paper); border-radius: var(--panel-radius); }
 @container library (max-width: 460px) { .grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap:.6rem; } .libraryToolbar { padding:.65rem .75rem; } }
 
 /* On phones the search and the upload share the first row, and the filters follow. */

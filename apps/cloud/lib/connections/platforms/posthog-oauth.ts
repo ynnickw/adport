@@ -1,13 +1,9 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
 import { POSTHOG_CLOUD_HOSTS, POSTHOG_READ_SCOPES, PostHogClient, PostHogProvider, type PostHogRegion } from '@adport/provider-posthog';
 import { env } from '@/lib/env';
+import { requestGrantTokens } from '../hosted-grant';
 import type { OAuthAdapter } from '../provider-oauth';
-import type { HostedOAuthGrant } from '../../types';
-
-export type PostHogGrant = HostedOAuthGrant & { region: PostHogRegion; projectIds: string[]; scopes: string[] };
-type TokenFetch = (url: string, init: { method: 'POST'; redirect: 'error'; signal: AbortSignal; headers: Record<string, string>; body: URLSearchParams }) => Promise<Pick<Response, 'ok' | 'json'>>;
 
 export const POSTHOG_SCOPES: readonly string[] = POSTHOG_READ_SCOPES;
 export function isPostHogRegion(value: unknown): value is PostHogRegion {
@@ -24,34 +20,20 @@ export function posthogClientMetadata() {
 }
 
 const endpoint = (region: PostHogRegion, path: 'authorize' | 'token' | 'revoke') => `${POSTHOG_CLOUD_HOSTS[region]}/oauth/${path}/`;
-const tokenResponse = z.object({
-  token_type: z.string().refine(value => value.toLowerCase() === 'bearer'),
-  access_token: z.string().min(1).max(32768), refresh_token: z.string().min(1).max(32768).optional(),
-  expires_in: z.number().int().positive(), scope: z.string().optional(),
-  scoped_teams: z.array(z.number().int().positive()).max(1000).optional(),
-});
 
 /** Token endpoint for one region. PostHog may or may not rotate the refresh token; the caller persists the returned pair under a lock. */
-export async function posthogTokens(region: PostHogRegion, values: Record<string, string>, send: TokenFetch = fetch) {
-  const response = await send(endpoint(region, 'token'), { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12_000),
-    headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ ...values, client_id: posthogClientMetadata().client_id }) });
-  if (!response.ok) throw new Error('PostHog declined the OAuth token request. Reconnect to renew access.');
-  const parsed = tokenResponse.safeParse(await response.json().catch(() => undefined));
-  if (!parsed.success) throw new Error('PostHog returned an invalid OAuth token response.');
-  const token = parsed.data, refreshToken = token.refresh_token ?? values.refresh_token;
-  if (!refreshToken) throw new Error('PostHog did not return a refresh token. Reconnect PostHog.');
-  const scopes = token.scope === undefined ? undefined : token.scope.split(/\s+/).filter(Boolean);
+export async function posthogTokens(region: PostHogRegion, values: Record<string, string>) {
+  const { scopes, ...tokens } = await requestGrantTokens(endpoint(region, 'token'),
+    new URLSearchParams({ ...values, client_id: posthogClientMetadata().client_id }), fetch, 'PostHog');
   // Read access is all Adport asks for. A grant without it, or with more, is refused.
   if (scopes && (POSTHOG_SCOPES.some(scope => !scopes.includes(scope)) || scopes.some(scope => !POSTHOG_SCOPES.includes(scope) && scope !== 'openid')))
     throw new Error('PostHog did not grant the requested read-only access. Reconnect and approve every read permission.');
-  return { accessToken: token.access_token, refreshToken, expiresAt: Math.floor(Date.now() / 1000) + token.expires_in,
-    projectIds: token.scoped_teams?.map(String), scopes: scopes ?? [...POSTHOG_SCOPES] };
+  return { ...tokens, scopes: scopes ?? [...POSTHOG_SCOPES] };
 }
 
 export function posthogOAuth(region?: PostHogRegion): OAuthAdapter<'posthog'> {
-  return { provider: 'posthog', flowLabel: 'PostHog OAuth 2.0 (project-scoped, read-only)', pkce: true, codeParam: 'code', scopes: [...POSTHOG_SCOPES],
-    configured: () => env().POSTHOG_OAUTH_ENABLED === 'true', manualRevocationUrl: 'https://posthog.com/docs/api/oauth',
+  return { codeParam: 'code', scopes: [...POSTHOG_SCOPES],
+    configured: () => env().POSTHOG_OAUTH_ENABLED === 'true',
     authorizationUrl({ state, challenge }) {
       if (!region) throw new Error('Choose the PostHog Cloud region before connecting.');
       const client = posthogClientMetadata();

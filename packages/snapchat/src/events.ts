@@ -24,13 +24,11 @@ type Input = ConversionPayload & { event_source_id: string; event_source: 'web' 
 const DAY_MS = 86_400_000, MAX_AGE = { web: 7, offline: 28 } as const;
 /** Snapchat refuses a request for one event like these, or takes it and never uses it. */
 function problem(source: Input['event_source'], now: number, { name, at, value, currency, url, customer }: Conversion): string | undefined {
-  if (at > now + 60_000) return 'in the future';
   if (at < now - MAX_AGE[source] * DAY_MS) return `older than ${MAX_AGE[source]} days, which Snapchat does not count`;
   if (!EVENTS.includes(name)) return 'with an event name Snapchat does not know. For your own events, use CUSTOM_EVENT_1 to CUSTOM_EVENT_5';
   if (!(customer.email || customer.phone || (source === 'web' && customer.ip_address && customer.user_agent))) return source === 'web' ? 'without an email or phone, or an IP address with browser' : 'without a usable email or phone number';
   if (source === 'web' && !url) return 'without event_source_url, which Snapchat needs for websites';
   if (name === 'PURCHASE' && (value === undefined || !currency)) return 'without a value and currency, which Snapchat needs for purchases';
-  if (value !== undefined && !currency) return 'with a value but no currency';
   if (currency && !CURRENCIES.has(currency)) return `in a currency Snapchat does not take (${currency})`;
   return undefined;
 }

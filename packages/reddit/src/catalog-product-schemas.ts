@@ -1,9 +1,10 @@
+import { landingUrl } from '@adport/core';
 import { z } from 'zod';
 import { catalogInput, hash } from './catalog-schemas.js';
 import { productId } from './catalog-content-schemas.js';
 
 const text = z.string().max(40_000), optionalText = text.nullable().optional();
-const url = z.string().max(8192).url().refine(value => { const parsed = new URL(value);return ['http:', 'https:'].includes(parsed.protocol) && !parsed.username && !parsed.password; }, 'Use an HTTP(S) URL without credentials');
+const url = landingUrl.max(8192);
 const money = z.string().regex(/^\d+(?:\.\d+)? [A-Z]{3}$/).max(256);
 const number = z.number().int().safe().nullable().optional();
 const period = z.string().max(256).refine(value => { const parts = value.split('/');return parts.length === 2 && parts.every(v => /T.*(?:Z|[+-]\d{2}:?\d{2})$/.test(v) && Number.isFinite(Date.parse(v))) && Date.parse(parts[0]!) < Date.parse(parts[1]!); }, 'Use an ordered ISO datetime interval with timezones');

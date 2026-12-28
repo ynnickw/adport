@@ -3,8 +3,7 @@ import { z } from 'zod';
 import { readImageUploadForm } from '@/lib/media/image-upload.server';
 import { requireProfileUser, updateProfile } from '@/lib/auth/profile';
 import { enforceRateLimit } from '@/lib/repository';
-import { env } from '@/lib/env';
-import { apiError, HttpError, noStoreJson } from '@/lib/http';
+import { apiError, HttpError, isSameOrigin, noStoreJson } from '@/lib/http';
 import { MAX_PROFILE_PHOTO_BYTES } from '@/lib/organizations/member-profiles';
 
 const profileSchema = z.object({
@@ -14,7 +13,7 @@ const profileSchema = z.object({
 
 export async function POST(request: Request) {
   try {
-    if (request.headers.get('origin') !== new URL(env().ADPORT_CLOUD_BASE_URL).origin) throw new HttpError('Invalid request origin.', 403);
+    if (!isSameOrigin(request)) throw new HttpError('Invalid request origin.', 403);
     const userId = await requireProfileUser();
     if (!await enforceRateLimit(`profile:${userId}`, 20)) throw new HttpError('Too many changes. Try again in a minute.', 429);
     const form = await readImageUploadForm(request, MAX_PROFILE_PHOTO_BYTES);

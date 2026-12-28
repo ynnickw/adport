@@ -3,32 +3,31 @@ import { GoogleAdsRestClient } from '@adport/provider-google';
 import { readReport } from '@/lib/runtime/reads';
 import { annualCheckout, annualReceipt } from '@/lib/billing/annual-checkout';
 import { createHash, randomUUID } from 'node:crypto';
-import { createClient } from '@supabase/supabase-js';
 import type Stripe from 'stripe';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
-const stripe = vi.hoisted(() => ({ list: vi.fn(), listSessions: vi.fn(), retrieveSubscription: vi.fn(), create: vi.fn(), retrieve: vi.fn(), expire: vi.fn(), customer: vi.fn(), getCustomer: vi.fn(), capture: vi.fn() }));
+const stripe = vi.hoisted(() => ({ list: vi.fn(), retrieveSubscription: vi.fn(), create: vi.fn(), retrieve: vi.fn(), expire: vi.fn(), customer: vi.fn(), getCustomer: vi.fn(), capture: vi.fn() }));
 vi.mock('stripe', () => ({ default: class {
   subscriptions = { list: stripe.list, retrieve: stripe.retrieveSubscription };
   customers = { create: stripe.customer, retrieve: stripe.getCustomer };
   taxIds = { list: async () => ({ data: [{ id: 'txi_seller', type: 'eu_vat', value: 'DE123456789' }] }) };
-  checkout = { sessions: { create: stripe.create, retrieve: stripe.retrieve, expire: stripe.expire, list: stripe.listSessions } };
+  checkout = { sessions: { create: stripe.create, retrieve: stripe.retrieve, expire: stripe.expire } };
 } }));
 vi.mock('@/lib/product-analytics/product-analytics', () => ({ captureProductEvent: stripe.capture }));
 
 import { db, closeDbForTests } from '@/lib/db';
-import { processStripeEvent, reconcileBillingSubscriptions, reconcileOrganizationSubscription, resetBillingForTests } from '@/lib/billing/billing';
+import { admin, createTestUser, describeDatabase } from './fixtures/supabase';
+import { processStripeEvent, reconcileSubscription, resetBillingForTests } from '@/lib/billing/billing';
 import { subscriptionCheckoutUrl } from '@/lib/billing/billing-checkout';
 import { getOrganizationEntitlement, applyPlanToPrincipal } from '@/lib/billing/plans';
-import { resolveMembership, upsertGoogleConnection } from '@/lib/repository';
+import { resolveMembership } from '@/lib/repository';
+import { connectProvider } from './connect-provider';
 import { resetEnvForTests } from '@/lib/env';
 import { endComplimentaryPlan } from '@/lib/billing/billing-plan-changes';
 import { changeDefaultProject, createProject } from '@/lib/organizations/workspaces';
 
-const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
   const run = randomUUID();
-  const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
   let owner: string;
   let organization: string;
   let current: Stripe.Subscription[];
@@ -52,12 +51,10 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     process.env.STRIPE_AGENCY_V2_PRICE_ID = 'price_agency_billing_fixture';
     process.env.STRIPE_PRO_PRICE_ID = 'price_pro_billing_fixture';
     resetEnvForTests(); resetBillingForTests();
-    const created = await admin.auth.admin.createUser({ email: `billing-${run}@example.test`, password: 'Local-billing-fixture-123!', email_confirm: true });
-    if (created.error || !created.data.user) throw created.error ?? new Error('Local fixture user missing');
-    owner = created.data.user.id;
+    owner = (await createTestUser('billing')).id;
     organization = (await resolveMembership(owner)).organizationId;
     await db()`update public.organization_subscriptions set plan = 'business' where organization_id = ${organization}`;
-    await upsertGoogleConnection({ organizationId: organization, userId: owner, refreshToken: 'local-billing-fixture-only', accessibleCustomerIds: [] });
+    await connectProvider({ organizationId: organization, userId: owner, provider: 'google', credential: { refreshToken: 'local-billing-fixture-only' } });
     const [connection] = await db()<Array<{ id: string }>>`select id from public.connections where organization_id = ${organization} and provider = 'google'`;
     for (let i = 0; i < 7; i++) await db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name)
       values (${organization}, ${connection!.id}, 'google', ${`billing-${i}`}, ${`Billing fixture ${i}`})`;
@@ -74,7 +71,6 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
   beforeEach(async () => {
     vi.clearAllMocks(); current = [snapshot()]; sessions = new Map(); keys = new Map();
     stripe.list.mockImplementation(async () => ({ data: structuredClone(current), has_more: false }));
-    stripe.listSessions.mockImplementation(() => ({ async *[Symbol.asyncIterator]() { yield* structuredClone([...sessions.values()].filter(session => session.status === 'open')); } }));
     stripe.retrieveSubscription.mockImplementation(async id => structuredClone(current.find(subscription => subscription.id === id)));
     stripe.customer.mockResolvedValue({ id: customer });
     stripe.getCustomer.mockResolvedValue({ tax_exempt: 'none' });
@@ -124,7 +120,7 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
       await expect(db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, enabled)
         select organization_id, id, 'google', 'overflow', 'overflow', true from public.connections where organization_id = ${organization} and provider = 'google'`).rejects.toThrow(/limit reached/);
       current = [{ ...annual, status: 'past_due' }];
-      await reconcileOrganizationSubscription(organization, managed);
+      await reconcileSubscription(organization, managed);
       expect((await getOrganizationEntitlement(organization)).plan.id).toBe('enterprise');
     } finally {
       await operator`delete from private.annual_contracts where organization_id = ${organization}`;
@@ -150,7 +146,7 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
       expect(await annualCheckout(token)).toBeNull();
       await operator`update private.annual_contracts set checkout_until = now() + interval '30 days' where organization_id = ${organization}`;
       expect(await annualCheckout('y'.repeat(43))).toBeNull();
-      expect(await reconcileOrganizationSubscription(organization, managed)).toBe(false);
+      expect((await reconcileSubscription(organization, managed)).updated).toBe(false);
       const urls = await Promise.all(Array.from({ length: 5 }, () => annualCheckout(token)));
       expect(new Set(urls).size).toBe(1);
       expect(urls[0]).toContain('checkout.stripe.com');
@@ -284,9 +280,9 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
   });
   it('recovers a missed cancellation through reconciliation without replaying old snapshots', async () => {
     current = [snapshot({ status: 'canceled', ended_at: 200, cancellation_details: { reason: 'payment_failed' } })];
-    expect(await reconcileOrganizationSubscription(organization, customer)).toBe(true);
+    expect((await reconcileSubscription(organization, customer)).updated).toBe(true);
     expect(await getOrganizationEntitlement(organization)).toMatchObject({ cancellationReason: 'payment_failed', plan: { id: 'free' } });
-    expect(await reconcileOrganizationSubscription(organization, customer)).toBe(false);
+    expect((await reconcileSubscription(organization, customer)).updated).toBe(false);
     expect((await audits())[0]?.count).toBe(1);
   });
   it('retains access and rolls back an event if its customer binding is wrong', async () => {
@@ -318,13 +314,6 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     await db()`update public.organization_subscriptions set plan = 'free', status = 'active', billing_provider = null,
       provider_customer_id = null, provider_subscription_id = null where organization_id = ${organization}`;
   }
-  it('does not offer another trial when a complimentary paid plan starts a chosen subscription', async () => {
-    await freeCustomer();
-    await db()`update public.organization_subscriptions set plan = 'growth', billing_provider = null where organization_id = ${organization}`;
-    await subscriptionCheckoutUrl(organization, owner, 'pro', 'monthly');
-    expect(stripe.create.mock.calls[0]![0].subscription_data).not.toHaveProperty('trial_period_days');
-    expect((await getOrganizationEntitlement(organization)).plan.id).toBe('growth');
-  });
   it('switches an explicitly ended complimentary grant to Free and applies account limits once', async () => {
     await freeCustomer();
     await db()`update public.organization_subscriptions set plan = 'growth', billing_provider = null where organization_id = ${organization}`;
@@ -344,14 +333,6 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     await db()`update public.organization_subscriptions set status = ${status} where organization_id = ${organization}`;
     await expect(subscriptionCheckoutUrl(organization, owner, 'pro', 'monthly')).rejects.toThrow('billing portal');
     expect(stripe.create).not.toHaveBeenCalled();
-  });
-  it('expires a legacy unpaid session without affecting another organization', async () => {
-    await freeCustomer();
-    sessions.set('cs_legacy', { id: 'cs_legacy', status: 'open', client_reference_id: organization } as Stripe.Checkout.Session);
-    sessions.set('cs_other', { id: 'cs_other', status: 'open', client_reference_id: 'other-organization' } as Stripe.Checkout.Session);
-    await subscriptionCheckoutUrl(organization, owner, 'pro', 'monthly');
-    expect(sessions.get('cs_legacy')?.status).toBe('expired');
-    expect(sessions.get('cs_other')?.status).toBe('open');
   });
   it('reuses one customer and one payable Checkout session for simultaneous requests', async () => {
     await freeCustomer();
@@ -386,15 +367,6 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     expect(stripe.expire).toHaveBeenCalledOnce();
     expect(stripe.create).toHaveBeenCalledTimes(2);
   });
-  it('expires a previous trial link even for the same plan and interval', async () => {
-    await freeCustomer();
-    const old = await subscriptionCheckoutUrl(organization, owner, 'pro', 'monthly');
-    await db()`update private.billing_checkout_attempts set parameters = jsonb_set(parameters, '{subscription_data,trial_period_days}', '7'::jsonb)
-      where organization_id = ${organization}`;
-    expect(await subscriptionCheckoutUrl(organization, owner, 'pro', 'monthly')).not.toBe(old);
-    expect(stripe.expire).toHaveBeenCalledOnce();
-    expect(stripe.create.mock.calls.at(-1)![0].subscription_data).not.toHaveProperty('trial_period_days');
-  });
   it('survives a lost Stripe response using the persisted attempt and exact idempotency key', async () => {
     await freeCustomer();
     const create = stripe.create.getMockImplementation()!;
@@ -409,6 +381,7 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     stripe.create.mockImplementationOnce(async (...args) => { await create(...args); throw new Error('Lost response'); });
     await expect(subscriptionCheckoutUrl(organization, owner, 'pro', 'monthly')).rejects.toThrow('Lost response');
     await db()`update private.billing_checkout_attempts set parameters = jsonb_set(parameters, '{expires_at}', to_jsonb(extract(epoch from now())::bigint - 1)) where organization_id = ${organization}`;
+    for (const session of sessions.values()) session.status = 'expired';
     await subscriptionCheckoutUrl(organization, owner, 'pro', 'monthly');
     expect([...sessions.values()].filter(session => session.status === 'open')).toHaveLength(1);
     expect(stripe.create.mock.calls[0]![1].idempotencyKey).not.toBe(stripe.create.mock.calls[1]![1].idempotencyKey);

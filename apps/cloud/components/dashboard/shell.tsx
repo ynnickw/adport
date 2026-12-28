@@ -1,4 +1,4 @@
-import { DashboardContent, DashboardLink, DashboardNavigation } from '@/components/dashboard/dashboard-navigation';
+import { DashboardContent, DashboardNavigation } from '@/components/dashboard/dashboard-navigation';
 import { AccountLinks } from '@/components/dashboard/account-links';
 import { SidebarFrame } from '@/components/dashboard/nav';
 import { PiQuestion } from 'react-icons/pi';

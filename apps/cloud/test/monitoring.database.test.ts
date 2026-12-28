@@ -1,7 +1,6 @@
 import sharp from 'sharp';
 import { randomUUID } from 'node:crypto';
 import { SESv2Client, SESv2ServiceException, type SendEmailCommandInput } from '@aws-sdk/client-sesv2';
-import { createClient } from '@supabase/supabase-js';
 import { AdportError, type NormalizedQuery, type Report } from '@adport/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -13,6 +12,7 @@ vi.mock('@/lib/runtime/runtime', () => ({ createTenantRuntime: async (principal:
 } }));
 
 import { closeDbForTests, db } from '@/lib/db';
+import { createTestUser, deleteTestUsers, describeDatabase } from './fixtures/supabase';
 import { sendNoticeOnce } from '@/lib/email/send';
 import { resetEnvForTests } from '@/lib/env';
 import { readUnsubscribe, unsubscribeUrl } from '@/lib/monitoring/links';
@@ -22,12 +22,10 @@ import { ProjectMonitoring } from '@/lib/monitoring/service';
 import { deleteAlert, leaveMonitoring, listAlerts, listSchedules, monitoringDashboard, saveAlert, saveSchedule } from '@/lib/monitoring/store';
 import { updateWorkspaceLogo } from '@/lib/organizations/workspace-logos.server';
 import { createProject, saveOrganizationMember } from '@/lib/organizations/workspaces';
-import { resolveMembership, upsertProviderConnection } from '@/lib/repository';
-
-const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
+import { resolveMembership } from '@/lib/repository';
+import { connectProvider } from './connect-provider';
 
 describeDatabase('alerts and scheduled reports', () => {
-  const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
   const users: string[] = [], emails: string[] = [];
   let company = '', project = '', other = '';
   let sent: Array<{ html: string; images: string[]; to: string[]; subject: string; text: string; headers: string[] }> = [];
@@ -54,10 +52,8 @@ describeDatabase('alerts and scheduled reports', () => {
       return { MessageId: randomUUID() };
     });
     for (let index = 0; index < 4; index++) {
-      const email = `monitoring-${randomUUID()}@example.test`;
-      const { data, error } = await admin.auth.admin.createUser({ email, password: 'Local-Monitoring-Test-Passw0rd!', email_confirm: true });
-      if (error || !data.user) throw error ?? new Error('Local fixture user failed');
-      users.push(data.user.id); emails.push(email);
+      const user = await createTestUser('monitoring');
+      users.push(user.id); emails.push(user.email);
     }
     company = (await resolveMembership(users[0]!)).organizationId;
     project = await createProject(users[0]!, company, 'Monitoring project');
@@ -66,8 +62,8 @@ describeDatabase('alerts and scheduled reports', () => {
     await saveOrganizationMember({ actorUserId: users[0]!, organizationId: company, userId: users[1]!, role: 'member', projectIds: [project] });
     await saveOrganizationMember({ actorUserId: users[0]!, organizationId: company, userId: users[2]!, role: 'viewer', projectIds: [project] });
     for (const id of [project, other]) for (const provider of ['google', 'meta'] as const) {
-      const connection = await upsertProviderConnection({ organizationId: id, userId: users[0]!, provider,
-        credential: provider === 'google' ? { refreshToken: 'local-test-only' } : { accessToken: 'local-test-only' }, scopes: [] } as Parameters<typeof upsertProviderConnection>[0]);
+      const connection = await connectProvider({ organizationId: id, userId: users[0]!, provider,
+        credential: provider === 'google' ? { refreshToken: 'local-test-only' } : { accessToken: 'local-test-only' } } as Parameters<typeof connectProvider>[0]);
       await db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, currency, enabled)
         values (${id}, ${connection}, ${provider}, ${provider === 'google' ? '1111111111' : 'act_222'}, ${`${provider} account`}, ${provider === 'google' ? 'EUR' : 'USD'}, true)`;
     }
@@ -83,11 +79,7 @@ describeDatabase('alerts and scheduled reports', () => {
   });
   afterAll(async () => {
     vi.restoreAllMocks();
-    if (users.length) {
-      await db()`delete from public.organizations where created_by in ${db()(users)} and id <> organization_group_id`;
-      await db()`delete from public.organizations where created_by in ${db()(users)}`;
-      for (const id of users) await admin.auth.admin.deleteUser(id);
-    }
+    await deleteTestUsers(users);
     await closeDbForTests();
   });
 

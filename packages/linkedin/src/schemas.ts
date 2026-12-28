@@ -2,7 +2,9 @@ import { z } from 'zod';
 
 export const linkedinId = z.string().regex(/^[1-9]\d*$/);
 const numericId = z.number().int().positive().safe();
+export const postUrn = z.string().regex(/^urn:li:(?:share|ugcPost):[1-9]\d*$/);
 export const accountUrn = z.string().regex(/^urn:li:sponsoredAccount:[1-9]\d*$/);
+export const sponsoredAccountUrn = (account: string) => `urn:li:sponsoredAccount:${linkedinId.parse(account)}`;
 const decimal = z.string().regex(/^\d+(?:\.\d+)?$/);
 export const moneySchema = z.object({ amount: decimal, currencyCode: z.string().regex(/^[A-Z]{3}$/) });
 export const accountSchema = z.looseObject({ id: numericId, name: z.string(), currency: z.string().regex(/^[A-Z]{3}$/), status: z.string(), test: z.boolean().optional() });

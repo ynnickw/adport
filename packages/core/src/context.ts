@@ -139,45 +139,25 @@ export function createToolRegistry(options: Pick<CreateContextOptions, 'provider
   registry.register(analyticsTools(sources));
   const campaignSources = options.campaignProviders ?? CAMPAIGN_PROVIDERS.filter(id => modules.some(module =>
     module.provider.id === id && module.tools.some(tool => tool.name === campaignMapping(id).list)));
-  const writableCampaignSources = campaignSources.filter(id => {
+  const writable = <T extends string>(ids: readonly T[], toolName: (id: T) => string | undefined) => ids.filter(id => {
+    const name = toolName(id);
+    if (!name) return false;
     const module = modules.find(entry => entry.provider.id === id);
-    return !module || module.tools.some(tool => tool.name === id + '_set_campaign_status' && tool.annotations.readOnly === false);
+    return !module || module.tools.some(tool => tool.name === name && tool.annotations.readOnly === false);
   });
-  const budgetCampaignSources = campaignSources.filter(id => {
-    if (!campaignMapping(id).budget) return false;
-    const module = modules.find(entry => entry.provider.id === id);
-    return !module || module.tools.some(tool => tool.name === id + '_set_budget' && tool.annotations.readOnly === false);
-  });
-  const renamed = <T extends string>(ids: readonly T[], tool: (id: T) => string) => ids.filter(id => {
-    const module = modules.find(entry => entry.provider.id === id);
-    return !module || module.tools.some(entry => entry.name === tool(id) && entry.annotations.readOnly === false);
-  });
+  const writableCampaignSources = writable(campaignSources, id => id + '_set_campaign_status');
+  const budgetCampaignSources = writable(campaignSources, id => campaignMapping(id).budget && id + '_set_budget');
   registry.register(campaignTools(registry, campaignSources, writableCampaignSources, budgetCampaignSources,
-    renamed(campaignSources, id => campaignMapping(id).rename.tool)));
+    writable(campaignSources, id => campaignMapping(id).rename.tool)));
   const adGroupSources = options.adGroupProviders ?? AD_GROUP_PROVIDERS.filter(id => modules.some(module =>
     module.provider.id === id && module.tools.some(tool => tool.name === adGroupMapping(id).list)));
-  const writableAdGroupSources = adGroupSources.filter(id => {
-    const statusTool = adGroupMapping(id).statusTool;
-    if (!statusTool) return false;
-    const module = modules.find(entry => entry.provider.id === id);
-    return !module || module.tools.some(tool => tool.name === statusTool && tool.annotations.readOnly === false);
-  });
-  const budgetAdGroupSources = adGroupSources.filter(id => {
-    const budget = adGroupMapping(id).budget;
-    if (!budget) return false;
-    const module = modules.find(entry => entry.provider.id === id);
-    return !module || module.tools.some(tool => tool.name === budget.tool && tool.annotations.readOnly === false);
-  });
+  const writableAdGroupSources = writable(adGroupSources, id => adGroupMapping(id).statusTool);
+  const budgetAdGroupSources = writable(adGroupSources, id => adGroupMapping(id).budget?.tool);
   registry.register(adGroupTools(registry, adGroupSources, writableAdGroupSources, budgetAdGroupSources,
-    renamed(adGroupSources, id => adGroupMapping(id).rename.tool)));
+    writable(adGroupSources, id => adGroupMapping(id).rename.tool)));
   const adSources = options.adProviders ?? AD_PROVIDERS.filter(id => modules.some(module =>
     module.provider.id === id && module.tools.some(tool => tool.name === adMapping(id).list)));
-  const writableAdSources = adSources.filter(id => {
-    const statusTool = adMapping(id).statusTool;
-    if (!statusTool) return false;
-    const module = modules.find(entry => entry.provider.id === id);
-    return !module || module.tools.some(tool => tool.name === statusTool && tool.annotations.readOnly === false);
-  });
+  const writableAdSources = writable(adSources, id => adMapping(id).statusTool);
   registry.register(adTools(registry, adSources, writableAdSources));
   registry.register(bulkTools(registry, { campaignStatus: writableCampaignSources, campaignBudget: budgetCampaignSources, adGroupStatus: writableAdGroupSources, adGroupBudget: budgetAdGroupSources, adStatus: writableAdSources }));
   const copying = (sources: readonly CopyProvider[]) => sources.filter(id => options.copyProviders?.includes(id) ?? modules.some(module => module.provider.id === id && (module.provider.copies || module.tools.some(tool => tool.name === 'meta_duplicate_campaign'))));

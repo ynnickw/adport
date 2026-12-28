@@ -15,7 +15,7 @@ vi.mock('@/components/assistants/assistant-connect', () => ({ AssistantConnect: 
   <button onClick={() => onStatusChange({ authorized: true, verified: true, hasAccounts: true, clientName: 'Fixture' })}>Simulate verified read</button>,
 }));
 const providers: OAuthProviderView[] = (['google', 'meta', 'apple', 'microsoft', 'linkedin', 'tiktok'] as const).map(id => ({ id, available: true }));
-const props = { organizationId: 'project', projectName: 'Northstar', setupKind: 'first_project' as const, canManage: true,
+const props = { organizationId: 'project', projectName: 'Northstar', setupKind: 'first_project' as const, projectSwitcher: null,
   initialStep: 'welcome' as const, initialAgent: null, baseUrl: 'https://app.example.invalid', providers, connections: [], accounts: [],
   maxActiveAccounts: 3, organizationActiveCount: 0, returnTo: '/dashboard/agents' };
 const savedGoogleAccount = {
@@ -31,8 +31,6 @@ beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal('fetch', vi.fn(async () => 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 it('lets owners edit names without leaving setup', async () => {
-  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
-  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   render(<OnboardingFlow {...props} initialStep="connect" workspace={{ organizationName: 'My organization', projectName: 'General' }} />);
   fireEvent.click(screen.getByRole('button', { name: 'Edit workspace names' }));
   const organizationName = screen.getByRole('textbox', { name: 'Organization name' });
@@ -44,7 +42,7 @@ it('lets owners edit names without leaving setup', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Save names' }));
   await waitFor(() => expect(saveNames).toHaveBeenCalledOnce());
   expect(Object.fromEntries(saveNames.mock.calls[0]![1])).toEqual({
-    projectId: 'project', organizationName: 'Northstar Studio', projectName: 'Paid media', return_to: '/dashboard/agents',
+    projectId: 'project', organizationName: 'Northstar Studio', projectName: 'Paid media',
   });
 });
 
@@ -120,13 +118,7 @@ it('can continue with an existing connection before a test read', async () => {
   expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body))).toEqual({ currentStep: 'agent', selectedAgent: 'chatgpt', setupKind: 'first_project', skip: true });
 });
 
-it('guides authorized users to a first read and hides the checklist after verification', () => {
-  const setup = { userId: 'user', projectId: 'project', projectName: 'Northstar', connected: true, accountsEnabled: true };
-  const view = render(<SetupChecklist {...setup} assistantAuthorized={false} assistantVerified={false} />);
-  expect(screen.getByRole('link', { name: 'Connect assistant' })).toBeTruthy();
-  view.rerender(<SetupChecklist {...setup} assistantAuthorized assistantVerified={false} />);
-  expect(screen.getByText(/Which ad accounts can I access in Northstar/)).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'Verify assistant' }).getAttribute('href')).toContain('step=agent');
-  view.rerender(<SetupChecklist {...setup} assistantAuthorized assistantVerified />);
-  expect(screen.queryByLabelText('Project setup')).toBeNull();
+it('links the setup checklist to the assistant step', () => {
+  render(<SetupChecklist userId="user" projectId="project" projectName="Northstar" />);
+  expect(screen.getByRole('link', { name: 'Connect assistant' }).getAttribute('href')).toContain('step=agent');
 });

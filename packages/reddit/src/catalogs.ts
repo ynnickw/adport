@@ -1,25 +1,22 @@
-import { createHash } from 'node:crypto';
-import { AdportError, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, canonicalHash as digest, canonicalJson as canonical, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import type { RedditAdsClient } from './client.js';
-import { catalogGrant, catalogScopeKey, creationScope, redditBusinessId, redditCatalogId, requireCatalogAccess, requireCatalogCreationAccess, type RedditCatalogAccessStore, type RedditCatalogScope } from './catalog-access.js';
+import { catalogScopeKey, creationScope, redditBusinessId, redditCatalogId, requireCatalogAccess, requireCatalogCreationAccess, type RedditCatalogAccessStore, type RedditCatalogScope } from './catalog-access.js';
 import { catalogInput, creationContext, sourceContext, catalogCreate, catalogRename, catalogSources, catalogDelete, permissionSnapshot, permissionChange } from './catalog-schemas.js';
 
 type Scope = z.infer<typeof catalogInput>;
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<string[]> };
 const count = z.number().int().nonnegative().safe(), eventSources = z.array(redditCatalogId.max(50)).max(5000).refine(ids => new Set(ids).size === ids.length);
 const nativeCatalog = z.object({ id: redditCatalogId, business_id: redditBusinessId, name: z.string().min(1).max(200), default_language: z.string().min(1).max(32), default_currency: z.string().regex(/^[A-Z]{3}$/), event_sources: eventSources.optional(), data_sources: z.array(z.string()).max(100).optional(), summary: z.object({ products_count: count.optional(), approved_products_count: count.optional(), rejected_products_count: count.optional(), invalid_products_count: count.optional() }).optional() });
 type Catalog = z.infer<typeof nativeCatalog>;
-const canonical = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
-const digest = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex');
 const config = (row: Catalog) => ({ id: row.id, business_id: row.business_id, name: row.name, default_language: row.default_language, default_currency: row.default_currency, event_sources: row.event_sources ? [...row.event_sources].sort() : undefined });
 const configurationHash = (scope: Scope, row: Catalog) => digest({ account_id: scope.account_id, business_id: scope.business_id, catalog_id: scope.catalog_id, configuration: config(row) });
 const resource = (input: Scope): RedditCatalogScope => ({ accountId: input.account_id, businessId: input.business_id, resourceId: input.catalog_id, kind: 'catalog' });
 const permissionResource = (input: { account_id: string; business_id: string; catalog_id?: string; resource_kind?: string }) => input.resource_kind === 'catalog_creation' ? creationScope(input.account_id, input.business_id) : resource({ ...input, catalog_id: input.catalog_id! });
-const failure = (error: unknown, message: string, ids?: string[]) => {
+export const catalogFailure = (note: string) => (error: unknown, message: string, ids?: string[]) => {
   const details = error instanceof AdportError && error.details && typeof error.details === 'object' ? error.details as Record<string, unknown> : {};
-  return new AdportError('PROVIDER_ERROR', message + ' Provider bodies stay hidden; no native write was retried.', { ...(Number.isInteger(details.http_status) ? { http_status: details.http_status } : {}), ...(ids ? { resourceIds: ids } : {}) });
+  return new AdportError('PROVIDER_ERROR', message + ' ' + note, { ...(Number.isInteger(details.http_status) ? { http_status: details.http_status } : {}), ...(ids ? { resourceIds: ids } : {}) });
 };
+const failure = catalogFailure('Provider bodies stay hidden; no native write was retried.');
 const invalid = () => new AdportError('PROVIDER_ERROR', 'Reddit catalog/Business scope or native response shape could not be verified.');
 
 /** Explicit Business-resource permissions are independent from enabled ad-account access. */
@@ -66,7 +63,7 @@ export class RedditCatalogService {
     if (!current.event_sources) throw new AdportError('PROVIDER_ERROR', 'Current catalog event sources are unavailable. No replacement preview was prepared.');
     return { expected_configuration_hash: configurationHash(input, current), expected_event_sources_hash: sourcesHash, current_event_sources: current.event_sources, event_sources: input.event_sources, records: [{ id: current.id, name: current.name, previous_sources: current.event_sources.length, selected_sources: input.event_sources.length }], complete: true, truncated: false, notes: ['This replaces the entire event-source list. Empty explicitly clears it. Shared matching and existing ads may be affected; no events are sent.'] };
   }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan> {
     if (op.provider !== 'reddit') throw new AdportError('INVALID_INPUT', 'Reddit catalog provider differs.');
     if (op.tool === 'reddit_set_catalog_access' && op.kind === 'update') {
       const store = this.manager(), input = permissionChange.parse(op.payload), scope = permissionResource({ ...input, account_id: op.accountId }), before = await store.get(scope);if (before.hash !== input.expected_access_hash) throw new AdportError('PENDING_MISMATCH', 'Catalog access changed. Read and review it again.');

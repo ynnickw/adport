@@ -1,19 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
-import { inspectMcpRequest, isMcpUiResourceRequest } from '@/lib/mcp/ui-request';
+import { inspectMcpRequest } from '@/lib/mcp/ui-request';
 
 const url = 'https://adport.test/mcp';
 const body = (extra: Record<string, unknown> = {}) => ({ jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri: 'ui://adport/insight-card-v3.html' }, ...extra });
 function request(value: unknown, headers: Record<string, string> = {}) { return new Request(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(value) }); }
+const isMcpUiResourceRequest = async (req: Request) => (await inspectMcpRequest(req)).uiOnly;
 
 describe('bounded static MCP UI request classification', () => {
   it.each(['server/discover', 'tools/list', 'prompts/list'])('identifies legacy %s for rejection diagnostics without granting the static UI path', async method => {
-    const input = body({ method, params: {} }), req = request(input);
+    const input = body({ method }), req = request(input);
     expect(await inspectMcpRequest(req)).toEqual({ uiOnly: false, discoveryMethod: method });
     expect(await req.json()).toEqual(input);
   });
 
   it('does not classify business payloads, notifications, batches or forged method headers as discovery', async () => {
-    for (const input of [body({ method: 'tools/call', params: { name: 'resources/read', arguments: { private: 'private-value' } } }), body({ id: null }), [body()]]) {
+    for (const input of [body({ method: 'tools/call', params: { name: 'resources/read', arguments: { private: 'private-value' } } }), body({ id: null }), body({ jsonrpc: undefined }), [body()]]) {
       expect(await inspectMcpRequest(request(input))).toEqual({ uiOnly: false });
     }
     expect(await inspectMcpRequest(request(body({ method: 'tools/call' }), { 'mcp-method': 'resources/read' }))).toEqual({ uiOnly: false });
@@ -41,13 +42,6 @@ describe('bounded static MCP UI request classification', () => {
     const input = body({ params: { uri } }), req = request(input);
     expect(await inspectMcpRequest(req)).toEqual({ uiOnly: true, discoveryMethod: 'resources/read' });
     expect(await req.json()).toEqual(input);
-  });
-
-  it('never routes business calls, discovery, batches, unknown URIs or forged method headers through the static server', async () => {
-    for (const input of [body({ method: 'tools/call' }), body({ method: 'tools/list' }), body({ method: 'server/discover' }), body({ params: { uri: 'ui://provider/private' } }), [body()], { method: 'resources/read', id: 1 }, body({ id: null }), body({ params: { uri: 42 } })]) expect(await isMcpUiResourceRequest(request(input))).toBe(false);
-    const req = request(body({ method: 'tools/call', params: { name: 'write', arguments: { method: 'resources/read' } } }), { 'mcp-method': 'resources/read' });
-    expect(await isMcpUiResourceRequest(req)).toBe(false); expect((await req.json()).method).toBe('tools/call');
-    expect(await isMcpUiResourceRequest(request(body(), { 'mcp-method': 'tools/call' }))).toBe(false);
   });
 
   it('falls back on malformed JSON, non-JSON and oversized bodies without consuming or logging private payloads', async () => {

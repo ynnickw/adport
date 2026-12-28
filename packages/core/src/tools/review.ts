@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isRecord } from '../json.js';
 import type { WriteOperation, WritePreview } from '../provider.js';
 
 export interface ReviewField {
@@ -40,7 +41,6 @@ export function operationSummary(platform: string, op: WriteOperation, name: unk
   const quoted = count === 1 && typeof name === 'string' && name ? ` "${name}"` : '';
   return aspect ? `Change ${aspect} of ${entity}${quoted}` : `${verb.charAt(0).toUpperCase()}${verb.slice(1)} ${entity}${quoted}`;
 }
-const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 const routing = /^(provider|account_id|pending_operation_id|project_id|campaign_id|ad_group_id|ad_set_id|object_id|advertiser_id|organization_id|service|resource|method|path|endpoint|update_mask)$/i;
 const budget = /^(?:(?:daily|total|lifetime|shared)[_ ]?)?(?:budget|budget_amount|amount_micros|dailyBudget\.value)(?:[_ ]?(?:micros|cents|amount|value))?$/i;
 const status = /^(?:status|entity_status|configured_status|operation_status|delivery)$/i;
@@ -55,7 +55,7 @@ function reviewValue(value: unknown, adjustedStatus: boolean, key = ''): unknown
   }
   if (typeof value === 'string' && (/^data:/.test(value) || /base64|file_content|image_data/i.test(key))) return `Attached content (${value.length} characters)`;
   if (Array.isArray(value)) return value.map(item => reviewValue(item, adjustedStatus));
-  if (isObject(value)) return Object.fromEntries(Object.entries(value)
+  if (isRecord(value)) return Object.fromEntries(Object.entries(value)
     .filter(([key]) => !secret.test(key) && !binding.test(key) && !(adjustedStatus && status.test(key)))
     .map(([key, item]) => [key, reviewValue(item, adjustedStatus, key)]));
   return value;
@@ -67,7 +67,7 @@ function flatten(value: Record<string, unknown>, prefix = ''): ReviewField[] {
     // A platform often repeats the parent in the child, such as bidStrategy.bidStrategyType.
     const parent = prefix.slice(prefix.lastIndexOf('.') + 1);
     const path = !prefix ? key : key.toLowerCase().startsWith(parent.toLowerCase()) ? `${prefix.slice(0, -parent.length)}${key}` : `${prefix}.${key}`;
-    if (isObject(item)) return flatten(item, /^(fields|body|payload|update|create)$/.test(key) ? prefix : path);
+    if (isRecord(item)) return flatten(item, /^(fields|body|payload|update|create)$/.test(key) ? prefix : path);
     return [{ label: fieldLabel(path), after: item, ...(/(?:text|headline|description|message)$/i.test(key) ? { format: 'text' as const } : {}) }];
   });
 }
@@ -109,7 +109,7 @@ function listChange(change: string, start: number, arrow: number): ReviewField[]
 function comparedFields(change: string): ReviewField[] | undefined {
   const start = change.search(/\{"|\[[{"]/);
   if (change[0] !== '~' || start < 0) return undefined;
-  const parse = (text: string): Record<string, unknown> | undefined => { try { const value: unknown = JSON.parse(text); return isObject(value) ? value : undefined; } catch { return undefined; } };
+  const parse = (text: string): Record<string, unknown> | undefined => { try { const value: unknown = JSON.parse(text); return isRecord(value) ? value : undefined; } catch { return undefined; } };
   // An arrow can also be part of a name inside the JSON.
   for (let arrow = change.indexOf('→', start), tries = 0; arrow > 0 && tries < 5; arrow = change.indexOf('→', arrow + 1), tries++) {
     const list = listChange(change, start, arrow);
@@ -118,7 +118,7 @@ function comparedFields(change: string): ReviewField[] | undefined {
     let after = before && next > 0 ? parse(change.slice(next)) : undefined;
     if (!before || !after) continue;
     const [only, ...more] = Object.keys(after);
-    if (only && !more.length && !(only in before) && isObject(after[only])) after = after[only];
+    if (only && !more.length && !(only in before) && isRecord(after[only])) after = after[only];
     const old = new Map(flatten(reviewValue(before, false) as Record<string, unknown>).map(field => [field.label, field.after]));
     return flatten(reviewValue(after, false) as Record<string, unknown>).flatMap(field => {
       const previous = old.get(field.label);

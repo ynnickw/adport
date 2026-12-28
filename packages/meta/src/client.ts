@@ -1,4 +1,6 @@
-import { AdportError, isRefusedStatus, trackWriteRequest } from '@adport/core';
+import { AdportError, isRefusedStatus, safeJson, trackWriteRequest } from '@adport/core';
+
+export type Row = Record<string, unknown>;
 
 export interface MetaCredentials {
   /** Long-lived user token or (preferred) a system-user token. */
@@ -90,10 +92,10 @@ export class MetaGraphClient {
     return this.send<T>(path, { method: 'POST', body });
   }
 
-  private async send<T>(path: string, init: { method: string; body?: URLSearchParams | FormData }): Promise<T> {
+  private async send<T>(path: string | URL, init: { method: string; body?: URLSearchParams | FormData }): Promise<T> {
     const dryRun = init.body instanceof URLSearchParams && (init.body.get('execution_options') ?? '').includes('validate_only');
     const refuse = init.method === 'GET' || dryRun ? undefined : trackWriteRequest();
-    const response = await this.fetchImpl(`${GRAPH_BASE}/${this.version}/${path}`, {
+    const response = await this.fetchImpl(path instanceof URL ? path.href : `${GRAPH_BASE}/${this.version}/${path}`, {
       method: init.method,
       headers: {
         authorization: `Bearer ${this.credentials.accessToken}`,
@@ -107,36 +109,21 @@ export class MetaGraphClient {
       if (code && isRefusedStatus(response.status)) refuse?.([code]);
       throw new AdportError('PROVIDER_ERROR', formatMetaError(response.status, raw), safeJson(raw));
     }
-    return (raw ? JSON.parse(raw) : {}) as T;
+    // An empty next page has to fail, or the list would end early without an error.
+    return (raw || path instanceof URL ? JSON.parse(raw) : {}) as T;
   }
 
   /** Paged GET over an edge, following paging.next up to maxItems. */
   async getPaged<T>(path: string, params: Record<string, string>, maxItems: number): Promise<T[]> {
     const items: T[] = [];
-    let url: string | undefined;
-    let first = true;
+    let next: string | undefined;
     while (items.length < maxItems) {
-      let data: { data?: T[]; paging?: { next?: string } };
-      if (first) {
-        data = await this.get(path, params);
-        first = false;
-      } else if (url) {
-        const next = new URL(url);
-        if (next.origin !== GRAPH_BASE || next.username || next.password) throw new AdportError('PROVIDER_ERROR', 'Meta returned an invalid pagination destination.');
-        const response = await this.fetchImpl(url, {
-          headers: { authorization: `Bearer ${this.credentials.accessToken}` },
-        });
-        const raw = await response.text();
-        if (!response.ok) {
-          throw new AdportError('PROVIDER_ERROR', formatMetaError(response.status, raw), safeJson(raw));
-        }
-        data = JSON.parse(raw) as { data?: T[]; paging?: { next?: string } };
-      } else {
-        break;
-      }
+      const url = next ? new URL(next) : undefined;
+      if (url && (url.origin !== GRAPH_BASE || url.username || url.password)) throw new AdportError('PROVIDER_ERROR', 'Meta returned an invalid pagination destination.');
+      const data: { data?: T[]; paging?: { next?: string } } = await (url ? this.send(url, { method: 'GET' }) : this.get(path, params));
       items.push(...(data.data ?? []));
-      url = data.paging?.next;
-      if (!url) break;
+      next = data.paging?.next;
+      if (!next) break;
     }
     return items.slice(0, maxItems);
   }
@@ -154,14 +141,6 @@ export class MetaGraphClient {
     return data.data
       ? { isValid: data.data.is_valid ?? false, expiresAt: data.data.expires_at, scopes: data.data.scopes }
       : undefined;
-  }
-}
-
-function safeJson(raw: string): unknown {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return raw;
   }
 }
 
@@ -224,3 +203,5 @@ export function formatMetaError(status: number, raw: string): string {
   if (error.fbtrace_id) message += ` [fbtrace_id: ${error.fbtrace_id}]`;
   return message;
 }
+
+export const text = (value: unknown): string => typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '';

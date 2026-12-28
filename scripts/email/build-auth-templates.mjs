@@ -68,10 +68,6 @@ const emails = {
     heading: 'Your Adport email address changed',
     body: 'The email address for your Adport account changed from <strong>{{ .OldEmail }}</strong> to <strong>{{ .Email }}</strong>.',
   },
-  phone_changed_notification: {
-    heading: 'Your Adport phone number changed',
-    body: 'The phone number on your Adport account changed from <strong>{{ .OldPhone }}</strong> to <strong>{{ .Phone }}</strong>.',
-  },
   identity_linked_notification: {
     heading: 'Sign-in method added',
     body: 'A sign-in method (<strong>{{ .Provider }}</strong>) was added to the Adport account for <strong>{{ .Email }}</strong>.',
@@ -79,14 +75,6 @@ const emails = {
   identity_unlinked_notification: {
     heading: 'Sign-in method removed',
     body: 'A sign-in method (<strong>{{ .Provider }}</strong>) was removed from the Adport account for <strong>{{ .Email }}</strong>.',
-  },
-  mfa_factor_enrolled_notification: {
-    heading: 'Verification method added',
-    body: 'A verification method (<strong>{{ .FactorType }}</strong>) was added to your Adport account.',
-  },
-  mfa_factor_unenrolled_notification: {
-    heading: 'Verification method removed',
-    body: 'A verification method (<strong>{{ .FactorType }}</strong>) was removed from your Adport account.',
   },
 };
 

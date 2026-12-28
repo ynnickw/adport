@@ -30,32 +30,32 @@ function appForConsent(provider: Provider) {
 // implementation in the cloud. OAuth state is consumed by the shared callback.
 export const extraOAuthAdapters = {
   snapchat: {
-    provider: 'snapchat', flowLabel: 'Snapchat Marketing OAuth 2.0', scopes: SNAPCHAT_SCOPES,
-    pkce: false, codeParam: 'code', manualRevocationUrl: 'https://accounts.snapchat.com/',
+    scopes: SNAPCHAT_SCOPES,
+    codeParam: 'code',
     configured: () => configured('snapchat'),
     authorizationUrl({ state }) { const app = appForConsent('snapchat'); return buildSnapchatAuthUrl(app.clientId, app.redirectUri, state); },
     async exchange({ code }) { return { refreshToken: await exchangeSnapchatCode({ ...appForConsent('snapchat'), code }) }; },
     async revoke() { return false; },
   },
   spotify: {
-    provider: 'spotify', flowLabel: 'Spotify Ads OAuth 2.0', scopes: [],
-    pkce: false, codeParam: 'code', manualRevocationUrl: 'https://www.spotify.com/account/apps/',
+    scopes: [],
+    codeParam: 'code',
     configured: () => configured('spotify'),
     authorizationUrl({ state }) { const app = appForConsent('spotify'); return buildSpotifyAuthUrl(app.clientId, app.redirectUri, state); },
     async exchange({ code }) { return { refreshToken: await exchangeSpotifyCode({ ...appForConsent('spotify'), code }) }; },
     async revoke() { return false; },
   },
   pinterest: {
-    provider: 'pinterest', flowLabel: 'Pinterest Ads OAuth 2.0', scopes: ['ads:read', 'ads:write'],
-    pkce: false, codeParam: 'code', manualRevocationUrl: 'https://www.pinterest.com/settings/security',
+    scopes: ['ads:read', 'ads:write'],
+    codeParam: 'code',
     configured: () => configured('pinterest'),
     authorizationUrl({ state }) { const app = appForConsent('pinterest'); return buildPinterestAuthUrl(app.clientId, app.redirectUri, state); },
     async exchange({ code }) { return { refreshToken: await exchangePinterestCode({ ...appForConsent('pinterest'), code }) }; },
     async revoke() { return false; },
   },
   linkedin: {
-    provider: 'linkedin', flowLabel: 'LinkedIn Marketing OAuth 2.0', scopes: LINKEDIN_SCOPES,
-    pkce: false, codeParam: 'code', manualRevocationUrl: 'https://www.linkedin.com/psettings/permitted-services',
+    scopes: LINKEDIN_SCOPES,
+    codeParam: 'code',
     configured: () => configured('linkedin'),
     authorizationUrl({ state }) { const app = appForConsent('linkedin'); return buildLinkedInAuthUrl(app.clientId, app.redirectUri, state); },
     async exchange({ code }) { return exchangeLinkedInCode({ ...appForConsent('linkedin'), code }); },
@@ -66,7 +66,6 @@ export const extraOAuthAdapters = {
 export function pinterestManagementAdapter(options: PinterestAuthorizationOptions): OAuthAdapter<'pinterest'> {
   return {
     ...extraOAuthAdapters.pinterest,
-    flowLabel: options.catalogManagement ? 'Pinterest Ads OAuth 2.0 with catalog management permission' : options.secretPins ? 'Pinterest Ads OAuth 2.0 with public and secret Pin management permission' : 'Pinterest Ads OAuth 2.0 with additional public Pin management permission',
     scopes: [...pinterestAuthorizationScopes(options)],
     authorizationUrl({ state }) { const app = appForConsent('pinterest'); return buildPinterestAuthUrl(app.clientId, app.redirectUri, state, options); },
     async exchange({ code }) { return { refreshToken: await exchangePinterestCode({ ...appForConsent('pinterest'), code, ...options }) }; },

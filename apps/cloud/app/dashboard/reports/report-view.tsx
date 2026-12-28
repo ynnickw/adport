@@ -50,23 +50,23 @@ export function CampaignReport({ range, rangeWarning, result }: {
     {rangeWarning ? <Notice>{rangeWarning}</Notice> : null}
     <ReportCoverage warnings={result.warnings} limited={limited} />
     <section className="card" aria-busy={loading}>
-      {!result.ok && !rows.length ? <div className="empty">
+      {!result.ok ? <div className="empty">
         <h2>Report unavailable</h2>
         <p role="alert">{result.error}</p>
         <div className="empty-actions">
           <Button type="button" className="button" pending={loading} pendingLabel="Retrying…" onClick={() => startLoad(() => router.refresh())}>Retry report</Button>
           <Link className="button secondary" href="/dashboard/connections">Manage connections</Link>
         </div>
-      </div> : !rows.length ? <Empty title={!result.ok ? 'Report unavailable' : result.warnings.length ? 'No rows from available sources' : result.connected ? 'No campaign activity in this range' : 'No connected ad platforms'}
-        copy={!result.ok || result.warnings.length ? 'Check your platform connections or retry the report.' : result.connected ? 'Try a different date range or check that your ad accounts are enabled.' : 'Connect a platform to see campaign activity.'}
-        href={!result.ok || result.warnings.length || !result.connected ? '/dashboard/connections' : undefined}
-        action={!result.ok || result.warnings.length ? 'Manage connections' : 'Connect a platform'} /> : <>
+      </div> : !rows.length ? <Empty title={result.warnings.length ? 'No rows from available sources' : result.connected ? 'No campaign activity in this range' : 'No connected ad platforms'}
+        copy={result.warnings.length ? 'Check your platform connections or retry the report.' : result.connected ? 'Try a different date range or check that your ad accounts are enabled.' : 'Connect a platform to see campaign activity.'}
+        href={result.warnings.length || !result.connected ? '/dashboard/connections' : undefined}
+        action={result.warnings.length ? 'Manage connections' : 'Connect a platform'} /> : <>
         <div className="card-head"><h2>Campaigns <InfoTooltip label="About these numbers">Spend keeps its account currency. Conversion definitions and attribution can differ by platform.</InfoTooltip></h2><span className="card-note" role="status">{visible.length === rows.length ? `${rows.length} loaded` : `${visible.length} of ${rows.length} loaded`}</span></div>
         <ListToolbar divided>
           <SearchField value={query} onChange={event => setQuery(event.target.value)} aria-label="Search campaigns" placeholder="Find a campaign or account ID" />
           {providers.length > 1 ? <Select aria-label="Platform" options={[{ value: '', label: 'All platforms' }, ...providers.map(id => ({ value: id, label: providerLabel(id) }))]} value={platform} onValueChange={setProvider} /> : null}
         </ListToolbar>
-        {visible.length ? <CampaignTable rows={visible} includeImpressions responsive accountPrefix="Account " />
+        {visible.length ? <CampaignTable rows={visible} includeImpressions accountPrefix="Account " />
           : <Empty heading="h3" title="No matching campaigns" copy="Try another name, ID, or platform.">
             <Button type="button" className="button secondary small" onClick={() => { setQuery(''); setProvider(''); }}>Clear filters</Button>
           </Empty>}

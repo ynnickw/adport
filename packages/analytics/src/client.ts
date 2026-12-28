@@ -1,4 +1,4 @@
-import { AdportError } from '@adport/core';
+import { AdportError, refreshGoogleToken } from '@adport/core';
 
 export interface AnalyticsCredentials { clientId: string; clientSecret: string; refreshToken: string }
 export type Resource = Record<string, unknown>;
@@ -17,12 +17,7 @@ export class AnalyticsClient {
     const api = services[service];
     if (!(body === undefined ? api.get : api.post).test(path) || !path) throw new AdportError('INVALID_INPUT', 'Unsupported analytics read endpoint.');
     if (!this.token || this.token.until <= Date.now()) {
-      const response = await this.fetchImpl('https://oauth2.googleapis.com/token', {
-        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30_000),
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ client_id: this.credentials.clientId, client_secret: this.credentials.clientSecret,
-          refresh_token: this.credentials.refreshToken, grant_type: 'refresh_token' }),
-      });
+      const response = await refreshGoogleToken(this.credentials, this.fetchImpl);
       const token = await response.json().catch(() => ({})) as { access_token?: string; expires_in?: number };
       if (!response.ok || typeof token.access_token !== 'string' || !token.access_token) throw new AdportError('NOT_CONNECTED', 'Google analytics authorization expired or was revoked. Reconnect this analytics source.');
       this.token = { value: token.access_token, until: Date.now() + Math.max(0, Number(token.expires_in ?? 3600) - 60) * 1000 };

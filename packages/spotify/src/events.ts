@@ -1,4 +1,4 @@
-import { AdportError, BROWSER_DATA, collectConversions, conversionIdentity, conversionIds, conversionInput, conversionNames, conversionPreview, guardedWriteTool, sendConversions, type AnyToolDefinition, type Conversion, type ConversionPayload, type ConversionPlatform, type MediaResolver, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { BROWSER_DATA, collectConversions, conversionIdentity, conversionIds, conversionInput, conversionNames, conversionPreview, guardedWriteTool, sendConversions, type AnyToolDefinition, type Conversion, type ConversionPayload, type ConversionPlatform, type MediaResolver, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import type { SpotifyAdsClient } from './client.js';
 import type { SpotifyMeasurementService } from './measurement.js';
 import { spotifyId } from './schemas.js';
@@ -20,15 +20,12 @@ const input = conversionInput(platform, {
 });
 type Input = ConversionPayload & { event_source_id: string; event_source: keyof typeof WHERE };
 
-const DAY_MS = 86_400_000, CURRENCIES = new Set(Intl.supportedValuesOf('currency'));
+const DAY_MS = 86_400_000;
 function problem(now: number, { name, at, value, currency, customer }: Conversion): string | undefined {
-  if (at > now + 60_000) return 'in the future';
   if (at < now - 30 * DAY_MS) return 'older than 30 days, which Spotify does not take';
   if (!EVENTS.includes(name)) return 'with an event name Spotify does not know. For your own events, use CUSTOM_EVENT_1 to CUSTOM_EVENT_5';
   if (!Object.keys(customer).length) return 'without an email, phone or IP address';
   if (name === 'PURCHASE' && (!value || !currency)) return 'without a value above 0 and a currency, which Spotify needs for purchases';
-  if (value !== undefined && !currency) return 'with a value but no currency';
-  if (currency && !CURRENCIES.has(currency)) return `in a currency that does not exist (${currency})`;
   return undefined;
 }
 
@@ -42,7 +39,7 @@ const wire = ({ name, at, value, currency, url, customer: { email, phone, ip_add
 export class SpotifyEventService {
   constructor(private readonly client: SpotifyAdsClient, private readonly measurement: SpotifyMeasurementService, private readonly media: MediaResolver) {}
 
-  async plan(op: WriteOperation): Promise<Omit<WritePreview, 'serverValidated'> & { execute(): Promise<WriteResult> }> {
+  async plan(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const payload = op.payload as unknown as Input, { event_source: where, event_source_id: dataset } = payload, now = Date.now(), timeZone = 'UTC'; // Spotify does not say which time zone an account uses.
     const { connectionId, name, key } = await this.measurement.eventSource(op.accountId, dataset);
     const collected = await collectConversions(platform, payload, { media: this.media, timeZone, now, problem: event => problem(now, event) }), { found } = collected;

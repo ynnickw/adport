@@ -85,7 +85,7 @@ export function ProjectSwitcher({ projects, currentProjectId }: { projects: Proj
     {error ? <span className="field-error" role="alert">{error}</span> : null}
     <div ref={panel} id={menuId} popover="auto" role="dialog" aria-label="Switch organization or project" className="floating-surface workspace-menu" style={position}
       onToggle={event => {
-        const nextOpen = (event.nativeEvent as ToggleEvent).newState === 'open';
+        const nextOpen = event.nativeEvent.newState === 'open';
         setOpen(nextOpen);
         if (!nextOpen) { setQuery(''); setView('projects'); }
       }} onKeyDown={keyDown} onBlur={event => {

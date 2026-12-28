@@ -1,10 +1,11 @@
+import { landingUrl } from '@adport/core';
 import { z } from 'zod';
 import { spotifyId } from './schemas.js';
 
 export const pixelId = z.string().min(1).max(200).regex(/^[A-Za-z0-9_-]+$/);
 export const receiptInput = z.string().min(1).max(4096);
 const hash = z.string().regex(/^[a-f0-9]{64}$/), name = z.string().trim().min(1);
-export const domain = z.string().url().refine(value => { const u = new URL(value);return ['https:', 'http:'].includes(u.protocol) && !u.username && !u.password; }, 'Use an HTTP(S) URL without credentials');
+export const domain = landingUrl;
 export const aamField = z.enum(['EMAIL', 'PHONE', 'FIRST_NAME', 'LAST_NAME', 'DATE_OF_BIRTH', 'GENDER', 'CITY', 'STATE', 'ZIP', 'COUNTRY', 'EXTERNAL_ID']);
 const datasetCreation = { dataset_id: spotifyId.optional(), expected_dataset_configuration_hash: hash.optional(), resource_receipt: receiptInput.optional() };
 export const datasetTarget = { dataset_id: spotifyId, resource_receipt: receiptInput.optional() };

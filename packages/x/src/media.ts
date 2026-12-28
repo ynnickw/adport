@@ -1,11 +1,10 @@
-import { AdportError, LocalMediaResolver, type MediaResolver, type WriteOperation, type WritePreview, type WriteResult, type WriteReview } from '@adport/core';
+import { AdportError, LocalMediaResolver, type MediaResolver, type WriteOperation, type WritePlan, type WriteResult, type WriteReview } from '@adport/core';
 import { z } from 'zod';
 import { mediaKey, snowflake } from './creative-tools.js';
 import { registerMedia, uploadMedia } from './media-tools.js';
 import type { XAdsProvider } from './provider.js';
 import { xId } from './schemas.js';
 
-interface MediaPlan extends Omit<WritePreview, 'serverValidated'> { execute(): Promise<WriteResult> }
 const nativeId = snowflake.refine(v => v.length <= 19, 'Native media v2 ID exceeds 19 digits');
 const processing = z.looseObject({ state: z.enum(['pending', 'in_progress', 'succeeded', 'failed']), check_after_secs: z.number().int().nonnegative().optional(), progress_percent: z.number().min(0).max(100).optional() });
 const nativeMedia = z.looseObject({ id: nativeId, media_key: mediaKey.optional(), expires_after_secs: z.number().int().positive().optional(), size: z.number().int().nonnegative().safe().optional(), processing_info: processing.optional() });
@@ -19,9 +18,8 @@ export class XMediaService {
     if (!parsed.success || parsed.data.account_id !== xId.parse(account) || parsed.data.expires_at <= now || parsed.data.expires_at > now + 86_400 || (parsed.data.media_key && parsed.data.media_key.split('_')[1] !== parsed.data.media_id)) throw new AdportError('INVALID_INPUT', 'x: expired or mismatched account upload receipt');
     return parsed.data;
   }
-  private async author(account: string, user: string, write: boolean) {
+  private async author(account: string, user: string) {
     if (!(await this.provider.creatives.users(account)).some(v => v.user_id === user && v.promotable_user_type === 'FULL' && !v.deleted)) throw new AdportError('INVALID_INPUT', 'x: upload author is not a current FULL promotable account user');
-    if (write) { const access = await this.provider.creatives.access(account); if (access.user_id !== user && !access.permissions.includes('TWEET_COMPOSER')) throw new AdportError('INVALID_INPUT', 'x: upload author needs native composer access'); }
   }
   private checked(value: z.infer<typeof nativeMedia>, bound: Receipt) {
     if (value.id !== bound.media_id || (value.media_key && value.media_key.split('_')[1] !== value.id) || (bound.media_key && value.media_key && bound.media_key !== value.media_key) || (value.size !== undefined && value.size !== bound.byte_length)) throw new AdportError('PROVIDER_ERROR', 'x: upload processing ID/key/size mismatch');
@@ -33,15 +31,15 @@ export class XMediaService {
     return this.checked(data, bound);
   }
   async status(account: string, value: string) {
-    const bound = this.receipt(account, value); await this.author(account, bound.user_id, false);
+    const bound = this.receipt(account, value); await this.author(account, bound.user_id);
     return this.nativeStatus(bound);
   }
-  async plan(op: WriteOperation): Promise<MediaPlan> {
+  async plan(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const account = xId.parse(op.accountId);
     if (op.provider !== 'x' || op.kind !== 'create') throw new AdportError('INVALID_INPUT', 'x: media provider/kind mismatch');
-    const plan = (summary: string, changes: string[], execute: () => Promise<WriteResult>, review: WriteReview): MediaPlan => ({ summary, changes, execute, review, coercions: [], budgetDeltas: [] });
+    const plan = (summary: string, changes: string[], execute: () => Promise<WriteResult>, review: WriteReview): WritePlan<WriteResult> => ({ summary, changes, execute, review, coercions: [], budgetDeltas: [] });
     if (op.tool === 'x_upload_media') {
-      const input = uploadMedia.parse(op.payload); nativeId.parse(input.as_user_id); await this.author(account, input.as_user_id, true);
+      const input = uploadMedia.parse(op.payload); nativeId.parse(input.as_user_id); await this.provider.creatives.verifyComposer(account, input.as_user_id);
       const file = await this.media.read(input, { maxBytes: 50 * 1024 * 1024, contentTypes: ['image/png', 'image/jpeg', 'image/gif', 'video/mp4'] }), kind = file.contentType === 'image/gif' ? 'GIF' : file.contentType.startsWith('image/') ? 'IMAGE' : 'VIDEO';
       if (file.bytes.byteLength > (kind === 'IMAGE' ? 5 : kind === 'GIF' ? 15 : 50) * 1024 * 1024) throw new AdportError('INVALID_INPUT', 'x: media exceeds the image5MiB/GIF15MiB/video50MiB application limit');
       const category = kind === 'IMAGE' ? 'tweet_image' : kind === 'GIF' ? 'tweet_gif' : 'amplify_video';
@@ -59,7 +57,7 @@ export class XMediaService {
       }, { provider: 'x', accountId: account, kind: 'create', title: `Upload ${kind.toLowerCase()}`, subject: file.name, fields: [{ label: 'Type', after: file.contentType }, { label: 'Size', after: `${file.bytes.byteLength.toLocaleString('en-US')} bytes` }, { label: 'Author', after: input.as_user_id }, { label: 'SHA-256', after: file.sha256 }], notices: ['X validates on apply. An incomplete upload may remain until it expires.', 'Publishing and library registration are separate actions.'] });
     }
     if (op.tool !== 'x_register_uploaded_media') throw new AdportError('INVALID_INPUT', 'x: unsupported media operation');
-    const input = registerMedia.parse(op.payload), bound = this.receipt(account, input.resource_receipt); await this.author(account, bound.user_id, true);
+    const input = registerMedia.parse(op.payload), bound = this.receipt(account, input.resource_receipt); await this.provider.creatives.verifyComposer(account, bound.user_id);
     if (!bound.finalized) throw new AdportError('INVALID_INPUT', 'x: incomplete upload cannot be registered; create a new approved upload after reconciling the incomplete session');
     const status = await this.nativeStatus(bound), key = status.bound.media_key;
     if (status.state !== 'succeeded' || !key) throw new AdportError('INVALID_INPUT', 'x: upload is not processed or has no native media key; check x_media_upload_status');

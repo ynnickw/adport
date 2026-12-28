@@ -1,16 +1,13 @@
-import { createHash } from 'node:crypto';
-import { AdportError, csvRows, MAX_PROJECT_MEDIA_BYTES, verifyMedia, type Creative, type MediaResolver, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, canonicalHash as digest, csvRows, MAX_PROJECT_MEDIA_BYTES, type Creative, type MediaResolver, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import type { TikTokClient } from './client.js';
-import { catalogId, catalogInput } from './catalog-schema.js';
+import { catalogFailure, catalogId, catalogInput, count, nativeId } from './catalog-schema.js';
 import { nativeListComplete } from './pagination.js';
 
 type Row = Record<string, unknown>;
 type Selection = z.infer<typeof catalogInput>;
 type Parent = { configuration_hash: string; catalog_type: string; catalog_conf: Row; can_write: boolean };
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<string[]> };
-const hash = z.string().regex(/^[a-f0-9]{64}$/), count = z.number().int().nonnegative().safe();
-const nativeId = z.union([catalogId, z.number().int().positive().safe()]).transform(String);
+const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const videoId = z.string().min(1).max(1024).regex(/^[^\u0000-\u0020\u007f]+$/);
 const time = z.string().max(40).regex(/^[0-9TZ :.+-]*$/);
 const text = z.string().max(256 * 1024).nullable().optional();
@@ -28,9 +25,6 @@ export const catalogVideoList = catalogInput.extend({ catalog_video_ids: z.array
 export const catalogVideoLog = catalogInput.extend({ feed_log_id: catalogId }).strict();
 export const catalogVideoUpload = source.omit({ account_id: true }).extend({ expected_catalog_hash: hash, expected_associations_hash: hash, sync_to_selected_account: z.boolean().default(false), acknowledge_account_copy: z.literal(true).optional(), acknowledge_shared_effects: z.literal(true), acknowledge_possible_delivery: z.literal(true), acknowledge_async_processing: z.literal(true) }).strict().refine(value => !value.sync_to_selected_account || value.acknowledge_account_copy === true, 'Syncing creates separate advertiser-library copies; acknowledge_account_copy is required');
 export const catalogVideoDelete = catalogInput.omit({ account_id: true }).extend({ catalog_video_id: videoId, expected_configuration_hash: hash, acknowledge_shared_effects: z.literal(true) }).strict();
-const canonical = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
-const digest = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex');
-const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const safeUrl = (value: unknown, httpsOnly = true): string | undefined => {
   if (typeof value !== 'string' || /[\u0000-\u0020\u007f]/.test(value)) return;
   try { const url = new URL(value);return (httpsOnly ? url.protocol === 'https:' : ['http:', 'https:'].includes(url.protocol)) && !url.username && !url.password ? url.href : undefined; } catch { return; }
@@ -39,10 +33,7 @@ const sourceInfo = (value?: string) => { try { const url = new URL(value ?? '');
 const config = (row: Video) => ({ ...Object.fromEntries(metadataKeys.filter(key => row[key] !== undefined).map(key => [key, row[key]])), catalog_video_id: row.catalog_video_id, video_name: row.video_name, video_link: row.video_link, sku_id_list: row.sku_id_list, active_status: row.active_status });
 const configurationHash = (scope: Selection, row: Video) => digest({ ...scope, configuration: config(row) });
 const invalid = () => new AdportError('PROVIDER_ERROR', 'TikTok returned an unexpected catalog-video scope, identifier or shape. No request was retried.');
-const failure = (error: unknown, message: string, ids?: string[]) => {
-  const details = object(error instanceof AdportError ? error.details : undefined);
-  return new AdportError('PROVIDER_ERROR', `${message} Provider bodies and source URLs stay hidden; no request was retried.`, { ...(Number.isSafeInteger(details.code) ? { provider_code: details.code } : {}), ...(typeof details.request_id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(details.request_id) ? { request_id: details.request_id } : {}), ...(ids ? { resourceIds: ids } : {}) });
-};
+const failure = (error: unknown, message: string, ids?: string[]) => catalogFailure(error, `${message} Provider bodies and source URLs stay hidden; no request was retried.`, ids);
 const columns = ['video_name', 'video_link', 'sku_id_list', 'category', 'brand', 'creator', 'video_type', 'description', 'landing_page_url', 'custom_label_0', 'custom_label_1', 'custom_label_2', 'custom_label_3', 'custom_label_4'];
 
 /** Official catalog/video file/log/get/delete contracts refreshed 2026-11-05. */
@@ -97,9 +88,9 @@ export class TikTokCatalogVideos {
   private async source(scope: Selection, mediaId: string, sha: string, write = false) {
     const parent = await this.parent(scope, write), media = this.media;
     if (!media) throw new AdportError('NOT_CONNECTED', 'Catalog-video imports require a CSV staged through Adport agent, widget, dashboard or cloud CLI media tools.');
-    let raw;
-    try { raw = await media.read({ media_id: mediaId, expected_sha256: sha }, { maxBytes: MAX_PROJECT_MEDIA_BYTES, contentTypes: ['text/csv'] }); } catch { throw new AdportError('INVALID_INPUT', 'Catalog-video CSV bytes/checksum could not be verified. Refresh the immutable media reference.'); }
-    const file = verifyMedia(raw.bytes, raw.name, sha, { maxBytes: MAX_PROJECT_MEDIA_BYTES, contentTypes: ['text/csv'] }), rows = csvRows(file.bytes, { maxRows: 5001, maxColumns: columns.length }), first = rows.next();
+    let file;
+    try { file = await media.read({ media_id: mediaId, expected_sha256: sha }, { maxBytes: MAX_PROJECT_MEDIA_BYTES, contentTypes: ['text/csv'] }); } catch { throw new AdportError('INVALID_INPUT', 'Catalog-video CSV bytes/checksum could not be verified. Refresh the immutable media reference.'); }
+    const rows = csvRows(file.bytes, { maxRows: 5001, maxColumns: columns.length }), first = rows.next();
     if (first.done || new Set(first.value).size !== first.value.length || first.value.some(key => !columns.includes(key)) || columns.slice(0, 3).some(key => !first.value.includes(key))) throw new AdportError('INVALID_INPUT', 'Use the documented catalog-video CSV headers: video_name, video_link, sku_id_list and optional native metadata columns.');
     const previews: Row[] = [], allSkus = new Set<string>();let rowCount = 0;
     for (const fields of rows) {
@@ -137,7 +128,7 @@ export class TikTokCatalogVideos {
       notes: ['Every referenced SKU was found and natively AVAILABLE for ad creation. This is not media ingestion or full catalog verification.', 'Only 20 safe row summaries are displayed. Original video URLs stay private; uploaded CSV bytes are not changed.', 'The CSV parameter structure follows the current official field table. Native media accessibility, dimensions, duration, bitrate and template eligibility are checked asynchronously.'],
     };
   }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan> {
     if (op.provider !== 'tiktok') throw new AdportError('INVALID_INPUT', 'TikTok catalog-video provider differs.');
     if (op.tool === 'tiktok_upload_catalog_videos' && op.kind === 'create') {
       const input = catalogVideoUpload.parse(op.payload), scope = catalogInput.parse({ account_id: op.accountId, bc_id: input.bc_id, catalog_id: input.catalog_id }), media = this.media, providerUrl = media?.providerUrl?.bind(media);

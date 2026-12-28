@@ -1,8 +1,8 @@
-import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { createClient } from '@supabase/supabase-js';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { db, closeDbForTests } from '@/lib/db';
+import { admin, createTestUser, deleteTestUsers, describeDatabase } from './fixtures/supabase';
 import { createOrganization, createProject, listProjectAccess, listOrganizationProjects, saveOrganizationMember, updateProject } from '@/lib/organizations/workspaces';
 import { readWorkspaceLogo, updateWorkspaceLogo } from '@/lib/organizations/workspace-logos.server';
 import { resolveMembership } from '@/lib/repository';
@@ -10,9 +10,7 @@ const mocks = vi.hoisted(() => ({ sessionPrincipal: vi.fn() }));
 vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.sessionPrincipal }));
 import { POST as deleteProject } from '@/app/api/deletion/route';
 
-const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 describeDatabase('private workspace logos', () => {
-  const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
   const users: string[] = [];
   let owner: string;
   let viewer: string;
@@ -24,11 +22,7 @@ describeDatabase('private workspace logos', () => {
 
   beforeAll(async () => {
     if (!['localhost', '127.0.0.1'].includes(new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname)) throw new Error('Logo integration tests require local Supabase.');
-    for (const label of ['owner', 'viewer', 'outsider']) {
-      const created = await admin.auth.admin.createUser({ email: `logo-${label}-${randomUUID()}@example.test`, password: 'Local-Logo-Test-Passw0rd!', email_confirm: true });
-      if (created.error || !created.data.user) throw created.error ?? new Error('User creation failed');
-      users.push(created.data.user.id);
-    }
+    for (const label of ['owner', 'viewer', 'outsider']) users.push((await createTestUser(`logo-${label}`)).id);
     [owner, viewer, outsider] = users as [string, string, string];
     company = (await resolveMembership(owner)).organizationId;
     await db()`update public.organization_subscriptions set plan = 'business', status = 'active' where organization_id = ${company}`;
@@ -42,11 +36,7 @@ describeDatabase('private workspace logos', () => {
   afterAll(async () => {
     if (project) await updateWorkspaceLogo(owner, 'project', project, null);
     if (company) await updateWorkspaceLogo(owner, 'organization', company, null);
-    if (users.length) {
-      await db()`delete from public.organizations where created_by in ${db()(users)} and id <> organization_group_id`;
-      await db()`delete from public.organizations where created_by in ${db()(users)}`;
-      for (const user of users) await admin.auth.admin.deleteUser(user);
-    }
+    await deleteTestUsers(users);
     await closeDbForTests();
   });
 

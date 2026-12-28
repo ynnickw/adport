@@ -14,12 +14,7 @@ import { readHostFile } from './host-file';
 import { mediaCoverUrl } from './media-cover';
 
 const BUCKET = 'creative-media';
-// Compatible with the default Supabase global upload limit. Local provider
-// uploads may accept larger files; each provider still enforces its own limit.
-export const MAX_MEDIA_BYTES = MAX_PROJECT_MEDIA_BYTES;
 const RESERVED_UPLOAD_BYTES = 100 * 1024 * 1024;
-export const MEDIA_TYPES = PROJECT_MEDIA_TYPES;
-export const mediaUploadSchema = mediaUploadMetadataSchema;
 interface StoredMedia {
   id: string; organizationId: string; name: string; objectPath: string; contentType: string; byteLength: number | string;
   sha256: string; status: 'uploading' | 'ready' | 'failed'; width: number | null; height: number | null; expiresAt: Date; deletedAt: Date | null;
@@ -37,9 +32,9 @@ async function removeObjects(paths: string[]) {
   }
 }
 
-export async function inspectMediaBytes(bytes: Uint8Array<ArrayBuffer>, metadata: z.infer<typeof mediaUploadSchema>): Promise<{ file: VerifiedMedia; width?: number; height?: number }> {
+export async function inspectMediaBytes(bytes: Uint8Array<ArrayBuffer>, metadata: z.infer<typeof mediaUploadMetadataSchema>): Promise<{ file: VerifiedMedia; width?: number; height?: number }> {
   if (bytes.byteLength !== metadata.byte_length) throw new HttpError('The uploaded file size differs from the approved file.', 400);
-  const file = verifyMedia(bytes, metadata.name, metadata.sha256, { maxBytes: MAX_MEDIA_BYTES, contentTypes: MEDIA_TYPES, contentType: metadata.content_type });
+  const file = verifyMedia(bytes, metadata.name, metadata.sha256, { maxBytes: MAX_PROJECT_MEDIA_BYTES, contentTypes: PROJECT_MEDIA_TYPES, contentType: metadata.content_type });
   if (file.contentType !== metadata.content_type) throw new HttpError('The uploaded file contents do not match its media type.', 400);
   if (!file.contentType.startsWith('image/')) return { file };
   try {
@@ -114,7 +109,7 @@ export class ProjectMediaLibrary implements ManagedMediaLibrary {
   async inspectFile(source: HostFile) {
     requireScope(this.principal, 'tools:read');
     const file = await readHostFile(source);
-    const metadata = mediaUploadSchema.parse({ name: file.name, content_type: file.contentType, byte_length: file.bytes.length, sha256: file.sha256 });
+    const metadata = mediaUploadMetadataSchema.parse({ name: file.name, content_type: file.contentType, byte_length: file.bytes.length, sha256: file.sha256 });
     const { width, height } = await inspectMediaBytes(file.bytes, metadata);
     return { file_id: source.file_id, metadata, ...(width ? { width } : {}), ...(height ? { height } : {}) };
   }
@@ -155,7 +150,7 @@ export class ProjectMediaLibrary implements ManagedMediaLibrary {
     const row = await this.record(source.media_id);
     if (row.status !== 'ready') throw new AdportError('INVALID_INPUT', 'Finish and verify the media upload before using it.');
     if (row.sha256 !== source.expected_sha256.toLowerCase()) throw new AdportError('INVALID_INPUT', 'Media SHA-256 mismatch. Select the approved project asset.');
-    if (Number(row.byteLength) > (options.maxBytes ?? MAX_MEDIA_BYTES)) throw new AdportError('INVALID_INPUT', 'Media exceeds this provider upload size limit.');
+    if (Number(row.byteLength) > (options.maxBytes ?? MAX_PROJECT_MEDIA_BYTES)) throw new AdportError('INVALID_INPUT', 'Media exceeds this provider upload size limit.');
     const { data, error } = await createAdminClient().storage.from(BUCKET).download(row.objectPath);
     if (error || !data) throw new HttpError('The media file could not be read. Try again.', 502);
     if (data.size !== Number(row.byteLength)) throw new AdportError('INVALID_INPUT', 'Stored media size changed. Upload the file again.');
@@ -186,12 +181,12 @@ export class ProjectMediaLibrary implements ManagedMediaLibrary {
     const assets = await Promise.all(rows.slice(0, input.limit).map(row => this.asset(row, row.status === 'ready')));
     const truncated = rows.length > input.limit;
     return { assets, truncated, ...(truncated ? { next_cursor: assets.at(-1)!.id } : {}),
-      upload_config: { project_id: this.scopeId, storage_origin: new URL(env().NEXT_PUBLIC_SUPABASE_URL).origin, max_bytes: MAX_MEDIA_BYTES, content_types: [...MEDIA_TYPES] },
+      upload_config: { project_id: this.scopeId, storage_origin: new URL(env().NEXT_PUBLIC_SUPABASE_URL).origin, max_bytes: MAX_PROJECT_MEDIA_BYTES, content_types: [...PROJECT_MEDIA_TYPES] },
       upload_page_url: `${env().ADPORT_CLOUD_BASE_URL}/dashboard/assets?project_id=${encodeURIComponent(this.principal.organizationId)}` };
   }
 
   /** Staging does not publish or mutate any advertising account. */
-  async beginUpload(input: z.infer<typeof mediaUploadSchema>) {
+  async beginUpload(input: z.infer<typeof mediaUploadMetadataSchema>) {
     requireScope(this.principal, 'tools:write');
     // Signed upload URLs last two hours. Wait longer before removing abandoned
     // objects so an old grant cannot recreate a deleted orphan afterward.
@@ -226,7 +221,7 @@ export class ProjectMediaLibrary implements ManagedMediaLibrary {
     if (error && !missingObject(error)) throw new HttpError('The uploaded file could not be read.', 502);
     let bytes: Uint8Array<ArrayBuffer>, assembled = false;
     if (data) {
-      if (data.size !== Number(row.byteLength) || data.size > MAX_MEDIA_BYTES) throw new HttpError('The uploaded file size differs from the approved file.', 400);
+      if (data.size !== Number(row.byteLength) || data.size > MAX_PROJECT_MEDIA_BYTES) throw new HttpError('The uploaded file size differs from the approved file.', 400);
       bytes = new Uint8Array(await data.arrayBuffer());
     } else {
       const chunks: Buffer[] = [];
@@ -239,7 +234,7 @@ export class ProjectMediaLibrary implements ManagedMediaLibrary {
       }
       bytes = Buffer.concat(chunks); assembled = true;
     }
-    return { ...await inspectMediaBytes(bytes, { name: row.name, content_type: row.contentType as typeof MEDIA_TYPES[number], byte_length: Number(row.byteLength), sha256: row.sha256 }), assembled };
+    return { ...await inspectMediaBytes(bytes, { name: row.name, content_type: row.contentType as typeof PROJECT_MEDIA_TYPES[number], byte_length: Number(row.byteLength), sha256: row.sha256 }), assembled };
   }
 
   async finalize(id: string) {
@@ -274,7 +269,7 @@ export class ProjectMediaLibrary implements ManagedMediaLibrary {
     const input = schema.parse(op.payload);
     const base = { coercions: [], budgetDeltas: [], serverValidated: false };
     if (tool === 'media_prepare_upload' || tool === 'media_upload' || tool === 'media_import_file') {
-      const metadata = mediaUploadSchema.parse(input);
+      const metadata = mediaUploadMetadataSchema.parse(input);
       let bytes: Buffer<ArrayBuffer> | undefined;
       if (tool === 'media_upload') {
         const inline = mediaWriteSchemas.media_upload.parse(input);
@@ -294,13 +289,8 @@ export class ProjectMediaLibrary implements ManagedMediaLibrary {
         const grant = await this.beginUpload(metadata);
         if (!bytes) return { applied: true, resourceIds: [grant.media_id], details: grant };
         try {
-          if (tool === 'media_import_file') {
-            const { error } = await createAdminClient().storage.from(BUCKET).upload(`${this.scopeId}/${grant.media_id}`, bytes, { contentType: metadata.content_type, upsert: false });
-            if (error) throw new Error('Storage import failed');
-          } else {
-            const uploaded = await fetch(grant.upload_url, { method: 'PUT', headers: grant.headers, body: bytes, redirect: 'error', signal: AbortSignal.timeout(60_000) });
-            if (!uploaded.ok) throw new Error('Storage upload failed');
-          }
+          const uploaded = await fetch(grant.upload_url, { method: 'PUT', headers: grant.headers, body: bytes, redirect: 'error', signal: AbortSignal.timeout(60_000) });
+          if (!uploaded.ok) throw new Error('Storage upload failed');
           await this.finalize(grant.media_id);
           return { applied: true, resourceIds: [grant.media_id], details: { media_id: grant.media_id, sha256: metadata.sha256, status: 'ready', asset: await this.asset(await this.record(grant.media_id), false) } };
         } catch { throw new AdportError('PROVIDER_ERROR', 'Media upload was started but completion was not confirmed. Read media_get for this ID; reconcile before preparing another upload.', { media_id: grant.media_id }); }

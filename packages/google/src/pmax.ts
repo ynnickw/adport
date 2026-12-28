@@ -1,15 +1,11 @@
-import { createHash } from 'node:crypto';
-import { AdportError, creativeStatusAction, creativesOutput, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, asRecord as row, canonicalHash as digest, canonicalJson, creativeStatusAction, creativesOutput, defineTool, guardedWriteTool, landingUrl as url, type AnyToolDefinition, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
 import { z } from 'zod';
-import { GoogleAdsRestClient, normalizeCustomerId } from './client.js';
+import { GoogleAdsRestClient, camel, normalizeCustomerId, type Row } from './client.js';
 import type { GoogleAdsProvider } from './provider.js';
 
-type Row = Record<string, unknown>;
 type Plan = Omit<WritePreview, 'serverValidated'> & { execute: (validateOnly: boolean) => Promise<string[]> };
-const row = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const array = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 const id = z.string().regex(/^[1-9]\d*$/), hash = z.string().regex(/^[a-f0-9]{64}$/), name = z.string().trim().min(1).max(128);
-const url = z.string().url().refine(value => { const u = new URL(value); return ['https:', 'http:'].includes(u.protocol) && !u.username && !u.password; });
 const fieldType = z.enum(['HEADLINE', 'LONG_HEADLINE', 'DESCRIPTION', 'BUSINESS_NAME', 'MARKETING_IMAGE', 'SQUARE_MARKETING_IMAGE', 'PORTRAIT_MARKETING_IMAGE', 'LOGO', 'LANDSCAPE_LOGO', 'YOUTUBE_VIDEO']);
 const textType = z.enum(['HEADLINE', 'LONG_HEADLINE', 'DESCRIPTION', 'BUSINESS_NAME']);
 const asset = z.union([z.object({ field_type: fieldType, asset_id: id }).strict(), z.object({ field_type: textType, text: z.string().min(1).max(2048) }).strict()]);
@@ -43,10 +39,7 @@ const assetFields = 'asset.resource_name, asset.id, asset.type, asset.name, asse
 const linkFields = 'asset_group_asset.resource_name, asset_group_asset.asset_group, asset_group_asset.asset, asset_group_asset.field_type, asset_group_asset.status, asset_group_asset.primary_status, asset_group_asset.policy_summary.approval_status';
 const signalFields = 'asset_group_signal.resource_name, asset_group_signal.asset_group, asset_group_signal.audience.audience, asset_group_signal.search_theme.text, asset_group_signal.approval_status, asset_group_signal.disapproval_reasons';
 const filterFields = 'asset_group_listing_group_filter.resource_name, asset_group_listing_group_filter.id, asset_group_listing_group_filter.asset_group, asset_group_listing_group_filter.type, asset_group_listing_group_filter.listing_source, asset_group_listing_group_filter.parent_listing_group_filter, ' + ['product_category.category_id', 'product_category.level', 'product_brand.value', 'product_channel.channel', 'product_condition.condition', 'product_custom_attribute.value', 'product_custom_attribute.index', 'product_item_id.value', 'product_type.value', 'product_type.level', 'webpage.conditions', 'retail_filter_bundle.shared_set'].map(value => `asset_group_listing_group_filter.case_value.${value}`).join(', ');
-const camel = (key: string) => key.replace(/_([a-z])/g, (_match, c: string) => c.toUpperCase());
 const fields = (value: Row): Row => Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [camel(key), item]));
-function sorted(value: unknown): unknown { return Array.isArray(value) ? value.map(sorted) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, sorted(item)])) : value; }
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(sorted(value))).digest('hex');
 const kinds = { google_create_performance_max_campaign: 'create', google_create_asset_group: 'create', google_update_asset_group: 'update', google_set_asset_group_status: 'update', google_remove_asset_group: 'remove', google_update_asset_group_assets: 'update', google_update_asset_group_copy: 'update', google_update_performance_max_brand_assets: 'update', google_add_asset_group_signals: 'create', google_remove_asset_group_signals: 'remove', google_replace_asset_group_listing_filters: 'update' } as const;
 export const GOOGLE_PMAX_WRITES = new Set(Object.keys(kinds));
 const brandTypes = new Set(['BUSINESS_NAME', 'LOGO', 'LANDSCAPE_LOGO']);
@@ -159,7 +152,6 @@ export class GooglePerformanceMaxService {
   private groupWire(value: Row): Row {
     const result = fields(value), path1 = result.path1, path2 = result.path2;
     if (path2 && !path1) throw new AdportError('INVALID_INPUT', 'google: path2 requires path1');
-    if (Array.isArray(value.url_custom_parameters)) result.urlCustomParameters = value.url_custom_parameters;
     return result;
   }
   private async signalOperations(account: string, group: string, values: z.infer<typeof signal>[]) {
@@ -188,7 +180,7 @@ export class GooglePerformanceMaxService {
       if (value.type !== 'SUBDIVISION' && children.length || value.type === 'SUBDIVISION' && children.length < 2) throw new AdportError('INVALID_INPUT', 'google: subdivision needs explicit and other children; units cannot have children');
       if (!children.length) continue;
       const dimensions = children.map(child => { const c = child.case_value!; return JSON.stringify([c.dimension, 'level' in c ? c.level : null, 'index' in c ? c.index : null]); });
-      const cases = children.map(child => JSON.stringify(sorted(child.case_value)));
+      const cases = children.map(child => canonicalJson(child.case_value));
       const other = children.filter(child => { const c = child.case_value!; return !Object.keys(c).some(key => ['value', 'category_id', 'channel', 'condition'].includes(key)); });
       if (new Set(dimensions).size !== 1 || new Set(cases).size !== cases.length || other.length !== 1) throw new AdportError('INVALID_INPUT', 'google: siblings require one dimension/level, distinct cases and exactly one other case');
     }

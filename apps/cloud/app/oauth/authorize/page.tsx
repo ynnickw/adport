@@ -1,5 +1,4 @@
 import { redirect } from 'next/navigation';
-import { BrandLockup } from '@/components/connections/logos';
 import { ConsentView } from './consent-view';
 import { AuthFrame } from '@/components/ui/ui';
 import { getMcpOAuthClient } from '@/lib/mcp/oauth-repository';
@@ -65,7 +64,6 @@ export default async function AuthorizePage({ searchParams }: {
 function AuthorizationError({ message }: { message: string }) {
   return (
     <AuthFrame label="authorization error">
-      <BrandLockup size="large" />
       <h1>Connection could not start.</h1>
       <div className="error-callout" role="alert">{message}</div>
       <p>Return to your MCP client and try connecting again.</p>

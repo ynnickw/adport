@@ -1,5 +1,5 @@
-import { AdportError, isRefusedStatus, trackWriteRequest } from '@adport/core';
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { AdportError, asRecord, isRefusedStatus, openReceipt, refreshGoogleToken, safeJson, signReceipt, trackWriteRequest } from '@adport/core';
+import { createHmac } from 'node:crypto';
 
 export const GOOGLE_DATA_MANAGER_SCOPE = 'https://www.googleapis.com/auth/datamanager';
 export const isDataManagerFieldPath = (value: unknown): value is string => typeof value === 'string' && value.length <= 256 && /^(?:events|audienceMembers|userList|displayName|destinations|consent|termsOfService|removeAsOfTime|encoding|encryptionInfo)(?:\[\d+\])?(?:\.[A-Za-z][A-Za-z0-9_]*(?:\[\d+\])?)*$/.test(value);
@@ -28,10 +28,19 @@ export interface SearchOptions {
   includeDrafts?: boolean;
 }
 
-const TOKEN_URL = 'https://oauth2.googleapis.com/token';
+export type Row = Record<string, unknown>;
+
 const API_BASE = 'https://googleads.googleapis.com';
-// Matches the API version the reference implementation pinned; bump deliberately.
 export const DEFAULT_API_VERSION = 'v25';
+
+export const text = (value: unknown): string => typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '';
+export const camel = (key: string) => key.replace(/_([a-z])/g, (_match, char: string) => char.toUpperCase());
+/** Tool input to a Google request body: camelCase keys, undefined left out. */
+export function wire(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(wire);
+  if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [camel(key), wire(item)]));
+  return value;
+}
 
 export function normalizeCustomerId(id: string): string {
   const normalized = id.replace(/^customers\//, '').replace(/-/g, '').trim();
@@ -63,16 +72,7 @@ export class GoogleAdsRestClient {
     if (this.accessToken && this.accessToken.expiresAt > Date.now()) {
       return this.accessToken.token;
     }
-    const response = await this.fetchImpl(TOKEN_URL, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        client_id: this.credentials.clientId,
-        client_secret: this.credentials.clientSecret,
-        refresh_token: this.credentials.refreshToken,
-        grant_type: 'refresh_token',
-      }),
-    });
+    const response = await refreshGoogleToken(this.credentials, this.fetchImpl);
     if (!response.ok) {
       const body = await response.text();
       throw new AdportError(
@@ -97,25 +97,20 @@ export class GoogleAdsRestClient {
     return { required_scope: GOOGLE_DATA_MANAGER_SCOPE, scope_status: scopes ? scopes.some(scope => scope === GOOGLE_DATA_MANAGER_SCOPE) ? 'GRANTED' as const : 'MISSING' as const : 'UNKNOWN' as const };
   }
 
-  private dataManagerReceiptKey(): Buffer {
-    return createHmac('sha256', this.credentials.clientSecret).update('adport.google.datamanager.v1\0').update(this.credentials.clientId).update('\0').update(this.credentials.refreshToken).digest();
+  private dataManagerReceiptMac(payload: string): Buffer {
+    const key = createHmac('sha256', this.credentials.clientSecret).update('adport.google.datamanager.v1\0').update(this.credentials.clientId).update('\0').update(this.credentials.refreshToken).digest();
+    return createHmac('sha256', key).update(payload).digest();
   }
 
   dataManagerReceipt(value: Record<string, unknown>): string {
-    const payload = Buffer.from(JSON.stringify(value)).toString('base64url');
-    return `${payload}.${createHmac('sha256', this.dataManagerReceiptKey()).update(payload).digest('base64url')}`;
+    return signReceipt(value, payload => this.dataManagerReceiptMac(payload));
   }
 
   verifyDataManagerReceipt(receipt: string): unknown {
-    const invalid = () => new AdportError('INVALID_INPUT', 'google: invalid Data Manager receipt; use the receipt from the approved ingestion');
-    if (receipt.length > 4096 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(receipt)) throw invalid();
-    const [payload, signature] = receipt.split('.'), expected = createHmac('sha256', this.dataManagerReceiptKey()).update(payload!).digest(), supplied = Buffer.from(signature!, 'base64url');
-    if (supplied.toString('base64url') !== signature || expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) throw invalid();
-    try { return JSON.parse(Buffer.from(payload!, 'base64url').toString('utf8')); } catch { throw invalid(); }
+    return openReceipt(receipt, payload => this.dataManagerReceiptMac(payload), 4096, 'google: invalid Data Manager receipt; use the receipt from the approved ingestion');
   }
 
   async dataManagerRequest(method: 'ingest' | 'status', input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    if (method !== 'ingest' && method !== 'status') throw new AdportError('INVALID_INPUT', 'google: unsupported Data Manager route');
     return (await (method === 'ingest' ? this.dataManagerCall('events:ingest', { body: input }) : this.dataManagerCall('requestStatus:retrieve', { query: { requestId: String(input.requestId) } }))).body;
   }
 
@@ -146,13 +141,12 @@ export class GoogleAdsRestClient {
     let body: unknown;
     try { body = await response.json(); } catch { throw new AdportError('PROVIDER_ERROR', 'google: invalid Data Manager response; do not assume ingestion or retry automatically'); }
     if (!response.ok) {
-      const object = (value: unknown): Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-      const error = object(object(body).error), details = Array.isArray(error.details) ? error.details.map(object) : [];
+      const error = asRecord(asRecord(body).error), details = Array.isArray(error.details) ? error.details.map(asRecord) : [];
       // Native descriptions may echo identifiers. Keep only enum codes and field paths.
       const reasons = details.flatMap(value => typeof value.reason === 'string' && /^[A-Z][A-Z0-9_]{0,127}$/.test(value.reason) ? [value.reason] : []).slice(0, 30);
-      const fields = details.flatMap(value => Array.isArray(value.fieldViolations) ? value.fieldViolations.map(object).flatMap(item => isDataManagerFieldPath(item.field) ? [item.field] : []) : []).slice(0, 100);
+      const fields = details.flatMap(value => Array.isArray(value.fieldViolations) ? value.fieldViolations.map(asRecord).flatMap(item => isDataManagerFieldPath(item.field) ? [item.field] : []) : []).slice(0, 100);
       const status = typeof error.status === 'string' && /^[A-Z_]{1,64}$/.test(error.status) ? error.status : 'UNKNOWN';
-      if (object(body).error && isRefusedStatus(response.status)) refuse?.(reasons.length ? reasons : [status]);
+      if (asRecord(body).error && isRefusedStatus(response.status)) refuse?.(reasons.length ? reasons : [status]);
       throw new AdportError('PROVIDER_ERROR', `google: Data Manager rejected the request (HTTP ${response.status}; ${status}${reasons.length ? `; ${reasons.join(', ')}` : ''}). No automatic retry.`, { http_status: response.status, status, reasons, fields });
     }
     if (body === null || typeof body !== 'object' || Array.isArray(body)) throw new AdportError('PROVIDER_ERROR', 'google: invalid Data Manager response object');
@@ -250,7 +244,7 @@ export class GoogleAdsRestClient {
       rows.push(...(data.results ?? []));
       pageToken = data.nextPageToken;
       if (pageToken) {
-        if (typeof pageToken !== 'string' || pageToken.length > 8192 || cursors.has(pageToken) || cursors.size >= 1000) throw new AdportError('PROVIDER_ERROR', 'google: GAQL pagination repeated a cursor or exceeded its safety bound');
+        if (pageToken.length > 8192 || cursors.has(pageToken) || cursors.size >= 1000) throw new AdportError('PROVIDER_ERROR', 'google: GAQL pagination repeated a cursor or exceeded its safety bound');
         cursors.add(pageToken);
       }
     } while (pageToken && rows.length < maxRows);
@@ -279,7 +273,7 @@ export class GoogleAdsRestClient {
   }
 
   async experimentAction(customerId: string, experimentId: string, action: 'endExperiment' | 'scheduleExperiment' | 'promoteExperiment' | 'graduateExperiment', payload: Record<string, unknown>, validateOnly: boolean): Promise<Record<string, unknown>> {
-    if (!/^[1-9]\d*$/.test(experimentId) || !['endExperiment', 'scheduleExperiment', 'promoteExperiment', 'graduateExperiment'].includes(action)) throw new AdportError('INVALID_INPUT', 'google: invalid experiment action');
+    if (!/^[1-9]\d*$/.test(experimentId)) throw new AdportError('INVALID_INPUT', 'google: invalid experiment action');
     return this.request(`customers/${normalizeCustomerId(customerId)}/experiments/${experimentId}:${action}`, { method: 'POST', body: { ...payload, validateOnly } });
   }
 
@@ -305,14 +299,6 @@ export class GoogleAdsRestClient {
       method: 'POST',
       body: { mutateOperations, validateOnly, partialFailure: false, ...(responseContentType ? { responseContentType } : {}) },
     });
-  }
-}
-
-function safeJson(raw: string): unknown {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return raw;
   }
 }
 

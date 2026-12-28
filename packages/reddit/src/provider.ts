@@ -1,8 +1,11 @@
-import { writePlanFor } from '@adport/core';
 import {
   renamePreview,
   AdportError,
+  hasField,
+  isRecord,
+  addRatios,
   resolveDateRange,
+  trimSlashes,
   type Account,
   type AdProvider, type CopyTarget, type CustomerListTarget,
   type MetricName,
@@ -13,10 +16,13 @@ import {
   type StandardActions,
   type WriteGuard,
   type WriteOperation,
+  type WritePlan,
   type WritePreview,
   type WriteResult,
   type MediaResolver,
+  writePlanFor,
 } from '@adport/core';
+import type { z } from 'zod';
 import { RedditAdsClient, type RedditEnvelope } from './client.js';
 import { createCampaign, redditId, renameCampaign, setCampaignBudget, setCampaignStatus } from './schemas.js';
 import { RedditCreativeService } from './creatives.js';
@@ -55,8 +61,6 @@ export interface RedditCampaign {
   spend_cap?: number;
   is_campaign_budget_optimization?: boolean;
 }
-
-type WritePlan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<string[] | WriteResult> };
 
 // Reddit v3 request enums are uppercase even though response object keys are lowercase.
 const BREAKDOWN = { account: undefined, campaign: 'CAMPAIGN_ID', ad_group: 'AD_GROUP_ID', ad: 'AD_ID' } as const;
@@ -246,7 +250,7 @@ export class RedditAdsProvider implements AdProvider {
     for (const [metric, field, divisor] of [['spend', 'spend', REDDIT_MICROS], ['impressions', 'impressions', 1], ['clicks', 'clicks', 1], ['conversion_value', 'conversion_purchase_total_value', 100]] as const) { const v = value(field); if (v !== undefined) all[metric] = v / divisor; }
     const clickConversions = value('conversion_purchase_clicks'), viewConversions = value('conversion_purchase_views');
     if (clickConversions !== undefined && viewConversions !== undefined) all.conversions = clickConversions + viewConversions;
-    for (const [metric, numerator, denominator, factor] of [['ctr', 'clicks', 'impressions', 100], ['cpc', 'spend', 'clicks', 1], ['cpm', 'spend', 'impressions', 1000], ['cpa', 'spend', 'conversions', 1], ['roas', 'conversion_value', 'spend', 1]] as const) if (all[numerator] !== undefined && all[denominator] !== undefined) all[metric] = all[denominator] ? all[numerator]! / all[denominator]! * factor : 0;
+    addRatios(all, 0);
     const entityId = breakdown ? String(raw[breakdown] ?? '') : accountId;
     if (!entityId) throw new AdportError('PROVIDER_ERROR', 'reddit: report row is missing its requested entity breakdown');
     return {
@@ -257,7 +261,7 @@ export class RedditAdsProvider implements AdProvider {
     };
   }
 
-  private async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan> {
+  private async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan<string[] | WriteResult>> {
     if (['reddit_create_catalog_products', 'reddit_update_catalog_products', 'reddit_delete_catalog_products'].includes(op.tool)) return this.catalogProducts.plan(op);
     if (['reddit_create_catalog_feed', 'reddit_update_catalog_feed', 'reddit_set_catalog_feed_schedule_status', 'reddit_delete_catalog_feed'].includes(op.tool)) return this.catalogFeeds.plan(op);
     if (['reddit_create_catalog_product_set', 'reddit_update_catalog_product_set', 'reddit_delete_catalog_product_set'].includes(op.tool)) return this.catalogContent.plan(op);
@@ -282,22 +286,10 @@ export class RedditAdsProvider implements AdProvider {
 
   private async planCreateCampaign(
     accountId: string,
-    payload: {
-      name: string;
-      objective: string;
-      funding_instrument_id: string;
-      configured_status?: 'ACTIVE' | 'PAUSED';
-      budget_micros?: number;
-      budget_type?: 'DAILY_SPEND' | 'LIFETIME_SPEND';
-      conversion_pixel_id?: string;
-      spend_cap_micros?: number;
-    },
+    payload: z.output<typeof createCampaign>,
     guard: WriteGuard,
-  ): Promise<WritePlan> {
-    if (payload.budget_micros && !payload.conversion_pixel_id) {
-      throw new AdportError('INVALID_INPUT', 'reddit: conversion_pixel_id is required for CBO campaigns (effective July 13, 2026)');
-    }
-    const requested = payload.configured_status ?? 'PAUSED';
+  ): Promise<WritePlan<string[] | WriteResult>> {
+    const requested = payload.configured_status;
     const status = guard.forcePausedCreation ? 'PAUSED' : requested;
     const coercions = requested !== status
       ? ['configured_status coerced to PAUSED by policy (paused_creation)']
@@ -309,7 +301,7 @@ export class RedditAdsProvider implements AdProvider {
       funding_instrument_id: payload.funding_instrument_id,
       is_campaign_budget_optimization: payload.budget_micros !== undefined,
       ...(payload.budget_micros ? {
-        goal_type: payload.budget_type ?? 'DAILY_SPEND',
+        goal_type: payload.budget_type,
         goal_value: payload.budget_micros,
         conversion_pixel_id: payload.conversion_pixel_id,
       } : {}),
@@ -330,7 +322,7 @@ export class RedditAdsProvider implements AdProvider {
   private async planSetStatus(
     accountId: string,
     payload: { campaign_id: string; configured_status: 'ACTIVE' | 'PAUSED' },
-  ): Promise<WritePlan> {
+  ): Promise<WritePlan<string[] | WriteResult>> {
     const campaign = await this.getOwnedCampaign(accountId, payload.campaign_id);
     return {
       summary: `Set Reddit campaign "${campaign.name}" → ${payload.configured_status.toLowerCase()}`,
@@ -342,7 +334,7 @@ export class RedditAdsProvider implements AdProvider {
     };
   }
 
-  private async planRename(accountId: string, payload: { campaign_id: string; name: string }): Promise<WritePlan> {
+  private async planRename(accountId: string, payload: { campaign_id: string; name: string }): Promise<WritePlan<string[] | WriteResult>> {
     const campaign = await this.getOwnedCampaign(accountId, payload.campaign_id);
     return {
       ...renamePreview({ provider: 'reddit', platform: 'Reddit', label: 'campaign', id: campaign.id, before: campaign.name, name: payload.name }),
@@ -353,7 +345,7 @@ export class RedditAdsProvider implements AdProvider {
   private async planSetBudget(
     accountId: string,
     payload: { campaign_id: string; budget_micros: number; budget_type?: 'DAILY_SPEND' | 'LIFETIME_SPEND' },
-  ): Promise<WritePlan> {
+  ): Promise<WritePlan<string[] | WriteResult>> {
     const campaign = await this.getOwnedCampaign(accountId, payload.campaign_id);
     if (!campaign.is_campaign_budget_optimization) {
       throw new AdportError('INVALID_INPUT', `reddit: campaign "${campaign.name}" is not a CBO campaign; budget its ad groups instead`);
@@ -375,7 +367,7 @@ export class RedditAdsProvider implements AdProvider {
     accountId: string,
     payload: { path: string; body: Record<string, unknown> },
     guard: WriteGuard,
-  ): Promise<WritePlan> {
+  ): Promise<WritePlan<string[] | WriteResult>> {
     const path = validateRedditPath(payload.path);
     if (!new Set(['campaigns', 'ad_groups', 'ads', 'custom_audiences', 'saved_audiences']).has(path.split('/')[2] ?? '') || path.split('/').length !== 3 || !path.startsWith(`ad_accounts/${accountId}/`)) {
       throw new AdportError('INVALID_INPUT', 'reddit: create path must be under the selected ad account');
@@ -421,10 +413,10 @@ export class RedditAdsProvider implements AdProvider {
   private async planApiUpdate(
     accountId: string,
     payload: { path: string; body: Record<string, unknown> },
-  ): Promise<WritePlan> {
+  ): Promise<WritePlan<string[] | WriteResult>> {
     const path = validateRedditPath(payload.path);
     const current = await this.assertOwnedResource(path, accountId);
-    if (containsMoney(payload.body)) {
+    if (hasField(payload.body, MONEY_KEY)) {
       throw new AdportError('INVALID_INPUT', 'reddit: budget, bid, goal, and spend-cap updates require a typed budget tool for policy checks');
     }
     if (!isRecord(payload.body.data)) throw new AdportError('INVALID_INPUT', 'reddit: native update requires one data object');
@@ -440,7 +432,7 @@ export class RedditAdsProvider implements AdProvider {
     };
   }
 
-  private async planApiDelete(accountId: string, payload: { path: string }): Promise<WritePlan> {
+  private async planApiDelete(accountId: string, payload: { path: string }): Promise<WritePlan<string[] | WriteResult>> {
     const path = validateRedditPath(payload.path);
     await this.assertOwnedResource(path, accountId);
     return {
@@ -479,15 +471,6 @@ function nextDay(date: string): string {
   return value.toISOString().slice(0, 10);
 }
 
-/** Strip surrounding slashes in linear time; a `/^\/+|\/+$/g` replace is quadratic on long slash runs. */
-function trimSlashes(value: string): string {
-  let start = 0;
-  let end = value.length;
-  while (start < end && value[start] === '/') start++;
-  while (end > start && value[end - 1] === '/') end--;
-  return value.slice(start, end);
-}
-
 function validateRedditPath(path: string): string {
   const normalized = trimSlashes(path).trim();
   if (!/^[A-Za-z0-9_.~/-]{3,220}$/.test(normalized) || normalized.includes('..') || normalized.includes('//')) {
@@ -500,10 +483,6 @@ function assertReadScoped(path: string, accountId: string): void {
   if (path === `ad_accounts/${accountId}` || path.startsWith(`ad_accounts/${accountId}/`)) return;
   if (/^(campaigns|ad_groups|ads|structured_posts)\/[^/]+$/.test(path)) return;
   throw new AdportError('INVALID_INPUT', 'reddit: read path must be selected-account scoped or a single campaign/ad-group/ad/post resource');
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 function coerceCreatedStatuses(value: Record<string, unknown>, coercions: string[], statusBearingPath: boolean): void {
@@ -526,12 +505,6 @@ function coerceCreatedStatuses(value: Record<string, unknown>, coercions: string
 }
 
 const MONEY_KEY = /(?:goal_value|spend_cap|bid_value|budget(?:_micros)?|daily_budget|lifetime_budget)$/i;
-
-function containsMoney(value: unknown): boolean {
-  if (Array.isArray(value)) return value.some(containsMoney);
-  if (!isRecord(value)) return false;
-  return Object.entries(value).some(([key, child]) => MONEY_KEY.test(key) || containsMoney(child));
-}
 
 function collectMicros(value: unknown, path = 'body'): WritePreview['budgetDeltas'] {
   if (Array.isArray(value)) return value.flatMap((child, index) => collectMicros(child, `${path}[${index}]`));

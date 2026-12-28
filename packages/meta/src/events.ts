@@ -1,16 +1,11 @@
-import { AdportError, CONVERSION_HEADERS, CONVERSION_KEYS, MAX_CONVERSION_FILE_BYTES, PERSON_HEADERS, PERSON_KEYS, PERSON_LABELS, contentHash, conversionFields, conversionIds, conversionReview, countryCodeField, currencyField, defineTool, fileFields, fromFile, guardedWriteTool, hashed, personFields, readConversions, readTable, reasons, sendConversions, standardNames, type AnyToolDefinition, type Conversion as AnyConversion, type ConversionKey, type MediaResolver, type MediaSource, type PersonKey, type ReviewField, type WriteOperation } from '@adport/core';
+import { AdportError, CONVERSION_HEADERS, CONVERSION_KEYS, MAX_CONVERSION_FILE_BYTES, PERSON_HEADERS, PERSON_KEYS, PERSON_LABELS, asRecord as object, contentHash, conversionFields, conversionIds, conversionReview, countryCodeField, currencyField, defineTool, fileFields, fileOrEvents, guardedWriteTool, hashed, invalid, personFields, readConversions, readTable, reasons, sendConversions, showNumber, standardNames, type AnyToolDefinition, type Conversion as AnyConversion, type MediaResolver, type MediaSource, type PersonKey, type ReviewField, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
-import { normalizeAccountId, type MetaGraphClient } from './client.js';
+import { normalizeAccountId, text, type MetaGraphClient, type Row } from './client.js';
 import type { WritePlan } from './plan.js';
 import type { MetaAdsProvider } from './provider.js';
 import { accountTimeZone } from './schedule.js';
 
-type Row = Record<string, unknown>;
-const text = (value: unknown): string => typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '';
-const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const list = (value: unknown): Row[] => (Array.isArray(value) ? value : Array.isArray(object(value).data) ? object(value).data as unknown[] : []).map(object);
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
-const number = (value: number) => value.toLocaleString('en');
 
 /** Meta takes this many events in one request. */
 const BATCH = 1000, DAY_MS = 86_400_000;
@@ -55,11 +50,7 @@ const input = z.object({
   events: z.array(event).min(1).max(BATCH).optional().describe('Only for a few events. Prefer a file'),
   limited_data_use: z.boolean().optional().describe('Limited Data Use for people in US states with privacy laws'),
   test_event_code: z.string().regex(/^[A-Za-z0-9_-]{1,50}$/).optional().describe('From Test events in Events Manager. Shows the events there. Meta still counts them'),
-}).superRefine((value, context) => {
-  const issue = (message: string) => context.addIssue({ code: 'custom', message });
-  if (Number(Boolean(value.media_id)) + Number(Boolean(value.file_path)) + Number(Boolean(value.events)) !== 1) issue('Pass one of media_id, file_path or events');
-  if (fromFile(value) && !value.expected_sha256) issue('A file needs expected_sha256');
-});
+}).superRefine(fileOrEvents);
 type Input = z.infer<typeof input>;
 interface Conversion extends AnyConversion { source: Source; customer: Customer & Record<string, string> }
 
@@ -113,7 +104,7 @@ export class MetaEventService {
     const change = `+ ${total} events to pixel ${payload.pixel_id}: ${[...names].map(([key, value]) => `${value} ${key}`).join(', ')}; prepared events ${contentHash(found.map(item => ({ ...item, ...identity(item) })))}${payload.limited_data_use ? '; Limited Data Use' : ''}${payload.test_event_code ? `; test code ${payload.test_event_code}` : ''}`;
     let details: Row = {}, warnings: string[] = [];
     return {
-      summary: `Send ${number(total)} conversion event${total === 1 ? '' : 's'} to Meta pixel "${name}"`, coercions: [], budgetDeltas: [], serverValidated: false,
+      summary: `Send ${showNumber(total)} conversion event${total === 1 ? '' : 's'} to Meta pixel "${name}"`, coercions: [], budgetDeltas: [], serverValidated: false,
       changes: [change], fingerprint: change,
       review: { provider: 'meta', accountId: act, kind: 'create', title: 'Send conversions', subject: name, fields, notices: [
         'Meta uses these events for reports and to optimize your ads. They cannot be taken back.',

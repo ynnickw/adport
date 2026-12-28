@@ -12,7 +12,7 @@ describe('creative viewer contracts', () => {
   });
   it('rejects active-content and credential-bearing media URLs', () => {
     const creative = { id: '1', provider: 'test', account_id: '2', name: 'Ad', type: 'IMAGE' };
-    for (const url of ['javascript:alert(1)', 'http://example.com/image.png', 'https://secret@example.com/image.png']) {
+    for (const url of ['example.com/image.png', 'javascript:alert(1)', 'http://example.com/image.png', 'https://secret@example.com/image.png']) {
       expect(creativeSchema.safeParse({ ...creative, media: [{ type: 'image', url }] }).success).toBe(false);
     }
   });

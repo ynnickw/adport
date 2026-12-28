@@ -1,11 +1,9 @@
-import { AdportError, entityName, type CopyInto, type CopyLevel, type CopySource, type CopyTarget } from '@adport/core';
+import { AdportError, asRecord as record, entityName, invalid, type CopyInto, type CopyLevel, type CopySource, type CopyTarget } from '@adport/core';
 import type { RedditAdsClient } from './client.js';
 import type { RedditCreativeService } from './creatives.js';
 import { redditId } from './schemas.js';
 
 type Row = Record<string, unknown>;
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
-const record = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const isSet = (value: unknown) => value !== undefined && value !== null && value !== '' && !(Array.isArray(value) && !value.length) && !(typeof value === 'object' && !Object.keys(value).length);
 const pick = (row: Row, keys: readonly string[]): Row => Object.fromEntries(keys.filter(key => isSet(row[key])).map(key => [key, row[key]]));
 const PATHS = { campaign: 'campaigns', ad_group: 'ad_groups', ad: 'ads' } as const;

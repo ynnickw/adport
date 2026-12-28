@@ -20,8 +20,6 @@ export interface ChangeOutcome<T> {
   value?: T;
   code?: AdportErrorCode;
   message?: string;
-  resourceIds?: string[];
-  warnings?: string[];
 }
 
 const PARALLEL = 6;
@@ -63,8 +61,7 @@ export async function runChangeSet<T>(items: readonly ChangeSetItem[], options: 
         targets.add(target); running.set(account, (running.get(account) ?? 0) + 1); active++;
         void Promise.resolve().then(() => options.run(item, index)).then(value => {
           failures.set(account, 0);
-          const result = value as { resourceIds?: string[]; warnings?: string[] } | undefined;
-          outcomes[index] = { status: 'applied', value, resourceIds: result?.resourceIds, warnings: result?.warnings };
+          outcomes[index] = { status: 'applied', value };
         }, (error: unknown) => {
           const known = error instanceof AdportError ? error : undefined;
           const count = (failures.get(account) ?? 0) + 1;

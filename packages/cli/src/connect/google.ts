@@ -4,17 +4,17 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 import YAML from 'yaml';
 import { CredentialStore } from '@adport/core';
-import { GoogleAdsRestClient, type GoogleCredentials } from '@adport/provider-google';
-import type { ProgramIO } from '../program.js';
 import {
   buildGoogleAuthUrl,
-  exchangeCodeForTokens,
-  generateOAuthState,
-  generatePkce,
-  openInBrowser,
-  parseClientSecretJson,
-  startLoopbackServer,
-} from './oauth.js';
+  exchangeGoogleCode,
+  GOOGLE_ADS_SCOPE,
+  GOOGLE_DATA_MANAGER_SCOPE,
+  GoogleAdsRestClient,
+  type GoogleCredentials,
+} from '@adport/provider-google';
+import type { ProgramIO } from '../program.js';
+import { authorizeInBrowser } from './authorize.js';
+import { generatePkce, parseClientSecretJson } from './oauth.js';
 import { printLocalConnectionIntro, printLocalConnectionSaved } from './local.js';
 
 export interface ConnectGoogleOptions {
@@ -23,9 +23,6 @@ export interface ConnectGoogleOptions {
   io: ProgramIO;
 }
 
-/**
- * Guided Google Ads connection using Cloud project API access and OAuth.
- */
 export async function connectGoogle({ openBrowser, dataManager = false, io }: ConnectGoogleOptions): Promise<void> {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   const store = new CredentialStore();
@@ -132,28 +129,18 @@ async function runOAuthFlow(
   io.out(`Starting the OAuth flow (scopes: Google Ads${dataManager ? ' + Data Manager' : ''}). A browser window should open;`);
   io.out('sign in with the Google account that can access your ad accounts.');
   const pkce = generatePkce();
-  const state = generateOAuthState();
-  const loopback = await startLoopbackServer('127.0.0.1', state);
-  const authUrl = buildGoogleAuthUrl(clientId, loopback.redirectUri, pkce.challenge, state, dataManager);
-  if (openBrowser) {
-    openInBrowser(authUrl);
-    io.out(`If the browser did not open, visit:\n  ${authUrl}`);
-  } else {
-    io.out(`Open this URL in a browser on this machine (or SSH port-forward the shown port):\n  ${authUrl}`);
-  }
-  try {
-    const code = await loopback.waitForCode;
-    const tokens = await exchangeCodeForTokens({
-      clientId,
-      clientSecret,
-      code,
-      redirectUri: loopback.redirectUri,
-      codeVerifier: pkce.verifier,
-    });
-    return tokens.refreshToken;
-  } finally {
-    loopback.close();
-  }
+  const scopes = [GOOGLE_ADS_SCOPE, ...(dataManager ? [GOOGLE_DATA_MANAGER_SCOPE] : [])];
+  const { refreshToken } = await authorizeInBrowser({
+    platform: 'Google',
+    prompt: openBrowser
+      ? 'If the browser did not open, visit'
+      : 'Open this URL in a browser on this machine (or SSH port-forward the shown port)',
+    openBrowser,
+    io,
+    authUrl: (state, redirectUri) => buildGoogleAuthUrl(clientId, redirectUri, pkce.challenge, state, scopes),
+    exchange: (code, redirectUri) => exchangeGoogleCode({ clientId, clientSecret, code, redirectUri, codeVerifier: pkce.verifier }),
+  });
+  return refreshToken;
 }
 
 async function verifyAndSave(creds: GoogleCredentials, store: CredentialStore, io: ProgramIO, dataManager = false): Promise<void> {

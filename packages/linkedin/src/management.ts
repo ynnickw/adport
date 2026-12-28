@@ -1,15 +1,13 @@
-import { AdportError, renameOnly, scheduleChanges, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, asRecord as row, renameOnly, scheduleChanges, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import { LinkedInAdsClient } from './client.js';
 import { groupCreate, isGeoFacet, setCampaignSchedule, targetingEntitiesInput, targetingUpdate, updateCampaign, updateGroup } from './management-tools.js';
 import { decimalToMicros, microsToDecimal, type LinkedInAdsProvider } from './provider.js';
-import { groupSchema, linkedinId as id, moneySchema, NON_DISCRIMINATION_NOTICE, NON_POLITICAL_CONSENT, targetingSchema } from './schemas.js';
+import { groupSchema, linkedinId as id, moneySchema, NON_DISCRIMINATION_NOTICE, NON_POLITICAL_CONSENT, sponsoredAccountUrn, targetingSchema } from './schemas.js';
 import type { Targeting } from './targeting.js';
 
 type Row = Record<string, unknown>;
 interface Plan extends Omit<WritePreview, 'serverValidated'> { execute: () => Promise<WriteResult>; targeting?: { before: Targeting; after: Targeting }; audiences?: Record<string, string> }
-const row = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
-const accountUrn = (account: string) => `urn:li:sponsoredAccount:${id.parse(account)}`;
 const terminal = (status: unknown) => ['REMOVED', 'PENDING_DELETION', 'CANCELED', 'CANCELLED'].includes(String(status));
 const schedule = z.object({ start: z.number().int().positive().safe(), end: z.number().int().positive().safe().optional() }).strict();
 /** LinkedIn keeps dates as Unix milliseconds. */
@@ -20,7 +18,7 @@ export class LinkedInManagementService {
   constructor(private readonly client: LinkedInAdsClient, private readonly provider: LinkedInAdsProvider) {}
   async group(account: string, resource: string) {
     const value = await this.client.get(`adAccounts/${id.parse(account)}/adCampaignGroups/${id.parse(resource)}`, groupSchema);
-    if (String(value.id) !== resource || value.account !== accountUrn(account)) throw new AdportError('INVALID_INPUT', 'linkedin: campaign-group account/ID mismatch');
+    if (String(value.id) !== resource || value.account !== sponsoredAccountUrn(account)) throw new AdportError('INVALID_INPUT', 'linkedin: campaign-group account/ID mismatch');
     return value;
   }
   async facets(account: string) {
@@ -75,7 +73,7 @@ export class LinkedInManagementService {
     if (create) {
       const input = groupCreate.parse(p), owner = await this.provider.getAccount(account), status = guard.forcePausedCreation ? 'DRAFT' : input.status;
       if (status === 'ACTIVE' && !input.non_political_consent) throw new AdportError('INVALID_INPUT', `linkedin: active group creation requires explicit advertiser confirmation: ${NON_POLITICAL_CONSENT}`);
-      const fields = { account: accountUrn(account), name: input.name, runSchedule: { start: input.start_time, ...(input.end_time ? { end: input.end_time } : {}) }, status, ...(input.total_budget_micros ? { totalBudget: { amount: microsToDecimal(input.total_budget_micros), currencyCode: owner.currency } } : {}) };
+      const fields = { account: sponsoredAccountUrn(account), name: input.name, runSchedule: { start: input.start_time, ...(input.end_time ? { end: input.end_time } : {}) }, status, ...(input.total_budget_micros ? { totalBudget: { amount: microsToDecimal(input.total_budget_micros), currencyCode: owner.currency } } : {}) };
       return plan('Create LinkedIn campaign group', [...(status === 'ACTIVE' ? [NON_DISCRIMINATION_NOTICE, `Advertiser confirmation: ${NON_POLITICAL_CONSENT}`] : []), `Native initial status ${status}; paused_creation uses non-serving DRAFT. ${JSON.stringify(fields)}`], async () => { const resource = await this.client.create(`adAccounts/${account}/adCampaignGroups`, fields); try { if (!matches(await this.group(account, resource), fields)) throw new Error('settings mismatch'); } catch { throw new AdportError('PROVIDER_ERROR', 'linkedin: created group readback mismatch; reconcile before retrying', { resource_ids: [resource] }); } return { applied: true, resourceIds: [resource] }; }, input.total_budget_micros ? [{ target: 'new campaign-group total cap', toMicros: input.total_budget_micros }] : [], input.status !== status ? ['status coerced to non-serving DRAFT by policy (paused_creation); native group creation does not accept PAUSED'] : []);
     }
     const isGroup = ['linkedin_update_campaign_group', 'linkedin_set_campaign_group_status', 'linkedin_set_campaign_group_budget', 'linkedin_delete_campaign_group'].includes(type), resource = id.parse(p[isGroup ? 'campaign_group_id' : 'campaign_id']), entity = isGroup ? 'adCampaignGroups' : 'adCampaigns';
@@ -130,12 +128,16 @@ export class LinkedInManagementService {
   }
 }
 
-function validateTargeting(value: z.infer<typeof targetingSchema>) {
+export function validateTargeting(value: z.infer<typeof targetingSchema>) {
   const keys = value.include.and.flatMap(clause => Object.keys(clause.or)), modern = ['urn:li:adTargetingFacet:locations', 'urn:li:adTargetingFacet:profileLocations'];
   if (value.include.and.some(clause => !Object.keys(clause.or).length) || !modern.some(key => keys.includes(key)) || modern.every(key => keys.includes(key))) throw new AdportError('INVALID_INPUT', 'linkedin: targeting needs non-empty clauses and exactly one modern geo facet');
-  for (const clause of value.include.and) for (const [facet, values] of Object.entries(clause.or)) if (modern.includes(facet) && values.some(value => !/^urn:li:geo:[1-9]\d*$/.test(value))) throw new AdportError('INVALID_INPUT', 'linkedin: targeting requires modern urn:li:geo identifiers');
+  for (const clause of value.include.and) for (const [facet, values] of Object.entries(clause.or)) if (modern.includes(facet) && values.some(value => !/^urn:li:geo:[1-9]\d*$/.test(value))) throw new AdportError('INVALID_INPUT', 'linkedin: targeting requires modern urn:li:geo identifiers; legacy geo is no longer supported');
 }
-function matches(actual: unknown, expected: unknown): boolean {
+export async function verified(what: string, resource: string, check: () => Promise<boolean>) {
+  try { if (!await check()) throw new Error('settings mismatch'); }
+  catch { throw new AdportError('PROVIDER_ERROR', `linkedin: ${what} write readback unconfirmed; reconcile returned resource ID before another approval`, { resource_ids: [resource] }); }
+}
+export function matches(actual: unknown, expected: unknown): boolean {
   if (Array.isArray(expected)) return Array.isArray(actual) && actual.length === expected.length && expected.every(value => actual.some(candidate => matches(candidate, value)));
   if (moneySchema.safeParse(expected).success) { const target = moneySchema.parse(expected), value = moneySchema.safeParse(actual); return value.success && target.currencyCode === value.data.currencyCode && decimalToMicros(target.amount) === decimalToMicros(value.data.amount); }
   if (expected && typeof expected === 'object') return actual !== null && typeof actual === 'object' && !Array.isArray(actual) && Object.entries(expected).every(([key, value]) => matches((actual as Row)[key], value));

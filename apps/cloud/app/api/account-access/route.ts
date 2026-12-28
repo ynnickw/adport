@@ -1,7 +1,8 @@
 import { captureProductEvent } from '@/lib/product-analytics/product-analytics';
 import { z } from 'zod';
 import { sessionPrincipal } from '@/lib/auth/principal';
-import { getOrganizationEntitlement, recommendedUpgradePlan } from '@/lib/billing/plans';
+import { recommendUpgradePlan } from '@/lib/billing/plan-limit';
+import { getOrganizationEntitlement } from '@/lib/billing/plans';
 import { setOrganizationAdAccountEnabled } from '@/lib/repository';
 import { isCloudProvider } from '@/lib/types';
 import { apiError, noStoreJson } from '@/lib/http';
@@ -26,7 +27,7 @@ export async function POST(request: Request) {
       enabled: input.enabled,
       maxActiveAccounts: entitlement.plan.maxActiveAccounts,
       currentPlan: entitlement.plan.name,
-      recommendedPlan: recommendedUpgradePlan(entitlement.plan.id),
+      recommendedPlan: recommendUpgradePlan(entitlement.plan.id),
     });
     captureProductEvent(principal, { event: 'account_access_changed', provider: input.provider, enabled: input.enabled });
     return noStoreJson({ updated: true });

@@ -1,16 +1,13 @@
-import { AdportError, type ReviewField, type WriteGuard, type WritePreview } from '@adport/core';
+import { asRecord as object, invalid, type ReviewField, type WriteGuard, type WritePreview } from '@adport/core';
 import { z } from 'zod';
 import { adSetPromotedObject, type AdSetPromotedObject } from './app-schemas.js';
-import { audienceNames, describeAudience, readable, unavailableNotice } from './audience-review.js';
-import { MetaGraphClient } from './client.js';
+import { audienceNames, describeAudience, DETAILED, readable, unavailableNotice } from './audience-review.js';
+import { MetaGraphClient, type Row } from './client.js';
 import type { MetaConversionService } from './conversions.js';
 import type { campaignOutput } from './outputs.js';
 import { CENTS_TO_MICROS, PAUSED_BY_POLICY, type WritePlan } from './plan.js';
 import { accountTimeZone, checkSchedule, scheduleFields, time } from './schedule.js';
 
-type Row = Record<string, unknown>;
-const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
 const cents = z.number().int().positive();
 
 export const createAdSetInput = z.object({
@@ -48,8 +45,7 @@ export const createAdSetInput = z.object({
 type CreateAdSet = z.infer<typeof createAdSetInput>;
 
 /** Meta may only treat these as suggestions when Advantage+ audience is on. Location, language and exclusions always hold. */
-const AUDIENCE = ['age_min', 'age_max', 'age_range', 'genders', 'flexible_spec', 'custom_audiences', 'interests', 'behaviors', 'life_events', 'industries', 'income',
-  'family_statuses', 'relationship_statuses', 'education_statuses', 'education_schools', 'education_majors', 'college_years', 'work_employers', 'work_positions'];
+const AUDIENCE = ['age_min', 'age_max', 'age_range', 'genders', 'flexible_spec', 'custom_audiences', ...DETAILED];
 
 function buildTargeting(payload: CreateAdSet): { targeting: Row; note?: string } {
   const targeting: Row = { ...payload.targeting, ...(payload.countries ? { geo_locations: { countries: payload.countries } } : {}), ...(payload.user_os ? { user_os: payload.user_os } : {}) };
@@ -220,7 +216,7 @@ export function compareBidding(current: Record<string, unknown>, next: Pick<Crea
 }
 
 /** Never override campaign bidding for CBO, or infer a strategy when a caller supplied a cap or ROAS floor for an inherited one. */
-function bidding(payload: CreateAdSet, goal: string): CreateAdSet['bid_strategy'] {
+export function bidding(payload: Pick<CreateAdSet, 'bid_strategy' | 'bid_amount' | 'bid_constraints' | 'daily_budget_cents' | 'lifetime_budget_cents'>, goal: string): CreateAdSet['bid_strategy'] {
   const limits = payload.bid_amount !== undefined || payload.bid_constraints !== undefined;
   const strategy = payload.bid_strategy ?? ((payload.daily_budget_cents !== undefined || payload.lifetime_budget_cents !== undefined) && !limits ? 'LOWEST_COST_WITHOUT_CAP' : undefined);
   if (strategy === 'LOWEST_COST_WITHOUT_CAP' && limits) invalid('LOWEST_COST_WITHOUT_CAP cannot include bid_amount or bid_constraints.');

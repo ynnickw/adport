@@ -1,11 +1,10 @@
 import { createHash } from 'node:crypto';
-import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation } from '@adport/core';
+import { AdportError, asRecord as record, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
-import { GoogleAdsRestClient, normalizeCustomerId } from './client.js';
+import { GoogleAdsRestClient, normalizeCustomerId, type Row } from './client.js';
 import type { GoogleAssetPlan } from './assets.js';
 import type { GoogleAdsProvider } from './provider.js';
 
-type Row = Record<string, unknown>;
 const id = z.string().regex(/^[1-9]\d*$/);
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const name = z.string().trim().min(1).max(80);
@@ -23,7 +22,6 @@ const target = z.discriminatedUnion('type', [
 const association = z.object({ ...selected, target });
 type Target = z.infer<typeof target>;
 const fields = 'label.resource_name, label.id, label.name, label.status, label.text_label.background_color, label.text_label.description';
-const record = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const config = {
   CAMPAIGN: { resource: 'campaign_label', key: 'campaignLabel', service: 'campaignLabels', entity: 'campaign', entityKey: 'campaign', entityService: 'campaigns', relation: 'campaign' },
   AD_GROUP: { resource: 'ad_group_label', key: 'adGroupLabel', service: 'adGroupLabels', entity: 'ad_group', entityKey: 'adGroup', entityService: 'adGroups', relation: 'adGroup' },

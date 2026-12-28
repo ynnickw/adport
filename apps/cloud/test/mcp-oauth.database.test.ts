@@ -1,6 +1,4 @@
-import { randomUUID } from 'node:crypto';
-import { createClient } from '@supabase/supabase-js';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it } from 'vitest';
 import {
   authenticateMcpOAuthAccessToken,
   createMcpAuthorizationCode,
@@ -14,16 +12,10 @@ import { loadToolSelection, saveToolSelection } from '@/lib/assistants/tool-cata
 import { resolveMembership } from '@/lib/repository';
 import { digestState } from '@/lib/crypto';
 import { closeDbForTests, db } from '@/lib/db';
+import { admin, createTestUser, describeDatabase } from './fixtures/supabase';
 import { mcpResourceUrl, pkceChallenge, type AuthorizationRequest } from '@/lib/mcp/oauth';
 
-const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
-
 describeDatabase('MCP OAuth persistence and token lifecycle', () => {
-  const admin = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SECRET_KEY!,
-    { auth: { persistSession: false, autoRefreshToken: false } },
-  );
   let userId: string;
   let organizationId: string;
   let clientId: string;
@@ -31,13 +23,7 @@ describeDatabase('MCP OAuth persistence and token lifecycle', () => {
   const redirectUri = 'http://127.0.0.1:45892/callback';
 
   beforeAll(async () => {
-    const created = await admin.auth.admin.createUser({
-      email: `mcp-oauth-${randomUUID()}@example.test`,
-      password: 'Local-MCP-OAuth-Passw0rd!',
-      email_confirm: true,
-    });
-    if (created.error || !created.data.user) throw created.error ?? new Error('User creation failed');
-    userId = created.data.user.id;
+    userId = (await createTestUser('mcp-oauth')).id;
     organizationId = (await resolveMembership(userId)).organizationId;
     const client = await registerMcpOAuthClient({
       clientName: 'Database OAuth test',

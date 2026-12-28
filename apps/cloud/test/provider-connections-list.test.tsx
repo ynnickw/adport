@@ -192,7 +192,7 @@ describe('compact provider connection list', () => {
     expect(enabled).toContain('/api/oauth/reddit/start?organization_id=org&amp;conversions=1');
     expect(render({ connections: [reddit], canManage: false })).not.toContain('Enable conversion events');
   });
-  it('renders every provider as a list row with its account summary and details', () => {
+  it('renders every provider as a list row', () => {
     const html = render();
     expect(html.match(/class="connection-row"/g)).toHaveLength(OAUTH_PROVIDERS.length);
     expect(html).toContain('role="list"');

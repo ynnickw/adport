@@ -1,4 +1,4 @@
-import { AdportError, csvRows, defineTool, historyInput, historyOutput, historyPage, historyResult, historyTime, historyWindow, knownTimeZone, type AnyToolDefinition, type HistoryChange, type HistoryResult } from '@adport/core';
+import { AdportError, safeJson, csvRows, defineTool, historyInput, historyOutput, historyPage, historyResult, historyTime, historyWindow, knownTimeZone, type AnyToolDefinition, type HistoryChange, type HistoryResult } from '@adport/core';
 import { z } from 'zod';
 import type { TikTokClient } from './client.js';
 import type { TikTokAdsProvider } from './provider.js';
@@ -99,7 +99,7 @@ function lines(changelog: string): HistoryChange[] {
 const activitySchema = z.array(z.looseObject({ action: z.string(), name: z.string().nullish(), before_after: z.array(z.looseObject({ before: z.unknown().optional(), after: z.unknown().optional() })).nullish() }));
 const VERBS: Record<string, string> = { change: 'changed', create: 'created', delete: 'deleted', add: 'added', remove: 'removed' };
 function activities(text: string, object: string): Pick<HistoryChange, 'change' | 'before' | 'after'> {
-  const found = activitySchema.safeParse(json(text)).data;
+  const found = activitySchema.safeParse(safeJson(text)).data;
   if (!found?.length) return { change: [object, text].filter(Boolean).join(': ') || 'Changed' };
   const side = (key: 'before' | 'after') => {
     const all = found.flatMap(item => { const values = (item.before_after ?? []).map(pair => written(pair[key])).filter(Boolean).join(', '); return values ? [`${found.length > 1 && item.name ? `${item.name}: ` : ''}${values}`] : []; }).join('; ');
@@ -113,8 +113,6 @@ function activities(text: string, object: string): Pick<HistoryChange, 'change' 
   }))].join(', ');
   return { change, ...(before ? { before } : {}), ...(after ? { after } : {}) };
 }
-
-function json(text: string): unknown { try { return JSON.parse(text); } catch { return undefined; } }
 
 function written(value: unknown): string {
   if (typeof value !== 'string') return value === null || value === undefined ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);

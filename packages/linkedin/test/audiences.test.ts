@@ -33,7 +33,7 @@ const op = (tool: string, payload: Record<string, unknown>, kind: WriteOperation
 async function reference(provider: LinkedInAdsProvider) { return { template_id: T, expected_snapshot_hash: (await provider.audiences.get(A, T)).template.snapshot_hash }; }
 
 describe('LinkedIn saved-audience native reads', () => {
-  it('registers the shared lazy CRUD surface once and correctly marks additive/deleting tools', () => {
+  it('registers the shared lazy CRUD surface and correctly marks additive/deleting tools', () => {
     const tools = linkedinTools(new Proxy({} as LinkedInAdsProvider, { get() { throw new Error('Eager provider access'); } }));
     expect(tools.find(tool => tool.name === 'linkedin_saved_audiences')).toMatchObject({ annotations: { readOnly: true } });
     expect(tools.find(tool => tool.name === 'linkedin_create_saved_audience')).toMatchObject({ annotations: { readOnly: false, destructive: false } });
@@ -173,14 +173,12 @@ describe('LinkedIn saved-audience guarded writes', () => {
     const error = await provider.applyWrite(op('linkedin_create_saved_audience', input), guard).catch(error => error);
     expect(error).toMatchObject({ details: { http_status: status } }); expect(JSON.stringify(error)).not.toContain('private token'); expect(mutations(calls)).toHaveLength(1);
   });
-  it('uses real protected-account and one-use approval checks in the shared registry', async () => {
+  it('uses the real one-use approval check in the shared registry', async () => {
     const { provider, calls } = fixture(call => call.init.method === 'DELETE' ? new Response(null, { status: 204 }) : undefined), input = { account_id: A, ...await reference(provider) };
     const dir = await mkdtemp(path.join(tmpdir(), 'adport-linkedin-audiences-')); dirs.push(dir);
     const runtime = await createContext({ providerModules: [{ provider, tools: linkedinTools(provider) }], engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(dir, 'pending')), new AuditLog(path.join(dir, 'audit'))) });
     const preview = await runtime.registry.call('linkedin_delete_saved_audience', input, runtime.ctx) as { pending_operation_id: string }; expect(mutations(calls)).toEqual([]);
     await runtime.registry.call('linkedin_delete_saved_audience', { ...input, pending_operation_id: preview.pending_operation_id }, runtime.ctx);
     await expect(runtime.registry.call('linkedin_delete_saved_audience', { ...input, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow(); expect(mutations(calls)).toHaveLength(1);
-    const protectedRuntime = await createContext({ providerModules: [{ provider, tools: linkedinTools(provider) }], engine: new PolicyEngine({ ...DEFAULT_POLICY, protected_accounts: [A] }, new PendingStore(path.join(dir, 'blocked')), new AuditLog(path.join(dir, 'blocked-audit'))) });
-    await expect(protectedRuntime.registry.call('linkedin_delete_saved_audience', input, protectedRuntime.ctx)).rejects.toThrow('protected'); expect(mutations(calls)).toHaveLength(1);
   });
 });

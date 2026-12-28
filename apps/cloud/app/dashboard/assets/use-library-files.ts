@@ -49,7 +49,7 @@ export function useLibraryFiles(projectId: string, initial: Page, filters: Filte
   }, [key, load, remember]);
   useEffect(() => () => { generation.current++; request.current?.abort(); }, []);
 
-  const more = useCallback(async () => {
+  const more = async () => {
     const { filters: selected, page: shown } = current.current;
     if (!shown.next_cursor || moreLock.current || loading || shownKey.current !== filterKey(selected)) return;
     moreLock.current = true; setLoadingMore(true); setError('');
@@ -63,9 +63,9 @@ export function useLibraryFiles(projectId: string, initial: Page, filters: Filte
       remember(selectedKey, next); setPage(next);
     } catch (reason) { if (!controller.signal.aborted && version === generation.current) setError(reason instanceof Error ? reason.message : 'More files could not be loaded.'); }
     finally { if (version === generation.current) { moreLock.current = false; setLoadingMore(false); } }
-  }, [load, loading, remember]);
+  };
 
-  const refresh = useCallback(async () => {
+  const refresh = async () => {
     const { filters: selected, page: shown } = current.current, version = ++generation.current;
     request.current?.abort(); const controller = new AbortController(); request.current = controller;
     moreLock.current = false; setLoadingMore(false); setLoading(true); setError('');
@@ -81,7 +81,7 @@ export function useLibraryFiles(projectId: string, initial: Page, filters: Filte
       const next = { ...result!, assets: collected }; cache.current.clear(); remember(filterKey(selected), next); setPage(next);
     } catch (reason) { if (!controller.signal.aborted && version === generation.current) setError(reason instanceof Error ? reason.message : 'Files could not be refreshed.'); }
     finally { if (version === generation.current) setLoading(false); }
-  }, [load, remember]);
+  };
 
   const update = useCallback((asset: MediaAsset, insert = false) => {
     if (removed.current.has(asset.id) || (confirmed.current.get(asset.id)?.metadata_version ?? 0) > (asset.metadata_version ?? 0)) return;
@@ -94,8 +94,8 @@ export function useLibraryFiles(projectId: string, initial: Page, filters: Filte
     }
     const active = cache.current.get(filterKey(current.current.filters)); if (active) setPage(active);
   }, []);
-  const remove = useCallback((ids: string[]) => {
-    for (const id of ids) removed.current.add(id);
+  const remove = useCallback((id: string) => {
+    removed.current.add(id);
     for (const [key, cached] of cache.current) cache.current.set(key, { ...cached, assets: cached.assets.filter(asset => !removed.current.has(asset.id)) });
     const active = cache.current.get(filterKey(current.current.filters)); if (active) setPage(active);
   }, []);

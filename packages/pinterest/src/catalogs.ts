@@ -1,11 +1,9 @@
-import { createHash } from 'node:crypto';
-import { AdportError, defineTool, guardedWriteTool, hostedFeedUrl, type AnyToolDefinition, type ReviewField, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, canonicalHash as digest, defineTool, guardedWriteTool, hostedFeedUrl, isRecord as isObject, type AnyToolDefinition, type ReviewField, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
 import type { PinterestAdsClient } from './client.js';
-import { pinterestId } from './schemas.js';
+import { pinterestId, type PinterestPlan } from './schemas.js';
 import type { PinterestAdsProvider } from './provider.js';
 
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<string[]>; resultDetails?(): unknown; resultWarnings?(): string[] };
 const id = z.string().regex(/^\d{1,30}$/), hash = z.string().regex(/^[a-f0-9]{64}$/);
 const type = z.enum(['RETAIL', 'HOTEL', 'CREATIVE_ASSETS']), format = z.enum(['TSV', 'CSV', 'XML', 'INTEGRATION']);
 const state = z.enum(['ACTIVE', 'INACTIVE']);
@@ -42,9 +40,6 @@ const ingestFeed = z.object({ ...bound, confirm_source_access: z.literal(true), 
 const processing = z.looseObject({ id, status: z.enum(['COMPLETED', 'FAILED', 'PROCESSING']), created_at: z.string(), updated_at: z.string(), ingestion_details: z.record(z.string(), z.unknown()), product_counts: z.record(z.string(), z.unknown()), validation_details: z.record(z.string(), z.unknown()) });
 const ingestion = z.object({ id, feed_id: id, status: z.enum(['COMPLETED', 'FAILED', 'PROCESSING']), created_at: z.string() });
 const writeKinds = { pinterest_create_catalog: 'create', pinterest_create_feed: 'create', pinterest_update_feed: 'update', pinterest_delete_feed: 'remove', pinterest_ingest_feed: 'update' } as const;
-const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
-const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical) : isObject(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)])) : value;
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value)) ?? 'undefined').digest('hex');
 const same = (a: unknown, b: unknown) => digest(a) === digest(b);
 function sourceOrigin(value: string): string { try { const url = new URL(value); return `${url.protocol}//${url.host}`; } catch { return 'Unavailable'; } }
 function privateValues(value: z.infer<typeof feed>) { const auth = isObject(value.credentials) ? value.credentials : {}; return [value.location, auth.username, auth.password].filter((v): v is string => typeof v === 'string' && v.length > 0); }
@@ -159,7 +154,7 @@ export class PinterestCatalogService {
     try { if (!await fn()) throw new Error('readback mismatch'); }
     catch { throw new AdportError('PROVIDER_ERROR', 'pinterest: catalog write readback unconfirmed; reconcile the resource ID before a new approval', { resource_ids: [resource] }); }
   }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<PinterestPlan> {
     if (op.provider !== 'pinterest' || !this.supports(op.tool) || op.kind !== writeKinds[op.tool as keyof typeof writeKinds]) throw new AdportError('INVALID_INPUT', 'pinterest: catalog operation kind mismatch');
     const context = await this.context(op.accountId), base = { coercions: [], budgetDeltas: [], notes: [] };
     const review = (title: string, subject: string, fields: ReviewField[], notices: string[]) => ({ provider: 'pinterest', accountId: op.accountId, kind: op.kind, title, subject, fields, notices });

@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { WriteOperation } from '@adport/core';
@@ -6,6 +5,7 @@ import { XAdsClient, createXSigner, type XAdsCredentials } from '../src/client.j
 import { XAdsEntities } from '../src/entities.js';
 import { accountSchema, campaignSchema } from '../src/schemas.js';
 import { planXWrite } from '../src/writes.js';
+import { auth, verifySignature } from './oauth-fixture.js';
 
 // Synthetic values with response shapes checked against X's official v12
 // campaign-management/reference (2026-08-31). No live credentials or requests.
@@ -23,18 +23,6 @@ function fixture(handler: (call: Call) => unknown | Response) {
   const client = new XAdsClient(credentials, fetchImpl);
   return { client, entities: new XAdsEntities(client), calls };
 }
-const percent = (s: string) => encodeURIComponent(s).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
-function auth(call: Call): Record<string, string> {
-  return Object.fromEntries(new Headers(call.init.headers).get('authorization')!.replace(/^OAuth /, '').split(', ').map(pair => {
-    const split = pair.indexOf('='); return [decodeURIComponent(pair.slice(0, split)), decodeURIComponent(pair.slice(split + 2, -1))];
-  }));
-}
-function verifySignature(call: Call) {
-  const { oauth_signature: signature, ...oauth } = auth(call);
-  const params = [...call.url.searchParams, ...Object.entries(oauth)].map(([k, v]) => [percent(k), percent(v)].join('=')).sort().join('&');
-  const base = [call.init.method!, call.url.origin + call.url.pathname, params].map(percent).join('&');
-  expect(signature).toBe(createHmac('sha1', `${percent(credentials.consumerSecret)}&${percent(credentials.accessTokenSecret)}`).update(base).digest('base64'));
-}
 
 describe('X native line-item configuration', () => {
   // Current provider-owned v12 reference (2026-11-03) returns nullable names,
@@ -42,7 +30,7 @@ describe('X native line-item configuration', () => {
   const line = { id: 'l1', name: null, campaign_id: 'c1', currency: 'EUR', entity_status: 'PAUSED', deleted: false, placements: ['ALL_ON_TWITTER'], product_type: 'PROMOTED_TWEETS', objective: 'ENGAGEMENTS', bid_strategy: 'MAX', bid_amount_local_micro: 3210001, daily_budget_amount_local_micro: 1000001, total_budget_amount_local_micro: null, start_time: '2026-11-10T00:00:00Z', end_time: null, goal: 'ENGAGEMENT', standard_delivery: true };
   it('verifies an exact line item and its account-scoped campaign with independently signed requests', async () => {
     const { entities, calls } = fixture(call => ({ data: call.url.pathname.endsWith('/line_items/l1') ? line : campaign }));
-    expect(await entities.getLineItem('a1', 'l1')).toEqual(line); expect(calls.map(call => call.url.pathname)).toEqual(['/12/accounts/a1/line_items/l1', '/12/accounts/a1/campaigns/c1']); for (const call of calls) verifySignature(call);
+    expect(await entities.getLineItem('a1', 'l1')).toEqual(line); expect(calls.map(call => call.url.pathname)).toEqual(['/12/accounts/a1/line_items/l1', '/12/accounts/a1/campaigns/c1']); for (const call of calls) verifySignature(call, credentials);
   });
   it('rejects a mismatched ID before parent lookup and a currency mismatch before returning data', async () => {
     const wrong = fixture(() => ({ data: { ...line, id: 'other' } })); await expect(wrong.entities.getLineItem('a1', 'l1')).rejects.toThrow('ID mismatch'); expect(wrong.calls).toHaveLength(1);
@@ -66,7 +54,7 @@ describe('X OAuth 1.0a and safe transport', () => {
     expect(call.url.searchParams.get('name')).toBe("A + B & (C)! 'Ü'");
     expect(call.init.body).toBeUndefined(); expect(call.init.redirect).toBe('error');
     expect(auth(call)).toMatchObject({ oauth_consumer_key: credentials.consumerKey, oauth_token: credentials.accessToken, oauth_signature_method: 'HMAC-SHA1', oauth_version: '1.0' });
-    expect(call.url.href).not.toContain(credentials.accessToken); verifySignature(call);
+    expect(call.url.href).not.toContain(credentials.accessToken); verifySignature(call, credentials);
   });
   it('generates a new cryptographic nonce per request, with Unix-second timestamps', async () => {
     const { client, calls } = fixture(() => ({}));
@@ -112,7 +100,7 @@ describe('X entity response contracts', () => {
   it('discovers cursor-paginated accounts without inventing a currency', async () => {
     const { entities, calls } = fixture(({ url }) => ({ data: [{ ...account, id: url.searchParams.has('cursor') ? 'a2' : 'a1' }], next_cursor: url.searchParams.has('cursor') ? null : 'next+&=' }));
     expect(await entities.listAccounts()).toEqual(['a1', 'a2'].map(id => ({ provider: 'x', id, name: account.name, status: 'ACCEPTED' })));
-    expect(calls[1]!.url.searchParams.get('cursor')).toBe('next+&='); expect(calls[1]!.url.searchParams.has('with_total_count')).toBe(false); verifySignature(calls[1]!);
+    expect(calls[1]!.url.searchParams.get('cursor')).toBe('next+&='); expect(calls[1]!.url.searchParams.has('with_total_count')).toBe(false); verifySignature(calls[1]!, credentials);
   });
   it('fails closed on repeated cursors or repeated IDs', async () => {
     let count = 0;
@@ -165,7 +153,7 @@ describe('X campaign write plans', () => {
     expect(plan.budgetDeltas).toEqual([{ target: 'new campaign daily budget', currency: 'EUR', toMicros: 20_000_001 }]);
     expect(await plan.execute()).toEqual(['c1']);
     expect(Object.fromEntries(calls[1]!.url.searchParams)).toEqual({ name: 'New & paused', funding_instrument_id: 'f1', budget_optimization: 'LINE_ITEM', entity_status: 'PAUSED', daily_budget_amount_local_micro: '20000001' });
-    expect(calls[1]!.init.method).toBe('POST'); verifySignature(calls[1]!);
+    expect(calls[1]!.init.method).toBe('POST'); verifySignature(calls[1]!, credentials);
   });
   it('reports both daily and total caps on creation', async () => {
     const { entities } = fixture(() => ({ data: funding }));
@@ -236,7 +224,7 @@ describe('X campaign deletion', () => {
     expect(plan.changes[0]).toBe('- campaign c1 "Synthetic campaign" (PAUSED)');
     expect(calls.every(call => call.init.method === 'GET')).toBe(true);
     expect(await plan.execute()).toEqual(['c1']);
-    expect(calls.at(-1)!.init.method).toBe('DELETE'); expect(calls.at(-1)!.url.pathname).toBe('/12/accounts/a1/campaigns/c1'); verifySignature(calls.at(-1)!);
+    expect(calls.at(-1)!.init.method).toBe('DELETE'); expect(calls.at(-1)!.url.pathname).toBe('/12/accounts/a1/campaigns/c1'); verifySignature(calls.at(-1)!, credentials);
   });
   it('refuses remaining line items, deleted campaigns and unconfirmed receipts', async () => {
     await expect(planXWrite(setup([{ ...line, deleted: false }]).entities, deleteOp, { forcePausedCreation: true })).rejects.toThrow('x_delete_line_item: l1');

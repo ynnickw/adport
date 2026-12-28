@@ -2,12 +2,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AdportError, AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, selectRuntimeCatalog, writeOutput, type AdportRuntime, type WriteOperation } from '@adport/core';
-import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createMcpServer } from '../src/index.js';
 import { providerModules } from './provider-fixtures.js';
-import { widget } from './widget-harness.js';
-import { testClient } from './test-client.js';
+import { connect as connectClient, widget } from './widget-harness.js';
 
 const NAME = 'campaigns_bulk_update', ACCOUNT = '1234567890';
 let data: string;
@@ -138,34 +136,32 @@ it('checks account access for every change and hides platforms outside the conne
 
 it('shows every change in the approval card and the outcome of each one afterwards', async () => {
   const context = await runtime(), google = connect(context, 'google'); connect(context, 'meta', 'USD');
-  const server = createMcpServer({ runtime: context, productionOnly: true }), client = testClient('bulk');
-  const [ct, st] = InMemoryTransport.createLinkedPair(); await server.connect(st);
-  try {
-    await client.connect(ct); await client.listTools();
-    const changes = [...Array.from({ length: 11 }, (_, i) => change({ id: String(i + 1), status: 'paused' })), change({ provider: 'meta', id: '20', daily_budget: 60 })];
-    const preview = await client.callTool({ name: NAME, arguments: { changes } });
-    expect(preview.isError).toBeFalsy();
-    const ui = widget();
-    ui.message({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: preview.structuredContent } });
-    const card = ui.app.innerHTML;
-    expect(card).toContain('Apply 12 changes');
-    for (let i = 1; i <= 11; i++) expect(card).toContain(`<b>Object ${i}</b>`);
-    expect(card).toContain('<small>Account 1234567890</small>');
-    expect(card).toMatch(/Object 20.*\$50\.00.*\$60\.00/s);
-    expect(card).toContain('Every platform validated the request');
-    expect(card).toContain('Hold to apply');
-    expect(card).not.toContain('Account multiple');
+  const client = await connectClient(createMcpServer({ runtime: context, productionOnly: true }
+));
+  await client.listTools();
+  const changes = [...Array.from({ length: 11 }, (_, i) => change({ id: String(i + 1), status: 'paused' })), change({ provider: 'meta', id: '20', daily_budget: 60 })];
+  const preview = await client.callTool({ name: NAME, arguments: { changes } });
+  expect(preview.isError).toBeFalsy();
+  const ui = widget();
+  ui.message({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: preview.structuredContent } });
+  const card = ui.app.innerHTML;
+  expect(card).toContain('Apply 12 changes');
+  for (let i = 1; i <= 11; i++) expect(card).toContain(`<b>Object ${i}</b>`);
+  expect(card).toContain('<small>Account 1234567890</small>');
+  expect(card).toMatch(/Object 20.*\$50\.00.*\$60\.00/s);
+  expect(card).toContain('Every platform validated the request');
+  expect(card).toContain('Hold to apply');
+  expect(card).not.toContain('Account multiple');
 
-    google.apply.mockRejectedValueOnce(new AdportError('PROVIDER_ERROR', 'Campaign <locked>'));
-    ui.approvals[0]!.click();
-    const call = ui.sent.find(value => (value as { method?: string }).method === 'tools/call') as { id: number; params: { name: string; arguments: Record<string, unknown> } };
-    const applied = await client.callTool({ name: call.params.name, arguments: call.params.arguments });
-    ui.message({ jsonrpc: '2.0', id: call.id, result: applied });
-    await new Promise(resolve => setTimeout(resolve));
-    expect(ui.app.innerHTML).toContain('Applied with warnings');
-    expect(ui.app.innerHTML.match(/data-outcome="applied"/g)).toHaveLength(11);
-    expect(ui.app.innerHTML).toMatch(/data-outcome="failed">Not confirmed.*Campaign &lt;locked&gt;/s);
-    const facts = ui.sent.find(value => (value as { method?: string }).method === 'ui/update-model-context') as { params: { structuredContent: { adport_operation: unknown } } };
-    expect(facts.params.structuredContent.adport_operation).toMatchObject({ tool: NAME, counts: { applied: 11, failed: 1, not_attempted: 0 }, unfinished_changes: [{ status: 'failed' }] });
-  } finally { await client.close(); await server.close(); }
+  google.apply.mockRejectedValueOnce(new AdportError('PROVIDER_ERROR', 'Campaign <locked>'));
+  ui.approvals[0]!.click();
+  const call = ui.sent.find(value => (value as { method?: string }).method === 'tools/call') as { id: number; params: { name: string; arguments: Record<string, unknown> } };
+  const applied = await client.callTool({ name: call.params.name, arguments: call.params.arguments });
+  ui.message({ jsonrpc: '2.0', id: call.id, result: applied });
+  await new Promise(resolve => setTimeout(resolve));
+  expect(ui.app.innerHTML).toContain('Applied with warnings');
+  expect(ui.app.innerHTML.match(/data-outcome="applied"/g)).toHaveLength(11);
+  expect(ui.app.innerHTML).toMatch(/data-outcome="failed">Not confirmed.*Campaign &lt;locked&gt;/s);
+  const facts = ui.sent.find(value => (value as { method?: string }).method === 'ui/update-model-context') as { params: { structuredContent: { adport_operation: unknown } } };
+  expect(facts.params.structuredContent.adport_operation).toMatchObject({ tool: NAME, counts: { applied: 11, failed: 1, not_attempted: 0 }, unfinished_changes: [{ status: 'failed' }] });
 });

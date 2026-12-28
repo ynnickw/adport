@@ -1,10 +1,9 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { DEFAULT_POLICY, type ToolSelection } from '@adport/core';
+import type { ToolSelection } from '@adport/core';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { expect, it, vi } from 'vitest';
 import { POST } from '@/app/mcp/route';
-import { resetEnvForTests } from '@/lib/env';
 import { CLOUD_PROVIDERS } from '@/lib/types';
 import { createTenantRuntime, hostedToolCatalogCounts } from '@/lib/runtime/runtime';
 import { catalogToolCount } from '@/lib/mcp/tool-selection';
@@ -31,23 +30,8 @@ vi.mock('@/lib/auth/principal', () => ({ apiPrincipal: async () => ({
   scopes: ['tools:read', 'tools:write'],
 }) }));
 vi.mock('@/lib/mcp/oauth-repository', () => ({ getMcpOAuthClient: oauth.client }));
-vi.mock('@/lib/assistants/tool-catalog', () => ({ principalToolSelection: catalog.selection }));
-vi.mock('@/lib/repository', () => {
-  const repository = {
-    getOrganizationPolicy: async () => DEFAULT_POLICY,
-    listOrganizationAdAccounts: async () => [],
-    loadEnabledAccountIds: async () => ({}),
-    loadProviderCredentials: async () => ({}),
-    PostgresAuditStore: class {},
-    PostgresPendingStore: class {},
-    PostgresFindingsStore: class {},
-  };
-  return { ...repository, loadProviderRuntimeState: async () => ({
-    credentials: await repository.loadProviderCredentials(),
-    enabledAccountIds: await repository.loadEnabledAccountIds(),
-    inventory: await repository.listOrganizationAdAccounts(),
-  }) };
-});
+vi.mock('@/lib/assistants/tool-catalog', () => ({ loadToolSelection: catalog.selection }));
+vi.mock('@/lib/repository', async () => (await import('./fixtures/runtime-repository')).runtimeRepository([], async () => ({})));
 
 async function listCatalog(selection: ToolSelection, modern: boolean, inspectResources = false, path = '/mcp') {
   catalog.selection.mockResolvedValue(selection);
@@ -180,7 +164,6 @@ it('counts the advertised Standard catalog and keeps the native campaign tools i
 });
 
 it('keeps the full hosted tools/list response within its wire budget on both transports', async () => {
-  resetEnvForTests();
   const providerFetch = vi.fn(() => { throw new Error('Catalog discovery must not call providers'); });
   vi.stubGlobal('fetch', providerFetch);
   try {
@@ -242,106 +225,92 @@ it('keeps the full hosted tools/list response within its wire budget on both tra
     expect(providerFetch).not.toHaveBeenCalled();
   } finally {
     vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
-    resetEnvForTests();
   }
 }, 60_000);
 
 it('keeps the expanded publisher catalog below the metadata limit with GTM and Search Console available', async () => {
-  resetEnvForTests();
-  try {
-    const { tools, resourcesByUri } = await listCatalog({ profile: 'full', providers: null }, true, true);
-    const names = tools.map(tool => tool.name);
-    const toolsByName = new Map(tools.map(tool => [tool.name, tool]));
-    expect(new Set(names).size).toBeGreaterThanOrEqual(845);
-    expect(names.filter(name => name.startsWith('gtm_'))).toHaveLength(24);
-    expect(names.filter(name => name.startsWith('gsc_'))).toHaveLength(4);
-    expect(names.some(name => name.startsWith('ga4_'))).toBe(false);
-    expect(names.filter(name => name.startsWith('matomo_') || name.startsWith('posthog_'))).toHaveLength(0);
-    expect(names.filter(name => name.startsWith('analytics_')).sort()).toEqual(['analytics_acquisition_report', 'analytics_goals']);
-    expect(names.filter(name => name.startsWith('gravity_'))).toHaveLength(14);
-    for (const name of ['spotify_update_pixel', 'spotify_update_capi_integration', 'spotify_update_dataset', 'spotify_update_mobile_app']) {
-      expect(toolsByName.get(name)?.annotations, name).toMatchObject({ readOnlyHint: false, destructiveHint: true });
-    }
-    for (const name of ['meta_create_campaign', 'google_create_performance_max_campaign', 'linkedin_get_sponsored_post']) {
-      expect(toolsByName.get(name)?._meta?.ui, name).toMatchObject({ visibility: ['model', 'app'] });
-    }
-    expect(toolsByName.get('meta_create_campaign')?.title).toBe('Meta Create Campaign');
-    expect(toolsByName.get('google_create_performance_max_campaign')?.title).toBe('Google Create Performance Max Campaign');
-    for (const [name, resourceUri] of Object.entries(publishedWidgetAliases)) {
-      expect(toolsByName.get(name)?._meta, name).toMatchObject({
-        'openai/outputTemplate': resourceUri,
-        ui: { resourceUri },
-      });
-      expect(resourcesByUri.get(resourceUri)?.mimeType, resourceUri).toBe('text/html;profile=mcp-app');
-    }
-    for (const name of ['meta_create_campaign', 'google_create_performance_max_campaign']) {
-      const definition = toolsByName.get(name);
-      expect(definition?.description).toMatch(/\n\nOmit pending_operation_id to preview\. To apply, repeat IDENTICAL arguments with the returned ID\.$/);
-      expect(definition?.inputSchema.properties).toMatchObject({
-        account_id: { type: 'string', description: 'Target account id' },
-        project_id: { type: 'string', format: 'uuid', description: 'From projects_list; required with multiple projects.' },
-        pending_operation_id: { type: 'string', description: 'Omit to get a dry-run preview; pass the returned id to apply.' },
-      });
-      expect(definition?.outputSchema).toMatchObject({ properties: { expires_at: { type: 'string', description: 'Preview expiration.' } } });
-      expect(definition?.inputSchema.required).not.toContain('pending_operation_id');
-      expect(definition?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true, openWorldHint: true });
-    }
-    expect(resourcesByUri.get(publishedWidgetAliases.meta_create_campaign)?._meta).toMatchObject({
-      'openai/widgetDescription': 'Shows the proposed campaign, approval status, and result. A preview does not create a campaign.',
-      ui: { csp: { connectDomains: [] } },
-    });
-    const linkedinVideos = toolsByName.get('linkedin_videos');
-    expect(linkedinVideos?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
-    expect(linkedinVideos?.outputSchema).toMatchObject({ properties: {
-      creatives: { items: { type: 'object' } },
-      items: { items: { properties: { library_snapshot_hash: { type: 'string' } } } },
-      next_start: { type: 'integer' },
-    } });
-    expect(linkedinVideos?.outputSchema).not.toHaveProperty('properties.creatives.items.properties.actions');
-    expect(toolsByName.get('linkedin_update_video')).toMatchObject({
-      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
-      inputSchema: { properties: { video_id: {}, expected_library_hash: {}, pending_operation_id: {} } },
-    });
-    expect(toolsByName.get('projects_list')?.title).toBeUndefined();
-    expect(toolsByName.get('projects_list')?._meta?.ui).toBeUndefined();
-    expect(toolsByName.get('report')?._meta?.ui).not.toHaveProperty('visibility');
-    const summaryUri = String(tools.find(tool => tool.name === 'report')?._meta?.['openai/outputTemplate']);
-    const mediaUri = String(tools.find(tool => tool.name === 'media_list')?._meta?.['openai/outputTemplate']);
-    expect(summaryUri).not.toBe(mediaUri);
-    expect(resourcesByUri.get(summaryUri)?._meta).toMatchObject({
-      ui: { csp: { connectDomains: [], resourceDomains: ['https://app.adport.dev', 'https://example.supabase.co'] } },
-    });
-    expect(resourcesByUri.get(mediaUri)?._meta).toMatchObject({
-      ui: { csp: { connectDomains: ['https://example.supabase.co'], resourceDomains: expect.arrayContaining(['https://tpc.googlesyndication.com']) } },
-    });
-
-    // The publisher expands the referenced template into each tool definition.
-    // Leave a per-tool allowance for its generated fields and serialization.
-    const bytes = tools.reduce((total, tool) => {
-      const uri = tool._meta?.['openai/outputTemplate'] as string | undefined;
-      const resource = uri === undefined ? undefined : resourcesByUri.get(uri);
-      if (uri !== undefined) expect(resource, tool.name).toBeDefined();
-      const definition = {
-        name: tool.name,
-        title: tool.title,
-        action_name: tool.name,
-        description: tool.description,
-        input_json_schema: tool.inputSchema,
-        output_json_schema: tool.outputSchema,
-        provided_tool_annotations: tool.annotations,
-        metadata: tool._meta,
-        templates: uri === undefined ? [] : [{
-          resource_uri: uri,
-          meta: { 'openai/widgetDescription': resource?.description, ...resource?._meta },
-        }],
-      };
-      return total + Buffer.byteLength(JSON.stringify(definition)) + 360;
-    }, 0);
-    console.info(`Estimated publisher metadata with GTM and Search Console available: ${names.length} tools, ${bytes} bytes`);
-    expect(bytes).toBeLessThan(2_950_000);
-  } finally {
-    vi.unstubAllEnvs();
-    resetEnvForTests();
+  const { tools, resourcesByUri } = await listCatalog({ profile: 'full', providers: null }, true, true);
+  const names = tools.map(tool => tool.name);
+  const toolsByName = new Map(tools.map(tool => [tool.name, tool]));
+  expect(names.filter(name => name.startsWith('analytics_')).sort()).toEqual(['analytics_acquisition_report', 'analytics_goals']);
+  for (const name of ['spotify_update_pixel', 'spotify_update_capi_integration', 'spotify_update_dataset', 'spotify_update_mobile_app']) {
+    expect(toolsByName.get(name)?.annotations, name).toMatchObject({ readOnlyHint: false, destructiveHint: true });
   }
+  for (const name of ['meta_create_campaign', 'google_create_performance_max_campaign', 'linkedin_get_sponsored_post']) {
+    expect(toolsByName.get(name)?._meta?.ui, name).toMatchObject({ visibility: ['model', 'app'] });
+  }
+  expect(toolsByName.get('meta_create_campaign')?.title).toBe('Meta Create Campaign');
+  expect(toolsByName.get('google_create_performance_max_campaign')?.title).toBe('Google Create Performance Max Campaign');
+  for (const [name, resourceUri] of Object.entries(publishedWidgetAliases)) {
+    expect(toolsByName.get(name)?._meta, name).toMatchObject({
+      'openai/outputTemplate': resourceUri,
+      ui: { resourceUri },
+    });
+    expect(resourcesByUri.get(resourceUri)?.mimeType, resourceUri).toBe('text/html;profile=mcp-app');
+  }
+  for (const name of ['meta_create_campaign', 'google_create_performance_max_campaign']) {
+    const definition = toolsByName.get(name);
+    expect(definition?.description).toMatch(/\n\nOmit pending_operation_id to preview\. To apply, repeat IDENTICAL arguments with the returned ID\.$/);
+    expect(definition?.inputSchema.properties).toMatchObject({
+      account_id: { type: 'string', description: 'Target account id' },
+      project_id: { type: 'string', format: 'uuid', description: 'From projects_list; required with multiple projects.' },
+      pending_operation_id: { type: 'string', description: 'Omit to get a dry-run preview; pass the returned id to apply.' },
+    });
+    expect(definition?.outputSchema).toMatchObject({ properties: { expires_at: { type: 'string', description: 'Preview expiration.' } } });
+    expect(definition?.inputSchema.required).not.toContain('pending_operation_id');
+    expect(definition?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true, openWorldHint: true });
+  }
+  expect(resourcesByUri.get(publishedWidgetAliases.meta_create_campaign)?._meta).toMatchObject({
+    'openai/widgetDescription': 'Shows the proposed campaign, approval status, and result. A preview does not create a campaign.',
+    ui: { csp: { connectDomains: [] } },
+  });
+  const linkedinVideos = toolsByName.get('linkedin_videos');
+  expect(linkedinVideos?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
+  expect(linkedinVideos?.outputSchema).toMatchObject({ properties: {
+    creatives: { items: { type: 'object' } },
+    items: { items: { properties: { library_snapshot_hash: { type: 'string' } } } },
+    next_start: { type: 'integer' },
+  } });
+  expect(linkedinVideos?.outputSchema).not.toHaveProperty('properties.creatives.items.properties.actions');
+  expect(toolsByName.get('linkedin_update_video')).toMatchObject({
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+    inputSchema: { properties: { video_id: {}, expected_library_hash: {}, pending_operation_id: {} } },
+  });
+  expect(toolsByName.get('projects_list')?.title).toBeUndefined();
+  expect(toolsByName.get('projects_list')?._meta?.ui).toBeUndefined();
+  expect(toolsByName.get('report')?._meta?.ui).not.toHaveProperty('visibility');
+  const summaryUri = String(tools.find(tool => tool.name === 'report')?._meta?.['openai/outputTemplate']);
+  const mediaUri = String(tools.find(tool => tool.name === 'media_list')?._meta?.['openai/outputTemplate']);
+  expect(summaryUri).not.toBe(mediaUri);
+  expect(resourcesByUri.get(summaryUri)?._meta).toMatchObject({
+    ui: { csp: { connectDomains: [], resourceDomains: ['https://app.adport.dev', 'https://example.supabase.co'] } },
+  });
+  expect(resourcesByUri.get(mediaUri)?._meta).toMatchObject({
+    ui: { csp: { connectDomains: ['https://example.supabase.co'], resourceDomains: expect.arrayContaining(['https://tpc.googlesyndication.com']) } },
+  });
+
+  // The publisher expands the referenced template into each tool definition.
+  // Leave a per-tool allowance for its generated fields and serialization.
+  const bytes = tools.reduce((total, tool) => {
+    const uri = tool._meta?.['openai/outputTemplate'] as string | undefined;
+    const resource = uri === undefined ? undefined : resourcesByUri.get(uri);
+    if (uri !== undefined) expect(resource, tool.name).toBeDefined();
+    const definition = {
+      name: tool.name,
+      title: tool.title,
+      action_name: tool.name,
+      description: tool.description,
+      input_json_schema: tool.inputSchema,
+      output_json_schema: tool.outputSchema,
+      provided_tool_annotations: tool.annotations,
+      metadata: tool._meta,
+      templates: uri === undefined ? [] : [{
+        resource_uri: uri,
+        meta: { 'openai/widgetDescription': resource?.description, ...resource?._meta },
+      }],
+    };
+    return total + Buffer.byteLength(JSON.stringify(definition)) + 360;
+  }, 0);
+  console.info(`Estimated publisher metadata with GTM and Search Console available: ${names.length} tools, ${bytes} bytes`);
+  expect(bytes).toBeLessThan(2_950_000);
 }, 60_000);

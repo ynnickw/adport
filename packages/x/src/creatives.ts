@@ -1,7 +1,8 @@
 import { AdportError, type Creative, type WriteGuard, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
+import { completeInventory } from './association-inventory.js';
 import type { XParams } from './client.js';
-import { cardUri, createDraft, draftList, libraryList, mediaKey, snowflake, updateDraft, updateLibrary } from './creative-tools.js';
+import { cardUri, createDraft, draftList, isCdn, libraryList, mediaKey, safeUrl, snowflake, updateDraft, updateLibrary } from './creative-tools.js';
 import type { XAdsEntities } from './entities.js';
 import { xId } from './schemas.js';
 import type { XWritePlan } from './writes.js';
@@ -11,7 +12,6 @@ const librarySchema = z.looseObject({ media_key: mediaKey, media_type: z.enum(['
 const userSchema = z.looseObject({ id: xId, user_id: snowflake, promotable_user_type: z.string(), deleted: z.boolean() });
 const cardSchema = z.looseObject({ id: xId, card_uri: cardUri, deleted: z.boolean(), card_type: z.string() });
 const cursor = { next_cursor: z.string().nullable().optional() };
-const safeUrl = (value: unknown) => { if (typeof value !== 'string') return undefined; try { const url = new URL(value); return url.protocol === 'https:' && !url.username && !url.password && ['pbs.twimg.com', 'video.twimg.com', 'ton.twimg.com'].includes(url.hostname) ? value : undefined; } catch { return undefined; } };
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 const fieldsMatch = (value: Record<string, unknown>, wanted: Record<string, unknown>) => Object.entries(wanted).every(([key, expected]) => same(value[key], expected));
 type Media = z.infer<typeof librarySchema>;
@@ -23,15 +23,7 @@ export class XCreativeService {
     await this.entities.getAccount(account);
     const path = `accounts/${xId.parse(account)}/promotable_users`;
     if (!requireComplete) return this.entities.client.list(path, userSchema);
-    const rows: z.infer<typeof userSchema>[] = [], ids = new Set<string>(), cursors = new Set<string>();let cursor: string | undefined;
-    for (let page = 0; page < 10; page++) {
-      const result = await this.entities.client.request('GET', path, z.object({ data: z.array(userSchema).max(1000), next_cursor: z.string().nullable().optional() }), { count: 200, ...(cursor ? { cursor } : {}) });
-      for (const row of result.data) { if (ids.has(row.id)) throw new AdportError('PROVIDER_ERROR', 'x: promotable-user inventory repeated an ID');ids.add(row.id);rows.push(row); }
-      if (result.next_cursor === null) return rows;
-      if (!result.next_cursor || cursors.has(result.next_cursor)) break;
-      cursor = result.next_cursor;cursors.add(cursor);
-    }
-    throw new AdportError('PROVIDER_ERROR', 'x: promotable-user inventory is incomplete; receiving-author uniqueness is unconfirmed');
+    return completeInventory(cursor => this.entities.client.request('GET', path, z.object({ data: z.array(userSchema).max(1000), next_cursor: z.string().nullable().optional() }), { count: 200, ...cursor }), { repeated: 'x: promotable-user inventory repeated an ID', incomplete: 'x: promotable-user inventory is incomplete; receiving-author uniqueness is unconfirmed' });
   }
   async access(account: string) {
     await this.entities.getAccount(account);
@@ -76,7 +68,7 @@ export class XCreativeService {
     return { truncated: Boolean(next), ...(next ? { next_cursor: next } : {}) };
   }
   visual(value: Media): Creative['media'] {
-    const url = safeUrl(value.media_url), poster = safeUrl(value.poster_media_url);
+    const url = safeUrl(value.media_url, isCdn), poster = safeUrl(value.poster_media_url, isCdn);
     return [...(url ? [{ type: value.media_type === 'IMAGE' ? 'image' as const : 'video' as const, url, ...(value.media_type !== 'IMAGE' && poster ? { poster_url: poster } : {}) }] : []), ...(!url && poster ? [{ type: 'image' as const, url: poster, alt: 'Video poster' }] : [])];
   }
   async library(value: z.input<typeof libraryList>) {

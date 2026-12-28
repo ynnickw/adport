@@ -2,6 +2,7 @@ import { entityName } from '@adport/core';
 import { z } from 'zod';
 
 export const xId = z.string().regex(/^[a-z0-9]+$/).min(1).max(64);
+export const sha256Hex = z.string().regex(/^[a-f0-9]{64}$/);
 const micros = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const currency = z.string().regex(/^[A-Z]{3}$/);
 export const accountSchema = z.object({

@@ -1,9 +1,5 @@
-import { createHash } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, type AdProvider, type MediaLibrary } from '@adport/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { file, MARY, sha, shown, uploads } from '../../core/test/fixtures/customer-lists.js';
 import { RedditAdsClient, REDDIT_TOKEN_URL } from '../src/client.js';
 import { RedditAdsProvider } from '../src/provider.js';
 
@@ -11,18 +7,6 @@ import { RedditAdsProvider } from '../src/provider.js';
 // guides of Reddit's partners Tealium and Fivetran, read on the same day. Answers are simulated.
 type Row = Record<string, any>;
 const ACCOUNT = 'a2_test';
-const sha = (value: string) => createHash('sha256').update(value).digest('hex'), MARY = sha('mary@example.com');
-const file = { media_id: '7b1f8f0e-0a4e-4a5e-9d57-0c1f4f0f7a11', expected_sha256: 'a'.repeat(64) }, dirs: string[] = [];
-afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))); });
-const shown = (result: Row) => Object.fromEntries(result.preview.review.fields.map((field: Row) => [field.label, field.after]));
-
-/** Uses the shared tool the way an assistant does: preview first, then apply with the ID. */
-async function uploads(provider: AdProvider, csv: string) {
-  const dir = await mkdtemp(join(tmpdir(), 'adport-lists-')); dirs.push(dir);
-  const media = { read: async () => ({ bytes: new TextEncoder().encode(csv) }) } as unknown as MediaLibrary, engine = new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit')));
-  const runtime = await createContext({ engine, media, providerModules: [{ provider, tools: [] }] }), call = (input: Row) => runtime.registry.call('customer_list_upload', { provider: 'reddit', account_id: ACCOUNT, ...input }, runtime.ctx) as Promise<Row>;
-  return { preview: call, apply: async (input: Row) => call({ ...input, pending_operation_id: (await call(input)).pending_operation_id }) };
-}
 
 async function setup({ csv = '', audience = {}, answer }: { csv?: string; audience?: Row; answer?: (path: string, count: number) => Response | undefined } = {}) {
   const writes: Array<{ method: string; path: string; body: Row }> = [], row = { id: 'audience-1', ad_account_id: ACCOUNT, name: 'Customers', type: 'CUSTOMER_LIST', status: 'VALID', ...audience };
@@ -34,7 +18,7 @@ async function setup({ csv = '', audience = {}, answer }: { csv?: string; audien
     writes.push({ method: init.method!, path, body: JSON.parse(String(init.body)).data });
     return answer?.(path, writes.length) ?? Response.json({ data: path.endsWith('/users') ? {} : { ...row, id: 'audience-2', name: writes[0]!.body.name } });
   });
-  return { ...await uploads(new RedditAdsProvider(client), csv), writes };
+  return { ...await uploads(new RedditAdsProvider(client), ACCOUNT, csv), writes };
 }
 const ID = 'AB1234CD-E123-12FA-A123-123456789012';
 

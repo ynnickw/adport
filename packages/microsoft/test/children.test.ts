@@ -148,8 +148,8 @@ describe('Microsoft ad group dates', () => {
     await provider.applyWrite(op('microsoft_set_ad_group_schedule', { end_date: '2099-02-28' }), guard);
     expect(calls.at(-1)).toMatchObject({ path: 'AdGroups', init: { method: 'PUT' }, body: { CampaignId: '10', AdGroups: [{ Id: '20', EndDate: { Day: 28, Month: 2, Year: 2099 } }] } });
   });
-  it('removes the end date with the documented far date and reads that date as no end', async () => {
-    const { provider, calls } = setup(group({ EndDate: { Day: 2, Month: 1, Year: 2050 } }));
+  it.each([1, 2])('removes the end date with the documented far date and reads %i January 2050 as no end', async Day => {
+    const { provider, calls } = setup(group({ EndDate: { Day, Month: 1, Year: 2050 } }));
     expect((await provider.previewWrite(op('microsoft_set_ad_group_schedule', { end_date: null }), guard)).changes).toEqual(['~ ad group 20 end_time no end date → no end date']);
     await provider.applyWrite(op('microsoft_set_ad_group_schedule', { end_date: null }), guard);
     expect(calls.at(-1)!.body).toEqual({ CampaignId: '10', AdGroups: [{ Id: '20', EndDate: { Day: 2, Month: 1, Year: 2050 } }] });

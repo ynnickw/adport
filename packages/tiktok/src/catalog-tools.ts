@@ -1,7 +1,7 @@
 import { creativesOutput, defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
 import type { TikTokAdsProvider } from './provider.js';
-import { catalogId, catalogInput, catalogPermissionSelection, catalogPermissionSnapshot, validCatalogPermission } from './catalog-schema.js';
+import { catalogHash, catalogId, catalogInput, catalogPermissionSelection, catalogPermissionSnapshot, validCatalogPermission } from './catalog-schema.js';
 import { productSetCreate, productSetDelete, productSetList, productSetProducts, productSetRename, productSetUpdateConditions, productSetUpload } from './catalog-product-sets.js';
 import { catalogFeedCreate, catalogFeedDelete, catalogFeedList, catalogFeedLog, catalogFeedSwitch, catalogFeedUpdate, hostedCatalogFeedCreate, hostedCatalogFeedUpdate } from './catalog-feeds.js';
 import { catalogFileImport, catalogProductList, catalogProductLog } from './catalog-products.js';
@@ -11,10 +11,8 @@ import { catalogMigration } from './catalog-migration.js';
 import { catalogEventList, catalogEventApps, catalogEventContext, catalogEventChange } from './catalog-event-sources.js';
 import { catalogVideoList, catalogVideoLog, catalogVideoImportContext, catalogVideoUpload, catalogVideoDelete } from './catalog-videos.js';
 
-export { catalogId, catalogInput } from './catalog-schema.js';
-const hash = z.string().regex(/^[a-f0-9]{64}$/);
-export const catalogRename = catalogInput.omit({ account_id: true }).extend({ name: z.string().trim().min(1).max(128), expected_configuration_hash: hash, acknowledge_shared_effects: z.literal(true) }).strict();
-export const catalogAccessChange = catalogPermissionSelection.omit({ account_id: true }).extend({ mode: z.enum(['none', 'read', 'write', 'create', 'migrate']), expected_access_hash: hash, acknowledge_source_ownership: z.literal(true).optional(), acknowledge_shared_effects: z.literal(true).optional() }).strict().refine(validCatalogPermission, 'Choose exact catalog read/write access, creation without a catalog ID, or an exact transfer with owner and shared-effects acknowledgements');
+export const catalogRename = catalogInput.omit({ account_id: true }).extend({ name: z.string().trim().min(1).max(128), expected_configuration_hash: catalogHash, acknowledge_shared_effects: z.literal(true) }).strict();
+export const catalogAccessChange = catalogPermissionSelection.omit({ account_id: true }).extend({ mode: z.enum(['none', 'read', 'write', 'create', 'migrate']), expected_access_hash: catalogHash, acknowledge_source_ownership: z.literal(true).optional(), acknowledge_shared_effects: z.literal(true).optional() }).strict().refine(validCatalogPermission, 'Choose exact catalog read/write access, creation without a catalog ID, or an exact transfer with owner and shared-effects acknowledgements');
 
 export function tiktokCatalogTools(provider: Pick<TikTokAdsProvider, 'catalogs'>, accessManagement = false): AnyToolDefinition[] {
   const read = { namespace: 'tiktok', annotations: { readOnly: true }, presentation: 'records' as const, output: z.looseObject({ records: z.array(z.record(z.string(), z.unknown())) }) };

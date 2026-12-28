@@ -1,10 +1,9 @@
-import { creativesOutput, defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/core';
+import { creativesOutput, defineTool, guardedWriteTool, landingUrl as url, type AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
 import type { PinterestAdsProvider } from './provider.js';
 import { entityStatus, pinterestId } from './schemas.js';
 
 const id = pinterestId, pinId = z.string().regex(/^\d+$/).max(30), money = z.number().int().positive().safe(), strings = z.array(z.string().min(1)).max(1000);
-const url = z.string().url().refine(value => { const u = new URL(value); return ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password; }, 'Use an HTTP(S) URL without embedded credentials');
 const microsString = z.string().regex(/^\d+$/).refine(value => Number.isSafeInteger(Number(value)), 'Micro amount must be a safe integer');
 export const targeting = z.object({ AGE_BUCKET: strings.optional(), APPTYPE: strings.optional(), AUDIENCE_EXCLUDE: z.array(id).optional(), AUDIENCE_INCLUDE: z.array(id).optional(), GENDER: z.array(z.enum(['unknown', 'male', 'female'])).optional(), GEO: strings.optional(), GEO_EXCLUDE: strings.optional(), INTEREST: strings.optional(), LOCALE: strings.optional(), LOCATION: strings.optional(), LOCATION_EXCLUDE: strings.optional(), MINIMUM_AGE: z.string().regex(/^\d+$/).optional(), MAXIMUM_AGE: z.string().regex(/^\d+\+?$/).optional(), TARGETING_STRATEGY: strings.optional() }).strict();
 export const optimization = z.object({ conversion_tag_v3_goal_metadata: z.object({ conversion_tag_id: id.optional(), conversion_event: z.string().min(1).optional(), cpa_goal_value_in_micro_currency: microsString.optional(), is_roas_optimized: z.boolean().optional(), reporting_event: z.string().optional() }).strict().optional(), frequency_goal_metadata: z.object({ frequency: z.number().int().min(2).max(20), timerange: z.enum(['THIRTY_DAY', 'DAY', 'SEVEN_DAY', 'TWENTY_MINUTE', 'TEN_MINUTE', 'TWENTY_FOUR_HOUR']) }).strict().optional(), scrollup_goal_metadata: z.object({ scrollup_goal_value_in_micro_currency: microsString }).strict().optional() }).strict();

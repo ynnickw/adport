@@ -8,7 +8,7 @@ import { accountsOutput, reportOutput } from './outputs.js';
 import { canonicalAccountId } from '../account-id.js';
 import { reportPeriods } from '../report-dates.js';
 
-const dateRangeSchema = z.union([
+export const dateRangeSchema = z.union([
   z.enum(DATE_PRESETS),
   z.object({
     start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD'),
@@ -117,36 +117,31 @@ export function builtinTools(): AnyToolDefinition[] {
           if (failedDiscovery.has(provider.id)) return result;
           const accountIds = routedIds.get(provider.id) ?? query.accountIds;
           if (accountIds?.length === 0) return result;
-          try {
-            const providerRows: ReportRow[] = [];
-            for (const period of periods) {
-              try {
-                const report = await provider.report({ ...query, accountIds, dateRange: input.granularity === 'day' ? period : query.dateRange });
-                providerTruncated ||= report.truncated === true;
-                providerRows.push(...report.rows.map(row => input.granularity === 'day' ? { ...row, date: period.start } : row));
-              } catch (error) {
-                if (!input.continue_on_error) throw error;
-                result.errors.push({ provider: provider.id, message: error instanceof Error ? error.message : String(error), ...(input.granularity === 'day' ? { date: period.start } : {}) });
-              }
+          const providerRows: ReportRow[] = [];
+          for (const period of periods) {
+            try {
+              const report = await provider.report({ ...query, accountIds, dateRange: input.granularity === 'day' ? period : query.dateRange });
+              providerTruncated ||= report.truncated === true;
+              providerRows.push(...report.rows.map(row => input.granularity === 'day' ? { ...row, date: period.start } : row));
+            } catch (error) {
+              if (!input.continue_on_error) throw error;
+              result.errors.push({ provider: provider.id, message: error instanceof Error ? error.message : String(error), ...(input.granularity === 'day' ? { date: period.start } : {}) });
             }
-            let accounts: Account[] = accountMetadata.get(provider.id) ?? [];
-            if (!accountMetadata.has(provider.id) && providerRows.some((row) => !row.currency)) {
-              try {
-                accounts = await provider.listAccounts();
-              } catch {
-                // Reporting can succeed even if account metadata is unavailable.
-                result.warnings.push({ provider: provider.id, message: 'Account currency lookup failed; unlabelled monetary values must remain separated by account.' });
-              }
-            }
-            const currencies = new Map(accounts.filter((a) => a.provider === provider.id).map((a) => [a.id, a.currency]));
-            result.rows.push(...providerRows.map((row) => {
-              const currency = row.currency || currencies.get(row.accountId);
-              return currency ? { ...row, currency } : row;
-            }));
-          } catch (error) {
-            if (!input.continue_on_error) throw error;
-            result.errors.push({ provider: provider.id, message: error instanceof Error ? error.message : String(error) });
           }
+          let accounts: Account[] = accountMetadata.get(provider.id) ?? [];
+          if (!accountMetadata.has(provider.id) && providerRows.some((row) => !row.currency)) {
+            try {
+              accounts = await provider.listAccounts();
+            } catch {
+              // Reporting can succeed even if account metadata is unavailable.
+              result.warnings.push({ provider: provider.id, message: 'Account currency lookup failed; unlabelled monetary values must remain separated by account.' });
+            }
+          }
+          const currencies = new Map(accounts.filter((a) => a.provider === provider.id).map((a) => [a.id, a.currency]));
+          result.rows.push(...providerRows.map((row) => {
+            const currency = row.currency || currencies.get(row.accountId);
+            return currency ? { ...row, currency } : row;
+          }));
           return result;
         };
         for (let index = 0; index < providers.length; index += width) {

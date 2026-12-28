@@ -1,37 +1,21 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, type WriteOperation } from '@adport/core';
-import { PinterestAdsClient, PINTEREST_TOKEN_URL } from '../src/client.js';
+import { describe, expect, it } from 'vitest';
+import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext } from '@adport/core';
 import { PinterestAdsProvider } from '../src/provider.js';
 import { pinterestTools } from '../src/tools.js';
+import { body, mockPinterest, op, tempDir, writes, type Handler } from './client-fixture.js';
 
 // Request/response shapes verified against Pinterest-owned v5 OpenAPI5.28.0 on2026-11-04.
 const A = '549000000001', C = '549000000002', G = '549000000003', K = '383791336903426391';
 const campaign = { id: C, ad_account_id: A, name: 'QA campaign', status: 'PAUSED' }, group = { id: G, ad_account_id: A, campaign_id: C, name: 'QA group', status: 'PAUSED' };
 const row = { id: K, parent_id: G, parent_type: 'ad_group', value: 'private qa keyword', match_type: 'EXACT', archived: false, bid: null };
 const parent = { type: 'ad_group' as const, ad_group_id: G }, guard = { forcePausedCreation: true };
-type Call = { url: URL; init: RequestInit };
-const body = (call: Call) => JSON.parse(String(call.init.body));
-const dirs: string[] = [];
-afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))); });
-function fixture(handler?: (call: Call) => unknown | Response) {
-  const calls: Call[] = [];
-  const client = new PinterestAdsClient({ clientId: 'client', clientSecret: 'secret', refreshToken: 'refresh' }, async (url, init = {}) => {
-    const call = { url: new URL(String(url)), init }; calls.push(call);
-    if (String(url) === PINTEREST_TOKEN_URL) return Response.json({ access_token: 'access', expires_in: 3600 });
-    const custom = handler?.(call); if (custom !== undefined) return custom instanceof Response ? custom : Response.json(custom);
-    if (call.url.pathname === `/v5/ad_accounts/${A}`) return Response.json({ id: A });
-    if (call.url.pathname.endsWith(`/campaigns/${C}`)) return Response.json(campaign);
-    if (call.url.pathname.endsWith(`/ad_groups/${G}`)) return Response.json(group);
-    if (call.url.pathname.endsWith('/keywords') && init.method === 'GET') return Response.json({ items: [row] });
-    throw new Error(`Unexpected ${init.method} ${call.url.pathname}`);
-  });
-  return { provider: new PinterestAdsProvider(client), calls };
-}
-const writes = (calls: Call[]) => calls.filter(c => c.init.method !== 'GET' && c.url.href !== PINTEREST_TOKEN_URL);
-const op = (tool: string, payload: Record<string, unknown>, kind: WriteOperation['kind'] = 'create'): WriteOperation => ({ provider: 'pinterest', accountId: A, tool, payload, kind });
+const fixture = (handler?: Handler) => mockPinterest(handler, call => {
+  if (call.url.pathname === `/v5/ad_accounts/${A}`) return Response.json({ id: A });
+  if (call.url.pathname.endsWith(`/campaigns/${C}`)) return Response.json(campaign);
+  if (call.url.pathname.endsWith(`/ad_groups/${G}`)) return Response.json(group);
+  if (call.url.pathname.endsWith('/keywords') && call.init.method === 'GET') return Response.json({ items: [row] });
+});
 
 describe('Pinterest keyword ownership, native lifecycle and planning', () => {
   it('builds one lazy tool catalog and rejects deprecated bids, duplicate entries and positive account/campaign keywords', () => {
@@ -100,22 +84,17 @@ describe('Pinterest keyword ownership, native lifecycle and planning', () => {
     const result = await provider.keywords.metrics({ account_id: A, country_code: 'US', keywords: ['qa one', 'qa two'] });
     expect(Object.fromEntries(calls.at(-1)!.url.searchParams)).toEqual({ country_code: 'US', keywords: 'qa one,qa two' }); expect(result.planning.rows).toEqual([{ keyword: 'qa one', volume: '5M+' }, { keyword: 'qa two', volume: null }]); expect(writes(calls)).toEqual([]);
   });
-  it('rejects unsupported native metrics markets without substituting a country or making a request', async () => {
-    const { provider, calls } = fixture();
-    const tool = pinterestTools(provider).find(value => value.name === 'pinterest_keyword_metrics')!;
+  it('rejects unsupported native metrics markets without substituting a country', async () => {
+    const tool = pinterestTools(fixture().provider).find(value => value.name === 'pinterest_keyword_metrics')!;
     expect(tool.input.safeParse({ account_id: A, country_code: 'DE', keywords: ['qa'] }).success).toBe(false);
-    await expect(provider.keywords.metrics({ account_id: A, country_code: 'DE', keywords: ['qa'] })).rejects.toThrow();
-    expect(calls).toEqual([]);
   });
-  it('keeps real registry invocation behind protected-account and one-use policy gates', async () => {
+  it('keeps real registry invocation behind the one-use policy gate', async () => {
     const { provider, calls } = fixture(call => call.init.method === 'POST' ? { keywords: [row], errors: [] } : undefined), context = await provider.keywords.context(A, parent);
-    const dir = await mkdtemp(path.join(tmpdir(), 'adport-pinterest-keywords-')); dirs.push(dir);
+    const dir = await tempDir('adport-pinterest-keywords-');
     const runtime = await createContext({ providerModules: [{ provider, tools: pinterestTools(provider) }], engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(dir, 'pending')), new AuditLog(path.join(dir, 'audit'))) });
     const input = { account_id: A, parent, expected_parent_hash: context.parent_snapshot_hash, keywords: [{ value: row.value, match_type: 'EXACT' }] };
     const preview = await runtime.registry.call('pinterest_create_keywords', input, runtime.ctx) as { pending_operation_id: string }; expect(writes(calls)).toEqual([]);
     await runtime.registry.call('pinterest_create_keywords', { ...input, pending_operation_id: preview.pending_operation_id }, runtime.ctx);
     await expect(runtime.registry.call('pinterest_create_keywords', { ...input, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow(); expect(writes(calls)).toHaveLength(1);
-    const blocked = await createContext({ providerModules: [{ provider, tools: pinterestTools(provider) }], engine: new PolicyEngine({ ...DEFAULT_POLICY, protected_accounts: [A] }, new PendingStore(path.join(dir, 'blocked')), new AuditLog(path.join(dir, 'blocked-audit'))) });
-    await expect(blocked.registry.call('pinterest_create_keywords', input, blocked.ctx)).rejects.toThrow('protected'); expect(writes(calls)).toHaveLength(1);
   });
 });

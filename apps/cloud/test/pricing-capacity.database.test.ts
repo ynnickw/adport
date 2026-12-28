@@ -1,39 +1,28 @@
-import { randomUUID } from 'node:crypto';
-import { createClient } from '@supabase/supabase-js';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it } from 'vitest';
 import { closeDbForTests, db } from '@/lib/db';
+import { createTestUser, deleteTestUsers, describeDatabase } from './fixtures/supabase';
 import { applyPlanToPrincipal, PLANS } from '@/lib/billing/plans';
 import { createProject, saveOrganizationMember } from '@/lib/organizations/workspaces';
 import { editingMemberCapacity } from '@/lib/organizations/member-capacity';
 import { changeOrganizationMemberRole } from '@/lib/organizations/tenant-admin';
-import { resolveMembership, setOrganizationAdAccountEnabled, upsertProviderConnection } from '@/lib/repository';
+import { resolveMembership, setOrganizationAdAccountEnabled } from '@/lib/repository';
+import { connectProvider } from './connect-provider';
 
-const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 describeDatabase('editing seats and competitive account allowances', () => {
-  const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
   const users: string[] = [];
   let company: string; let project: string; let otherProject: string;
   const principal = () => ({ organizationId: project, userId: users[0]!, role: 'owner' as const, scopes: [] });
   const save = (user: number, role: 'member' | 'viewer', projects = [project]) => saveOrganizationMember({ actorUserId: users[0]!, organizationId: company, userId: users[user]!, role, projectIds: projects });
 
   beforeAll(async () => {
-    for (let i = 0; i < 5; i++) {
-      const email = `pricing-${randomUUID()}@example.test`;
-      const { data, error } = await admin.auth.admin.createUser({ email, password: 'Local-Pricing-Test-Passw0rd!', email_confirm: true });
-      if (error || !data.user) throw error ?? new Error('Local fixture user failed');
-      users.push(data.user.id);
-    }
+    for (let i = 0; i < 5; i++) users.push((await createTestUser('pricing')).id);
     company = (await resolveMembership(users[0]!)).organizationId;
     project = await createProject(users[0]!, company, 'Pricing client one');
     otherProject = await createProject(users[0]!, company, 'Pricing client two');
     await db()`update public.organization_subscriptions set plan = 'pro', status = 'active' where organization_id = ${company}`;
   });
   afterAll(async () => {
-    if (users.length) {
-      await db()`delete from public.organizations where created_by in ${db()(users)} and id <> organization_group_id`;
-      await db()`delete from public.organizations where created_by in ${db()(users)}`;
-      for (const id of users) await admin.auth.admin.deleteUser(id);
-    }
+    await deleteTestUsers(users);
     await closeDbForTests();
   });
 
@@ -77,7 +66,7 @@ describeDatabase('editing seats and competitive account allowances', () => {
       const plan = PLANS[id]; const max = plan.maxActiveAccounts!;
       await db()`update public.organization_subscriptions set plan = ${id}, status = 'active' where organization_id = ${company}`;
       await db()`update public.organization_ad_accounts set enabled = false where organization_id in (${project}, ${otherProject})`;
-      const connection = await upsertProviderConnection({ organizationId: project, userId: users[0]!, provider: 'google', credential: { refreshToken: 'local-pricing-test-only' }, externalLabel: 'Local quota test', scopes: [] });
+      const connection = await connectProvider({ organizationId: project, userId: users[0]!, provider: 'google', credential: { refreshToken: 'local-pricing-test-only' } });
       for (let i = 0; i <= max; i++) {
         await db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name)
           values (${project}, ${connection}, 'google', ${`pricing-${i}`}, 'Local quota account') on conflict do nothing`;

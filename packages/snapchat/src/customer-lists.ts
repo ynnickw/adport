@@ -1,8 +1,7 @@
-import { AdportError, NOT_A_CUSTOMER_LIST, batches, listColumn, type CustomerListTarget, type ListKey } from '@adport/core';
+import { NOT_A_CUSTOMER_LIST, batches, invalid, listColumn, type CustomerListTarget, type ListKey } from '@adport/core';
 import type { SnapchatManagementService } from './management.js';
 import { snapchatId } from './schemas.js';
 
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
 /** Snapchat takes up to 100,000 entries in one request. Smaller ones finish within its time limit. */
 const BATCH = 25_000;
 const SCHEMA: Partial<Record<ListKey, 'EMAIL_SHA256' | 'PHONE_SHA256' | 'MOBILE_AD_ID_SHA256'>> = { email: 'EMAIL_SHA256', phone: 'PHONE_SHA256', mobile_ad_id: 'MOBILE_AD_ID_SHA256' };

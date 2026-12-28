@@ -1,7 +1,7 @@
 import Link from 'next/link';
-import { Fragment, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, type CSSProperties, type ReactNode } from 'react';
 import { isDashboardPage } from '@/lib/dashboard/pages';
-import { ProviderLogo, providerLabel } from '@/components/connections/logos';
+import { BrandLockup, ProviderLogo, providerLabel } from '@/components/connections/logos';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 
 /** A page of its own, without the sidebar that already names it. */
@@ -25,16 +25,16 @@ export function Field({ label, help, htmlFor, children }: { label: string; help?
   return <div className="field"><div className="field-label"><label htmlFor={htmlFor}>{label}</label>{help ? <InfoTooltip label={`About ${label}`}>{help}</InfoTooltip> : null}</div>{children}</div>;
 }
 
-export function Metric({ label, value, foot, icon, caption, delta }: { label: string; value: string; foot: string; icon?: ReactNode; caption?: string; delta?: string }) {
+export function Metric({ label, value, foot, icon, caption, delta }: { label: string; value: string; foot: string; icon: ReactNode; caption: string; delta?: string }) {
   const help = <InfoTooltip label={`About ${label}`}>{foot}</InfoTooltip>;
   return (
     <div className="metric">
-      {icon ? <div className="metric-top"><span className="metric-icon" aria-hidden="true">{icon}</span>{delta && <span className="metric-change">{delta}</span>}{help}</div> : null}
-      <div className="metric-label">{label}{icon ? null : help}</div>
+      <div className="metric-top"><span className="metric-icon" aria-hidden="true">{icon}</span>{delta && <span className="metric-change">{delta}</span>}{help}</div>
+      <div className="metric-label">{label}</div>
       <div className="metric-value" style={{ '--metric-value-length': Math.max(1, Array.from(value).length) } as CSSProperties}>
         {value.split(/(?<=,)/).map((part, index) => <Fragment key={index}>{index > 0 ? <wbr /> : null}{part}</Fragment>)}
       </div>
-      {caption ? <div className="metric-foot">{caption}</div> : null}
+      <div className="metric-foot">{caption}</div>
     </div>
   );
 }
@@ -80,7 +80,10 @@ export function AuthFrame({ label, wide, children }: { label: string; wide?: boo
   return (
     <main className="auth-page">
       <section className={`auth-card${wide ? ' auth-card-wide' : ''}`} aria-label={label}>
-        <div className="auth-body">{children}</div>
+        <div className="auth-body">
+          {wide ? null : <BrandLockup size="large" />}
+          {children}
+        </div>
       </section>
     </main>
   );

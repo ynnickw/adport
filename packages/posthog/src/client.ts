@@ -1,4 +1,4 @@
-import { AdportError, normalizePostHogHost, posthogProjectId } from '@adport/core';
+import { AdportError, isRecord as object, normalizePostHogHost, posthogProjectId } from '@adport/core';
 
 type PostHogFetch = (url: string, init: {
   method: 'GET' | 'POST'; redirect: 'error'; signal: AbortSignal; headers: Record<string, string>; body?: string;
@@ -24,8 +24,6 @@ export interface PostHogBearerCredentials {
 export type HogQLValue = string | number | boolean | null | HogQLValue[];
 
 export interface HogQLResult { columns: string[]; results: unknown[][] }
-
-const object = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**
  * PostHog private API, read-only. GET for project metadata and POST only for the
@@ -112,7 +110,7 @@ export class PostHogClient {
       { query: { kind: 'HogQLQuery', query, values }, name }, 120_000);
     if (!object(data) || !Array.isArray(data.results) || !Array.isArray(data.columns) || !data.results.every(Array.isArray)
       || !data.columns.every(c => typeof c === 'string')) throw new AdportError('PROVIDER_ERROR', 'Unexpected PostHog query response shape.');
-    return { columns: data.columns as string[], results: data.results as unknown[][] };
+    return { columns: data.columns, results: data.results as unknown[][] };
   }
 }
 

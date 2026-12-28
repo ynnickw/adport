@@ -35,7 +35,6 @@ import { AccountScopedProvider, createAccountScopeAuthorizer } from '../connecti
 import { hydrateApple, hydrateMeta, hydrateMicrosoft, hydrateReddit, hydrateTikTok } from '../connections/provider-oauth';
 import {
   getOrganizationPolicy,
-  loadProviderCredentials,
   loadProviderRuntimeState,
   PostgresAuditStore,
   PostgresFindingsStore,
@@ -55,7 +54,6 @@ import { PostgresTikTokCatalogAccessStore } from '../connections/platforms/tikto
 import { rejectUnavailableGtm } from '../connections/platforms/gtm-connection-recovery';
 
 export interface TenantRuntimeOptions {
-  enforceAccountScope?: boolean;
   surface?: 'dashboard' | 'mcp' | 'api';
   catalog?: ToolSelection;
   /** Set only after the approval action verifies the project browser session. */
@@ -76,7 +74,7 @@ export function createTenantRuntime(principal: TenantPrincipal, options: TenantR
 /** Discover with a candidate grant without reading or writing the active vault. */
 export async function discoverProviderAccounts<P extends CloudProvider>(principal: TenantPrincipal, provider: P, credential: ProviderCredentialMap[P]) {
   const discovery = { provider, credential: { ...credential } };
-  const runtime = await buildTenantRuntime(principal, { enforceAccountScope: false }, discovery);
+  const runtime = await buildTenantRuntime(principal, {}, discovery);
   const connected = runtime.ctx.providers.get(provider);
   const accounts = await connected.listAccounts();
   const pages = connected instanceof MetaAdsProvider ? await connected.listPages() : undefined;
@@ -94,15 +92,15 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
   if (isSyntheticReviewer(principal.organizationId)) {
     throw new HttpError('This demo workspace has been retired. Reconnect with your real Adport account to use connected provider accounts.', 403);
   }
-  const enforceAccountScope = options.enforceAccountScope ?? true;
+  const enforceAccountScope = !discovery;
   const media = new ProjectMediaLibrary(principal);
   const [policy, state]: [Awaited<ReturnType<typeof getOrganizationPolicy>>, RuntimeState] = await Promise.all([
     getOrganizationPolicy(principal.organizationId),
-    enforceAccountScope ? loadProviderRuntimeState(principal.organizationId) : {
-      credentials: discovery ? { [discovery.provider]: discovery.credential } : await loadProviderCredentials(principal.organizationId, true),
+    discovery ? {
+      credentials: { [discovery.provider]: discovery.credential },
       enabledAccountIds: {},
       inventory: [],
-    },
+    } : loadProviderRuntimeState(principal.organizationId),
   ]);
   const { credentials, enabledAccountIds, inventory } = state;
   const modules: ProviderModule[] = [];

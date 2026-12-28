@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, canonicalHash as digest, canonicalJson as canonical, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import type { TikTokClient } from './client.js';
 import type { TikTokAdsProvider } from './provider.js';
@@ -30,9 +29,6 @@ export const savedAudienceList = z.object({ account_id: id, saved_audience_ids: 
 const row = z.looseObject({ saved_audience_id: nativeId, saved_audience_name: z.string(), advertiser_id: nativeId.optional() });
 const pageInfo = z.looseObject({ page: z.number().int().positive().safe(), page_size: z.number().int().positive().max(100), total_number: z.number().int().nonnegative().safe().optional(), total_page: z.number().int().nonnegative().safe().optional() });
 const response = z.looseObject({ saved_audiences: z.array(row), page_info: pageInfo.optional() });
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<string[]> };
-const canonical = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
-const digest = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex');
 const snapshot = (account: string, value: z.infer<typeof row>) => digest({ account_id: account, audience: value });
 const notes = ['Local preview only. A saved targeting template does not create or change ads, campaigns, budgets or delivery.', 'TikTok permissions and targeting eligibility remain authoritative. No automatic write retry; reconcile the ID or filtered list after an uncertain outcome.'];
 
@@ -63,7 +59,7 @@ export class TikTokAudienceService {
     return { audience };
   }
 
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan> {
     if (op.tool === 'tiktok_create_saved_audience') {
       const input = savedAudienceCreate.parse(op.payload), coercions: string[] = [];
       const body = { ...input, ...(input.actions ? { actions: input.actions.map((item, index) => {

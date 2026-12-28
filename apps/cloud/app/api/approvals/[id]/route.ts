@@ -4,8 +4,7 @@ import { sessionPrincipal } from '@/lib/auth/principal';
 import { ADMIN_APPROVAL_NOTE, mayApprove } from '@/lib/brief/access';
 import { enforceRateLimit, getOrganizationPolicy, PostgresPendingStore } from '@/lib/repository';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
-import { env } from '@/lib/env';
-import { apiError, HttpError, noStoreJson, refusedChange } from '@/lib/http';
+import { apiError, HttpError, isSameOrigin, noStoreJson, refusedChange } from '@/lib/http';
 
 /** An approved set can contain 100 platform changes. */
 export const maxDuration = 300;
@@ -17,7 +16,7 @@ type Context = { params: Promise<{ id: string }> };
 
 /** Only a signed-in person with write access decides about a preview, and only while it is open. */
 async function openPreview(request: Request, { params }: Context) {
-  if (request.headers.has('authorization') || request.headers.get('origin') !== new URL(env().ADPORT_CLOUD_BASE_URL).origin) {
+  if (request.headers.has('authorization') || !isSameOrigin(request)) {
     throw new HttpError('Sign in to the Adport dashboard to approve this change.', 403);
   }
   const parsed = input.safeParse({ projectId: new URL(request.url).searchParams.get('projectId'), id: (await params).id });

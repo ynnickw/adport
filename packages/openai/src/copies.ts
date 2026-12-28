@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { AdportError, type CopyInto, type CopyLevel, type CopySource, type CopyTarget } from '@adport/core';
+import { AdportError, invalid, type CopyInto, type CopyLevel, type CopySource, type CopyTarget } from '@adport/core';
 import { z } from 'zod';
 import type { OpenAIAdsClient } from './client.js';
 import { adGroupSchema, adSchema, campaignSchema, openaiId, type OpenAIAccount } from './schemas.js';
 
 type Row = Record<string, unknown>;
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
 const PATHS = { campaign: 'campaigns', ad_group: 'ad_groups', ad: 'ads' } as const, SCHEMAS = { campaign: campaignSchema, ad_group: adGroupSchema, ad: adSchema } as const;
 const LABELS = { campaign: 'campaign', ad_group: 'ad group', ad: 'ad' } as const;
 /** Finding the parent of an ad group or ad takes one request per possible parent. OpenAI allows 600 a minute. */

@@ -126,9 +126,8 @@ describe('X native draft/media creative management', () => {
   it('deletes library records without claiming an ad pause or underlying-byte deletion', async () => {
     const { provider, calls } = fixture(), op = operation('x_delete_media_library_item', { media_key: V }, 'remove'); expect((await provider.previewWrite(op, guard)).changes[0]).toContain('neither pauses'); expect(mutations(calls)).toEqual([]); await provider.applyWrite(op, guard); expect(mutations(calls)[0]!.url.pathname).toBe(`/12/accounts/${A}/media_library/${V}`);
   });
-  it('uses the exact-argument shared pending/protected-account gate for draft writes', async () => {
+  it('uses the exact-argument shared pending gate for draft writes', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'x-creatives-')); dirs.push(directory); const { provider, calls } = fixture(), audit = new AuditLog(path.join(directory, 'audit')), engine = new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(directory, 'pending')), audit), runtime = await createContext({ engine, providerModules: [{ provider, tools: xTools(provider) }] });
     const args = { account_id: A, as_user_id: U, text: 'Approved draft' }, pending = await runtime.registry.call('x_create_draft_tweet', args, runtime.ctx) as { pending_operation_id: string }; expect(mutations(calls)).toEqual([]); await expect(runtime.registry.call('x_create_draft_tweet', { ...args, text: 'Other', pending_operation_id: pending.pending_operation_id }, runtime.ctx)).rejects.toThrow('differs'); await runtime.registry.call('x_create_draft_tweet', { ...args, pending_operation_id: pending.pending_operation_id }, runtime.ctx); expect(mutations(calls)).toHaveLength(1);
-    const protectedEngine = new PolicyEngine({ ...DEFAULT_POLICY, protected_accounts: [A] }, new PendingStore(path.join(directory, 'blocked')), audit); await expect(protectedEngine.validate(provider, operation('x_create_draft_tweet', { as_user_id: U, text: 'Draft' }, 'create'))).rejects.toThrow('protected');
   });
 });

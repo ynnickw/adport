@@ -1,5 +1,5 @@
+import { asRecord as row } from '@adport/core';
 type Row = Record<string, unknown>;
-const row = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 
 const FIELD = /^\/[A-Za-z][A-Za-z0-9_/.:[\]-]{0,255}$/;
 

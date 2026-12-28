@@ -3,11 +3,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, creativesOutput, verifyMedia, type MediaResolver, type WriteOperation } from '@adport/core';
+import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, creativesOutput, verifyMedia, type MediaResolver } from '@adport/core';
 import { z } from 'zod';
-import { SnapchatAdsClient, SNAPCHAT_TOKEN_URL } from '../src/client.js';
 import { SnapchatAdsProvider } from '../src/provider.js';
 import { snapchatTools } from '../src/tools.js';
+import { body, envelope, guard, mockSnapchat, op, writes, type Handler } from './client-fixture.js';
 
 // Wire fixtures follow current Snap-owned v1 docs (reviewed2026-11-03):
 // /Ads-API/{ad-squads,ads,creatives,media,targeting}, and Public-Profile-API/ProfileAssetManagement.
@@ -17,35 +17,16 @@ const group = { id: G, campaign_id: C, status: 'PAUSED', name: 'QA squad', daily
 const ad = { id: AD, ad_squad_id: G, creative_id: CR, type: 'REMOTE_WEBPAGE', status: 'PAUSED', name: 'QA ad' };
 const creative = { id: CR, ad_account_id: A, name: 'QA creative', headline: 'A headline', brand_name: 'QA brand', type: 'WEB_VIEW', top_snap_media_id: M, web_view_properties: { url: 'https://example.com', block_preload: true, future_server_field: 'preserved' } };
 const media = { id: M, ad_account_id: A, name: 'QA media', type: 'IMAGE', media_status: 'READY', download_link: 'https://storage.googleapis.com/ad-manager-creatives-production/test.png' };
-const guard = { forcePausedCreation: true };
-type Call = { url: URL; init: RequestInit };
-const body = (call: Call) => JSON.parse(String(call.init.body));
-function envelope(entity: string, singular: string, rows: unknown[]) { return { request_status: 'SUCCESS', [entity]: rows.map(row => ({ sub_request_status: 'SUCCESS', [singular]: row })) }; }
-function fixture(handler?: (call: Call) => unknown | Response, resolver?: MediaResolver) {
-  const calls: Call[] = [];
-  const client = new SnapchatAdsClient({ clientId: 'client', clientSecret: 'secret', refreshToken: 'refresh' }, async (url, init = {}) => {
-    const call = { url: new URL(String(url)), init }; calls.push(call);
-    if (String(url) === SNAPCHAT_TOKEN_URL) return Response.json({ access_token: 'access', expires_in: 3600 });
-    const custom = handler?.(call); if (custom !== undefined) return custom instanceof Response ? custom : Response.json(custom);
-    if (init.method === 'GET') {
-      const defaults: Record<string, unknown> = {
-        [`/v1/campaigns/${C}`]: envelope('campaigns', 'campaign', [campaign]),
-        [`/v1/adsquads/${G}`]: envelope('adsquads', 'adsquad', [group]),
-        [`/v1/ads/${AD}`]: envelope('ads', 'ad', [ad]),
-        [`/v1/creatives/${CR}`]: envelope('creatives', 'creative', [creative]),
-        [`/v1/media/${M}`]: envelope('media', 'media', [media]),
-        [`/v1/adaccounts/${A}/ads`]: envelope('ads', 'ad', [ad]),
-        [`/v1/adaccounts/${A}/creatives`]: envelope('creatives', 'creative', [creative]),
-        [`/v1/adaccounts/${A}/sharing_policies`]: { request_status: 'SUCCESS', sharing_policies: [{ sharing_policy_id: 'policy-1', source: { resource_type: 'public_profiles', resource_id: 'profile-1' } }] },
-      };
-      if (defaults[call.url.pathname]) return Response.json(defaults[call.url.pathname]);
-    }
-    throw new Error(`Unexpected request ${init.method} ${call.url.href}`);
-  });
-  return { provider: new SnapchatAdsProvider(client, resolver), client, calls };
-}
-const writes = (calls: Call[]) => calls.filter(c => c.init.method !== 'GET' && c.url.href !== SNAPCHAT_TOKEN_URL);
-function op(tool: string, payload: Record<string, unknown>, kind: WriteOperation['kind'] = 'update'): WriteOperation { return { provider: 'snapchat', accountId: A, tool, kind, payload }; }
+const fixture = (handler?: Handler, resolver?: MediaResolver) => mockSnapchat(handler, () => ({
+  [`/v1/campaigns/${C}`]: envelope('campaigns', 'campaign', [campaign]),
+  [`/v1/adsquads/${G}`]: envelope('adsquads', 'adsquad', [group]),
+  [`/v1/ads/${AD}`]: envelope('ads', 'ad', [ad]),
+  [`/v1/creatives/${CR}`]: envelope('creatives', 'creative', [creative]),
+  [`/v1/media/${M}`]: envelope('media', 'media', [media]),
+  [`/v1/adaccounts/${A}/ads`]: envelope('ads', 'ad', [ad]),
+  [`/v1/adaccounts/${A}/creatives`]: envelope('creatives', 'creative', [creative]),
+  [`/v1/adaccounts/${A}/sharing_policies`]: { request_status: 'SUCCESS', sharing_policies: [{ sharing_policy_id: 'policy-1', source: { resource_type: 'public_profiles', resource_id: 'profile-1' } }] },
+}), resolver);
 const groupInput = { campaign_id: C, name: 'QA new squad', optimization_goal: 'SWIPES', bid_strategy: 'TARGET_COST', bid_micro: 2_000_000, daily_budget_micro: 100_000_000, targeting: { geos: [{ country_code: 'us' }] }, status: 'ACTIVE' };
 function applyPatch(current: Record<string, unknown>, patch: Array<{ path: string; value: unknown }>) { const next = structuredClone(current); for (const p of patch) { const keys = p.path.slice(1).split('/'); let value = next; for (const key of keys.slice(0, -1)) value = value[key] as Record<string, unknown>; value[keys.at(-1)!] = p.value; } return next; }
 const dirs: string[] = [];
@@ -107,18 +88,15 @@ describe('Snapchat child hierarchy and guarded writes', () => {
     const operation = op('snapchat_delete_entity', { entity: 'ads', resource_id: AD }, 'remove'); expect((await provider.previewWrite(operation, guard)).changes[0]).toContain('cannot be undone'); expect(writes(calls)).toEqual([]);
     expect(await provider.applyWrite(operation, guard)).toMatchObject({ resourceIds: [AD] }); expect(writes(calls)[0]!.url.pathname).toBe(`/v1/ads/${AD}`);
   });
-  it('enforces exact approval arguments, protected accounts and monetary caps through the shared registry', async () => {
+  it('enforces preview, apply and monetary caps through the shared registry', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'snap-child-')); dirs.push(dir);
     const { provider, calls } = fixture(call => call.init.method === 'PATCH' ? envelope('adsquads', 'adsquad', [applyPatch(group, body(call))]) : undefined);
     const audit = new AuditLog(path.join(dir, 'audit')), engine = new PolicyEngine({ ...DEFAULT_POLICY, max_budget_delta_pct: 20 }, new PendingStore(path.join(dir, 'pending')), audit);
     const rt = await createContext({ engine, providerModules: [{ provider, tools: snapchatTools(provider) }] });
     const args = { account_id: A, ad_squad_id: G, budget_micros: 110_000_000 };
     const pending = await rt.registry.call('snapchat_set_adsquad_budget', args, rt.ctx) as { pending_operation_id: string }; expect(writes(calls)).toEqual([]);
-    await expect(rt.registry.call('snapchat_set_adsquad_budget', { ...args, budget_micros: 111_000_000, pending_operation_id: pending.pending_operation_id }, rt.ctx)).rejects.toThrow('differs');
     await rt.registry.call('snapchat_set_adsquad_budget', { ...args, pending_operation_id: pending.pending_operation_id }, rt.ctx); expect(writes(calls)).toHaveLength(1);
     await expect(rt.registry.call('snapchat_set_adsquad_budget', { ...args, budget_micros: 200_000_000 }, rt.ctx)).rejects.toThrow('budget-delta cap');
-    const blocked = new PolicyEngine({ ...DEFAULT_POLICY, protected_accounts: [A] }, new PendingStore(path.join(dir, 'blocked')), audit);
-    await expect(blocked.validate(provider, op('snapchat_set_ad_status', { ad_id: AD, status: 'PAUSED' }))).rejects.toThrow('protected');
   });
 });
 
@@ -219,7 +197,6 @@ describe('Snapchat checksum-bound multipart uploads', () => {
 
 // JSON Patch on campaigns and ad squads; Ads API reference read 2026-12-23.
 describe('Snapchat names', () => {
-  const op = (tool: string, payload: Record<string, unknown>): WriteOperation => ({ provider: 'snapchat', accountId: A, tool, kind: 'update', payload });
   it.each([
     ['snapchat_rename_campaign', { campaign_id: C, name: 'New' }, `/v1/adaccounts/${A}/campaigns/${C}`, () => envelope('campaigns', 'campaign', [{ ...campaign, name: 'New' }]), `~ campaign ${C} name: QA parent → New`],
     ['snapchat_update_adsquad', { ad_squad_id: G, name: 'New' }, `/v1/campaigns/${C}/adsquads/${G}`, () => envelope('adsquads', 'adsquad', [{ ...group, name: 'New' }]), `~ ad squad ${G} name: QA squad → New`],

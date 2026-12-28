@@ -1,28 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import type { WriteOperation } from '@adport/core';
 import { z } from 'zod';
-import { MicrosoftAdsClient } from '../src/client.js';
 import { MicrosoftAdsProvider } from '../src/provider.js';
 import { microsoftTools } from '../src/tools.js';
+import { fakeMicrosoft, op, type Row } from './fake-microsoft.js';
 
 // REST JSON contracts: MicrosoftDocs/Advertising@fdee2fcf. Native CSV flags use SDK@4b6fb31c.
-type Row = Record<string, unknown>;
 const account = '777', guard = { forcePausedCreation: true };
 const schedule = { StartDate: { Year: 2027, Month: 1, Day: 1 }, UseSearcherTimeZone: true };
 const extension = (Id = '42', Type = 'SitelinkAdExtension'): Row => ({ Id, Type, Version: 3, Status: 'Active', Scheduling: schedule, DevicePreference: '30001', ForwardCompatibilityMap: null,
   ...(Type === 'SitelinkAdExtension' ? { DisplayText: 'Account library', Description1: 'First description', Description2: 'Second description', FinalUrls: ['https://adport.dev/'], FinalMobileUrls: ['https://adport.dev/mobile'], TrackingUrlTemplate: 'https://adport.dev/?u={lpurl}', FinalUrlSuffix: 'source=qa', UrlCustomParameters: { Parameters: [{ Key: 'source', Value: 'qa' }] } } : Type === 'CalloutAdExtension' ? { Text: 'Owned QA callout' } : Type === 'ImageAdExtension' ? { AlternativeText: 'QA alternative text', Description: 'Owned QA image extension', ImageMediaIds: ['100'], Images: [{ Asset: { Id: '100', Type: 'ImageAsset', SubType: 'OriginalImage', CropWidth: 640, CropHeight: 640 }, EditorialStatus: 'Active', AssetPerformanceLabel: 'Good' }], Layouts: ['SearchSingle'] } : { Header: 'Services', Values: ['One', 'Two', 'Three'] }) });
 function fixture(override?: (path: string, body: Row, method: string) => unknown) {
-  const calls: Array<{ path: string; body: Row; init: RequestInit }> = [];
   const state = { extensions: [extension()], linked: false, campaignStatus: 'Paused', groupStatus: 'Active' };
-  const client = new MicrosoftAdsClient({ developerToken: 'dev', clientId: 'client', refreshToken: 'refresh' }, undefined, async (input, init = {}) => {
-    const url = new URL(String(input));
-    if (url.hostname === 'login.microsoftonline.com') return Response.json({ access_token: 'token', expires_in: 3600 });
-    const path = url.pathname.replace(/^.*\/v13\//, ''), body = JSON.parse(String(init.body ?? '{}')) as Row, method = init.method ?? 'POST';
-    calls.push({ path, body, init });
-    const custom = override?.(path, body, method);
-    if (custom !== undefined) return custom instanceof Response ? custom : Response.json(custom);
-    if (path === 'User/Query') return Response.json({ User: { Id: '1' } });
-    if (path === 'Accounts/Search') return Response.json({ Accounts: [{ Id: account, ParentCustomerId: '9001' }] });
+  const { client, calls } = fakeMicrosoft({ override: ({ path, body, method }) => override?.(path, body, method) }, ({ path, body, method }) => {
     if (path === 'Campaigns/QueryByAccountId') return Response.json({ Campaigns: [{ Id: '9', Name: 'Own paused campaign', Status: state.campaignStatus }] });
     if (path === 'AdGroups/QueryByIds') return Response.json({ AdGroups: [{ Id: '10', Status: state.groupStatus }] });
     if (path === 'AdExtensionIds/QueryByAccountId') return Response.json({ AdExtensionIds: state.extensions.filter(value => String(body.AdExtensionType).includes(String(value.Type))).map(value => value.Id) });
@@ -46,7 +35,6 @@ function fixture(override?: (path: string, body: Row, method: string) => unknown
   });
   return { provider: new MicrosoftAdsProvider(client), state, calls };
 }
-const op = (tool: string, payload: Row, kind: WriteOperation['kind'] = 'update'): WriteOperation => ({ tool, provider: 'microsoft', accountId: account, payload, kind });
 const reference = { extension_id: '42', extension_type: 'SitelinkAdExtension', expected_version: 3 };
 
 describe('Microsoft shared ad extensions', () => {

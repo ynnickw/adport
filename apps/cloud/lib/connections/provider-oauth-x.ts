@@ -14,9 +14,8 @@ function enabledApp() {
 }
 
 export const xOAuthAdapter: OAuthAdapter<'x'> = {
-  provider: 'x', flowLabel: 'X Ads OAuth 1.0a', scopes: [], pkce: false,
+  scopes: [],
   codeParam: 'oauth_verifier', stateParam: 'oauth_token',
-  manualRevocationUrl: 'https://x.com/settings/connected_apps',
   configured: () => Boolean(env().X_OAUTH_ENABLED === 'true' && env().X_CONSUMER_KEY && env().X_CONSUMER_SECRET),
   async prepare() {
     const callback = new URL('/api/oauth/x/callback', env().ADPORT_CLOUD_BASE_URL).toString();

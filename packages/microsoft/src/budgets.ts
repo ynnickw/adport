@@ -1,11 +1,9 @@
-import { createHash } from 'node:crypto';
-import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation } from '@adport/core';
+import { AdportError, contentHash, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
 import { MicrosoftAdsClient, type RequestScope } from './client.js';
-import { MicrosoftNativeService, microsoftId as id, microsoftNativeId as nativeId, microsoftRows as rows, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
+import { MicrosoftNativeService, microsoftId as id, microsoftNativeId as nativeId, microsoftRows as rows, microsoftHash as hash, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
 import type { MicrosoftAdsProvider } from './provider.js';
 
-const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const name = z.string().min(1).max(255).refine(value => value.trim().length > 0, 'Name cannot be blank');
 const amount = z.number().positive().refine(value => Number.isSafeInteger(Math.round(value * 1_000_000)) && Math.abs(value * 1_000_000 - Math.round(value * 1_000_000)) < 0.000001, 'Amount must fit safe integer micros with at most six decimal places');
 const create = z.object({ name, amount });
@@ -22,7 +20,6 @@ type Member = z.infer<typeof memberSchema>;
 type View = z.infer<typeof viewSchema>;
 type Context = z.infer<typeof contextSchema>;
 type Inventory = { budgets: Budget[]; campaigns: Row[]; currency?: string };
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const micros = (value: number) => { const result = Math.round(value * 1_000_000); if (!Number.isSafeInteger(result) || result <= 0) throw new AdportError('PROVIDER_ERROR', 'microsoft: native budget amount cannot be represented safely in micros'); return result; };
 const sharedId = (value: unknown) => value === null || value === undefined || value === '0' || value === 0 ? null : nativeId(value);
 const member = (value: Row): Member => memberSchema.parse({ Id: nativeId(value.Id), Name: value.Name, Status: value.Status, CampaignType: value.CampaignType, SubType: value.SubType ?? null, ExperimentId: sharedId(value.ExperimentId) });
@@ -51,7 +48,7 @@ export class MicrosoftBudgetService extends MicrosoftNativeService {
     if (!budget) throw new AdportError('INVALID_INPUT', 'microsoft: shared budget was not found in the selected account');
     const members = inventory.campaigns.filter(value => sharedId(value.BudgetId) === budgetId).map(member).sort(order);
     const value = { budget, ...(inventory.currency ? { currency: inventory.currency } : {}), members, membership_complete: members.length === budget.AssociationCount };
-    return { ...value, snapshot_hash: digest({ account, ...value }) };
+    return { ...value, snapshot_hash: contentHash({ account, ...value }) };
   }
 
   private context(account: string, campaignId: string, inventory: Inventory): Context {
@@ -62,7 +59,7 @@ export class MicrosoftBudgetService extends MicrosoftNativeService {
     const effective_daily_amount = shared_budget?.budget.Amount ?? amount.parse(current.DailyBudget);
     micros(effective_daily_amount);
     const value = { campaign, budget_id, effective_daily_amount, budget_type: z.string().parse(shared_budget?.budget.BudgetType ?? current.BudgetType), ...(inventory.currency ? { currency: inventory.currency } : {}), ...(shared_budget ? { shared_budget } : {}) };
-    return { ...value, snapshot_hash: digest({ account, ...value }) };
+    return { ...value, snapshot_hash: contentHash({ account, ...value }) };
   }
 
   async list(input: { account_id: string; after_budget_id?: string; limit: number }) {
@@ -96,12 +93,11 @@ export class MicrosoftBudgetService extends MicrosoftNativeService {
   async plan(op: WriteOperation): Promise<MicrosoftPlan> {
     const kinds = { microsoft_create_shared_budget: 'create', microsoft_update_shared_budget: 'update', microsoft_delete_shared_budget: 'remove', microsoft_assign_shared_budget: 'update', microsoft_unassign_shared_budget: 'update' } as const;
     if (op.provider !== 'microsoft' || !MICROSOFT_BUDGET_WRITES.has(op.tool) || op.kind !== kinds[op.tool as keyof typeof kinds]) throw new AdportError('INVALID_INPUT', 'microsoft: shared-budget operation kind mismatch');
-    const input = op.tool === 'microsoft_create_shared_budget' ? create.parse(op.payload) : op.tool === 'microsoft_update_shared_budget' ? update.parse(op.payload) : op.tool === 'microsoft_delete_shared_budget' ? selected.parse(op.payload) : op.tool === 'microsoft_assign_shared_budget' ? assign.parse(op.payload) : unassign.parse(op.payload);
     const account = op.accountId, inventory = await this.inventory(account);
     const delta = (target: string, from: number, to: number) => ({ target, ...(inventory.currency ? { currency: inventory.currency } : {}), fromMicros: from === 0 ? 0 : micros(from), toMicros: micros(to) });
     const unique = (value: string, except?: string) => { if (inventory.budgets.some(budget => budget.Id !== except && budget.Name.toLowerCase() === value.toLowerCase())) throw new AdportError('INVALID_INPUT', 'microsoft: shared-budget name already exists in this account'); };
-    if (op.tool === 'microsoft_create_shared_budget' && 'name' in input && 'amount' in input) {
-      const value = create.parse(input); unique(value.name);
+    if (op.tool === 'microsoft_create_shared_budget') {
+      const value = create.parse(op.payload); unique(value.name);
       return { summary: `Create Microsoft shared daily budget "${value.name}"`, changes: [`+ unattached shared budget ${JSON.stringify(value)}`, 'No campaigns are assigned by this operation.'], fieldChanges: [{ field: 'Name', before: '(new)', after: value.name }], notes, coercions: [], budgetDeltas: [delta(`new shared budget "${value.name}" daily pool`, 0, value.amount)], execute: async () => {
         const result = await this.request(account, 'Budgets', { Budgets: [{ Name: value.name, Amount: value.amount, BudgetType: 'DailyBudgetStandard' }] });
         const ids = Array.isArray(result.BudgetIds) ? result.BudgetIds.filter(value => value !== null).map(nativeId) : [];
@@ -110,20 +106,20 @@ export class MicrosoftBudgetService extends MicrosoftNativeService {
       } };
     }
     if (op.tool === 'microsoft_update_shared_budget' || op.tool === 'microsoft_delete_shared_budget') {
-      const value = selected.parse(input), current = this.view(account, value.budget_id, inventory);
+      const value = selected.parse(op.payload), current = this.view(account, value.budget_id, inventory);
       this.complete(current); this.expected(current.snapshot_hash, value.expected_snapshot_hash);
       if (op.tool === 'microsoft_delete_shared_budget') {
         if (current.members.length) throw new AdportError('INVALID_INPUT', 'microsoft: detach all campaigns before deleting a shared budget');
         return { summary: `Delete unused Microsoft shared budget "${current.budget.Name}"`, changes: [`- shared budget ${current.budget.Id}; native AssociationCount and discovered membership are both zero`], notes, coercions: [], budgetDeltas: [], execute: async () => { await this.request(account, 'Budgets', { BudgetIds: [current.budget.Id] }, 'DELETE'); return this.verify(account, [current.budget.Id], actual => !actual.budgets.some(value => value.Id === current.budget.Id)); } };
       }
-      const edit = update.parse(input); if (edit.name !== undefined) unique(edit.name, current.budget.Id);
+      const edit = update.parse(op.payload); if (edit.name !== undefined) unique(edit.name, current.budget.Id);
       const fields = { ...(edit.name !== undefined && edit.name !== current.budget.Name ? { Name: edit.name } : {}), ...(edit.amount !== undefined && edit.amount !== current.budget.Amount ? { Amount: edit.amount } : {}) };
       if (!Object.keys(fields).length) throw new AdportError('INVALID_INPUT', 'microsoft: shared-budget update has no changes');
       const fieldChanges = Object.entries(fields).map(([field, after]) => ({ field, before: String(current.budget[field as keyof Budget]), after: String(after) }));
       return { summary: `Update Microsoft shared budget "${current.budget.Name}" (${current.members.length} campaign(s))`, changes: [`~ shared budget ${current.budget.Id} ${JSON.stringify(fields)}`, `Affected campaigns: ${JSON.stringify(current.members)}`], fieldChanges, notes: [...notes, `Affected campaigns: ${current.members.map(value => `${value.Id} ${value.Name} (${value.Status})`).join('; ') || '(none)'}`], coercions: [], budgetDeltas: fields.Amount !== undefined ? [delta(`shared budget ${current.budget.Id} daily pool`, current.budget.Amount, fields.Amount)] : [], execute: async () => { await this.request(account, 'Budgets', { Budgets: [{ Id: current.budget.Id, ...fields }] }, 'PUT'); return this.verify(account, [current.budget.Id], actual => { const after = this.view(account, current.budget.Id, actual); return after.membership_complete && JSON.stringify(after.members) === JSON.stringify(current.members) && Object.entries(fields).every(([key, value]) => after.budget[key as keyof Budget] === value); }); } };
     }
     if (op.tool === 'microsoft_assign_shared_budget') {
-      const value = assign.parse(input), current = this.context(account, value.campaign_id, inventory), destination = this.view(account, value.budget_id, inventory);
+      const value = assign.parse(op.payload), current = this.context(account, value.campaign_id, inventory), destination = this.view(account, value.budget_id, inventory);
       this.eligible(current.campaign); this.complete(destination); if (current.shared_budget) this.complete(current.shared_budget);
       this.expected(current.snapshot_hash, value.expected_campaign_hash); this.expected(destination.snapshot_hash, value.expected_budget_hash);
       if (current.budget_id === value.budget_id) throw new AdportError('INVALID_INPUT', 'microsoft: campaign already uses this shared budget');
@@ -132,7 +128,7 @@ export class MicrosoftBudgetService extends MicrosoftNativeService {
         return this.verify(account, [value.campaign_id, value.budget_id], actual => { const after = this.context(account, value.campaign_id, actual), target = this.view(account, value.budget_id, actual); return after.budget_id === value.budget_id && after.campaign.Status === current.campaign.Status && target.membership_complete && target.budget.Amount === destination.budget.Amount && JSON.stringify(target.members) === JSON.stringify([...destination.members, current.campaign].sort(order)) && (!current.budget_id || this.view(account, current.budget_id, actual).membership_complete); });
       } };
     }
-    const value = unassign.parse(input), current = this.context(account, value.campaign_id, inventory);
+    const value = unassign.parse(op.payload), current = this.context(account, value.campaign_id, inventory);
     this.eligible(current.campaign); this.expected(current.snapshot_hash, value.expected_campaign_hash);
     if (!current.shared_budget) throw new AdportError('INVALID_INPUT', 'microsoft: campaign is not using a shared budget');
     this.complete(current.shared_budget);

@@ -1,11 +1,9 @@
-import { createHash } from 'node:crypto';
-import { AdportError, LocalMediaResolver, creativeSchema, creativesOutput, defineTool, guardedWriteTool, mediaSourceFields, type AnyToolDefinition, type MediaResolver, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, LocalMediaResolver, contentHash, creativeSchema, creativesOutput, defineTool, guardedWriteTool, mediaSourceFields, type AnyToolDefinition, type MediaResolver, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import { LinkedInAdsClient } from './client.js';
 import type { LinkedInAdsProvider } from './provider.js';
-import { accountUrn, linkedinId } from './schemas.js';
+import { accountUrn, linkedinId, sponsoredAccountUrn } from './schemas.js';
 
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute: () => Promise<WriteResult> };
 const videoUrn = z.string().regex(/^urn:li:video:[A-Za-z0-9_-]+$/), documentUrn = z.string().regex(/^urn:li:document:[A-Za-z0-9_-]+$/);
 const name = z.string().trim().min(1).max(200), hash = z.string().regex(/^[a-f0-9]{64}$/);
 const source = z.object(mediaSourceFields).refine(v => Boolean(v.media_id) !== Boolean(v.file_path), 'Choose project media_id or local file_path');
@@ -22,11 +20,9 @@ const listedVideosOutput = creativesOutput.extend({
   next_start: z.number().int().nonnegative().optional(),
 });
 const documentSchema = z.looseObject({ id: documentUrn, owner: z.string(), status: z.enum(['WAITING_UPLOAD', 'PROCESSING', 'PROCESSING_FAILED', 'AVAILABLE']) });
-const aurn = (account: string) => `urn:li:sponsoredAccount:${linkedinId.parse(account)}`;
 const kinds = { linkedin_upload_video: 'create', linkedin_upload_document: 'create', linkedin_update_video: 'update' } as const;
 export const LINKEDIN_MEDIA_WRITES = new Set(Object.keys(kinds));
-const snapshot = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const libraryHash = (value: z.infer<typeof videoSchema>) => snapshot({ id: value.id, owner: value.owner, status: value.status, associatedAccount: value.mediaLibraryMetadata?.associatedAccount, assetName: value.mediaLibraryMetadata?.assetName, mediaLibraryStatus: value.mediaLibraryMetadata?.mediaLibraryStatus });
+const libraryHash = (value: z.infer<typeof videoSchema>) => contentHash({ id: value.id, owner: value.owner, status: value.status, associatedAccount: value.mediaLibraryMetadata?.associatedAccount, assetName: value.mediaLibraryMetadata?.assetName, mediaLibraryStatus: value.mediaLibraryMetadata?.mediaLibraryStatus });
 const safeMediaUrl = (value: unknown) => { if (typeof value !== 'string') return undefined; try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password && (u.hostname === 'licdn.com' || u.hostname.endsWith('.licdn.com')) ? value : undefined; } catch { return undefined; } };
 
 /** Native version-202608 Videos/Documents contracts reviewed 2026-11-04. */
@@ -36,11 +32,11 @@ export class LinkedInMediaService {
     const current = await this.provider.getAccount(linkedinId.parse(account));
     const campaign = campaignId ? await this.provider.getCampaign(account, campaignId) : undefined, reference = campaign ? campaign.associatedEntity : current.reference;
     const organization = typeof reference === 'string' && /^urn:li:organization:[1-9]\d*$/.test(reference) ? reference : undefined;
-    return { account_id: account, account_status: current.status, ...(campaignId ? { campaign_id: campaignId } : {}), ...(organization ? { video_owner: organization } : {}), document_owner: aurn(account), video_upload_available: Boolean(organization), note: 'Video uploads bind owner_organization to this account’s reference or the selected owned campaign’s associatedEntity and register in its media library. LinkedIn still checks Page ADMIN/DSC and rw_ads permissions at apply. No grant or Page access is inferred. PDF document uploads use the selected sponsored-account owner. Uploading does not create a post or ad.' };
+    return { account_id: account, account_status: current.status, ...(campaignId ? { campaign_id: campaignId } : {}), ...(organization ? { video_owner: organization } : {}), document_owner: sponsoredAccountUrn(account), video_upload_available: Boolean(organization), note: 'Video uploads bind owner_organization to this account’s reference or the selected owned campaign’s associatedEntity and register in its media library. LinkedIn still checks Page ADMIN/DSC and rw_ads permissions at apply. No grant or Page access is inferred. PDF document uploads use the selected sponsored-account owner. Uploading does not create a post or ad.' };
   }
   private async page(account: string, start: number, count: number, status?: 'ACTIVE' | 'ARCHIVED') {
-    const result = await this.client.get('videos', z.looseObject({ elements: z.array(videoSchema), paging: z.object({ start: z.number().int().nonnegative(), count: z.number().int().nonnegative(), total: z.number().int().nonnegative().optional(), links: z.array(z.looseObject({ rel: z.string() })).optional() }).optional() }), { q: 'associatedAccount', associatedAccount: aurn(account), ...(status ? { mediaLibraryStatus: status } : {}), start, count });
-    if (result.elements.length > count || result.elements.some(v => v.mediaLibraryMetadata?.associatedAccount !== aurn(account) || status && v.mediaLibraryMetadata.mediaLibraryStatus !== status) || result.paging && result.paging.start !== start || new Set(result.elements.map(v => v.id)).size !== result.elements.length) throw new AdportError('PROVIDER_ERROR', 'linkedin: video library account/status/pagination mismatch');
+    const result = await this.client.get('videos', z.looseObject({ elements: z.array(videoSchema), paging: z.object({ start: z.number().int().nonnegative(), count: z.number().int().nonnegative(), total: z.number().int().nonnegative().optional(), links: z.array(z.looseObject({ rel: z.string() })).optional() }).optional() }), { q: 'associatedAccount', associatedAccount: sponsoredAccountUrn(account), ...(status ? { mediaLibraryStatus: status } : {}), start, count });
+    if (result.elements.length > count || result.elements.some(v => v.mediaLibraryMetadata?.associatedAccount !== sponsoredAccountUrn(account) || status && v.mediaLibraryMetadata.mediaLibraryStatus !== status) || result.paging && result.paging.start !== start || new Set(result.elements.map(v => v.id)).size !== result.elements.length) throw new AdportError('PROVIDER_ERROR', 'linkedin: video library account/status/pagination mismatch');
     const next = Boolean(result.paging?.links?.some(v => v.rel === 'next')) || (result.paging?.total !== undefined ? start + result.elements.length < result.paging.total : result.elements.length >= count);
     if (next && !result.elements.length) throw new AdportError('PROVIDER_ERROR', 'linkedin: video library continuation did not advance');
     return { items: result.elements, next };
@@ -69,10 +65,10 @@ export class LinkedInMediaService {
   async document(account: string, resource: string) {
     documentUrn.parse(resource); await this.provider.getAccount(linkedinId.parse(account));
     const value = await this.client.get(`documents/${encodeURIComponent(resource)}`, documentSchema);
-    if (value.id !== resource || value.owner !== aurn(account)) throw new AdportError('INVALID_INPUT', 'linkedin: document is not owned by the selected sponsored account');
+    if (value.id !== resource || value.owner !== sponsoredAccountUrn(account)) throw new AdportError('INVALID_INPUT', 'linkedin: document is not owned by the selected sponsored account');
     return value;
   }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     if (op.provider !== 'linkedin' || !LINKEDIN_MEDIA_WRITES.has(op.tool) || op.kind !== kinds[op.tool as keyof typeof kinds]) throw new AdportError('INVALID_INPUT', 'linkedin: invalid media operation kind');
     const account = linkedinId.parse(op.accountId);
     if (op.tool === 'linkedin_update_video') {
@@ -81,7 +77,7 @@ export class LinkedInMediaService {
       if (input.library_status && input.library_status !== library.mediaLibraryStatus && (input.library_status === 'ARCHIVED' ? !['AVAILABLE', 'PROCESSING_FAILED'].includes(current.status) : current.status !== 'AVAILABLE')) throw new AdportError('INVALID_INPUT', 'linkedin: native processing state does not permit this library archive transition');
       const fields = { ...(input.asset_name ? { assetName: input.asset_name } : {}), ...(input.library_status ? { mediaLibraryStatus: input.library_status } : {}) };
       return this.planResult(`Update LinkedIn video library ${input.video_id}`, [`${JSON.stringify(fields)}; source bytes, posts, ads and delivery statuses are preserved.`], async () => {
-        await this.client.partialUpdate(`videos/${encodeURIComponent(input.video_id)}`, { mediaLibraryMetadata: { $set: fields } }, { associatedAccount: aurn(account) });
+        await this.client.partialUpdate(`videos/${encodeURIComponent(input.video_id)}`, { mediaLibraryMetadata: { $set: fields } }, { associatedAccount: sponsoredAccountUrn(account) });
         try { const updated = (await this.libraryVideo(account, input.video_id)).mediaLibraryMetadata!; if (Object.entries(fields).some(([key, value]) => updated[key] !== value)) throw new Error('readback mismatch'); }
         catch { throw new AdportError('PROVIDER_ERROR', 'linkedin: video library update acknowledged but readback not confirmed; reconcile before retrying', { resource_ids: [input.video_id] }); }
         return { applied: true, resourceIds: [input.video_id] };
@@ -92,11 +88,11 @@ export class LinkedInMediaService {
     if (videoInput && context.video_owner !== videoInput.owner_organization) throw new AdportError('PENDING_MISMATCH', 'linkedin: requested organization does not match the current account/campaign reference; read media context again');
     const file = await this.media.read(input, { maxBytes: isVideo ? 500_000_000 : 100_000_000, contentTypes: isVideo ? ['video/mp4'] : ['application/pdf'] });
     if (isVideo && file.bytes.length < 75_000) throw new AdportError('INVALID_INPUT', 'linkedin: advertising videos must be at least 75 kB; duration and codec eligibility are checked during native processing');
-    return this.planResult(`Upload LinkedIn ${isVideo ? 'video' : 'PDF document'} “${input.name}”`, [`+ ${file.contentType}; ${file.bytes.length} bytes; SHA-256 ${file.sha256}.`, `Owner ${isVideo ? context.video_owner : context.document_owner}${isVideo ? `; account library ${aurn(account)}` : ''}.`, 'Source bytes are immutable and rechecked at preview/apply. Native processing acceptance is separate from availability. No post, creative, campaign or delivery status is created or changed.', ...(isVideo ? ['No captions or custom thumbnail are attached by this upload. LinkedIn can generate a default thumbnail. Page ADMIN/DSC permissions are checked natively at apply.'] : ['PDF only in this workflow; LinkedIn validates document structure and its 300-page limit. Office formats remain a separate file-ingestion extension.'])], async () => {
+    return this.planResult(`Upload LinkedIn ${isVideo ? 'video' : 'PDF document'} “${input.name}”`, [`+ ${file.contentType}; ${file.bytes.length} bytes; SHA-256 ${file.sha256}.`, `Owner ${isVideo ? context.video_owner : context.document_owner}${isVideo ? `; account library ${sponsoredAccountUrn(account)}` : ''}.`, 'Source bytes are immutable and rechecked at preview/apply. Native processing acceptance is separate from availability. No post, creative, campaign or delivery status is created or changed.', ...(isVideo ? ['No captions or custom thumbnail are attached by this upload. LinkedIn can generate a default thumbnail. Page ADMIN/DSC permissions are checked natively at apply.'] : ['PDF only in this workflow; LinkedIn validates document structure and its 300-page limit. Office formats remain a separate file-ingestion extension.'])], async () => {
       let resource: string | undefined, stage = 'initialize';
       try {
         if (isVideo) {
-          const initialized = await this.client.action('videos', 'initializeUpload', { initializeUploadRequest: { owner: context.video_owner, fileSizeBytes: file.bytes.length, uploadCaptions: false, uploadThumbnail: false, mediaLibraryMetadata: { associatedAccount: aurn(account), assetName: input.name } } }, z.object({ value: z.object({ video: videoUrn, uploadToken: z.string(), uploadUrlsExpireAt: z.number().int().positive(), uploadInstructions: z.array(z.object({ firstByte: z.number().int().nonnegative(), lastByte: z.number().int().nonnegative(), uploadUrl: z.string().url() })).min(1).max(128) }) }));
+          const initialized = await this.client.action('videos', 'initializeUpload', { initializeUploadRequest: { owner: context.video_owner, fileSizeBytes: file.bytes.length, uploadCaptions: false, uploadThumbnail: false, mediaLibraryMetadata: { associatedAccount: sponsoredAccountUrn(account), assetName: input.name } } }, z.object({ value: z.object({ video: videoUrn, uploadToken: z.string(), uploadUrlsExpireAt: z.number().int().positive(), uploadInstructions: z.array(z.object({ firstByte: z.number().int().nonnegative(), lastByte: z.number().int().nonnegative(), uploadUrl: z.string().url() })).min(1).max(128) }) }));
           const value = initialized.value; resource = value.video; stage = 'validate upload instructions';
           let offset = 0;
           for (const [index, part] of value.uploadInstructions.entries()) { if (part.firstByte !== offset || part.firstByte >= file.bytes.length || part.lastByte < part.firstByte || part.lastByte - part.firstByte + 1 > 4 * 1024 * 1024 || part.lastByte >= file.bytes.length && index !== value.uploadInstructions.length - 1) throw new Error('invalid native upload byte range'); this.client.validateMediaUpload(part.uploadUrl, 'video', resource); offset = Math.min(part.lastByte + 1, file.bytes.length); }
@@ -115,7 +111,7 @@ export class LinkedInMediaService {
       return { applied: true, resourceIds: [resource!], details: { status: 'UPLOAD_ACCEPTED', processing_complete: false, sha256: file.sha256, byte_length: file.bytes.length, next_tool: isVideo ? 'linkedin_get_library_video' : 'linkedin_get_document' } };
     });
   }
-  private planResult(summary: string, changes: string[], execute: Plan['execute']): Plan { return { summary, changes, coercions: [], budgetDeltas: [], notes: ['Preview is local; LinkedIn has no server dry-run for media. Uploads can remain WAITING_UPLOAD/PROCESSING or fail native processing. No request is automatically retried.'], execute }; }
+  private planResult(summary: string, changes: string[], execute: WritePlan<WriteResult>['execute']): WritePlan<WriteResult> { return { summary, changes, coercions: [], budgetDeltas: [], notes: ['Preview is local; LinkedIn has no server dry-run for media. Uploads can remain WAITING_UPLOAD/PROCESSING or fail native processing. No request is automatically retried.'], execute }; }
 }
 
 export function linkedinMediaTools(provider: LinkedInAdsProvider): AnyToolDefinition[] {

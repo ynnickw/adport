@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { renamePreview, AdportError, creativeStatusAction, operationSummary, scheduleChanges, type Creative, type MediaResolver, type MediaSource, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { renamePreview, AdportError, creativeStatusAction, operationSummary, scheduleChanges, type Creative, type MediaResolver, type MediaSource, type WriteGuard, type WriteOperation, type WritePlan, type WritePreview, type WriteResult } from '@adport/core';
 import type { z } from 'zod';
 import type { groupPayload } from './creative-tools.js';
 import type { TikTokClient } from './client.js';
@@ -10,7 +10,6 @@ type Row = Record<string, unknown>;
 type PageInfo = { total_page?: number; total_number?: number };
 interface Page { account_id: string; page: number; page_size: number }
 interface List { list?: Row[]; page_info?: PageInfo }
-interface Plan { summary: string; changes: string[]; coercions: string[]; budgetDeltas: WritePreview['budgetDeltas']; execute: () => Promise<string[] | WriteResult> }
 
 /**
  * adgroup/update is a full replacement. The v1.3 reference, read 2026-12-28, gives these settings another value when they are left out:
@@ -85,7 +84,7 @@ export class TikTokCreativeService {
     return { ...creative, image_ids: [cover] };
   }
 
-  async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
+  async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan<string[] | WriteResult>> {
     const p = op.payload;
     const coercions: string[] = [], budgetDeltas: WritePreview['budgetDeltas'] = [];
     const notes: string[] = [];
@@ -146,7 +145,6 @@ export class TikTokCreativeService {
       case 'tiktok_update_ad': {
         const [ad] = await this.owned(op.accountId, 'ad', [String(p.ad_id)]);
         if (String(ad!.adgroup_id) !== p.ad_group_id) throw new AdportError('INVALID_INPUT', 'tiktok: ad does not belong to the selected ad group');
-        await this.owned(op.accountId, 'adgroup', [String(p.ad_group_id)]);
         const { ad_group_id, ...fields } = p;
         ids = [String(p.ad_id)]; name = ad!.ad_name;
         // Without patch_update TikTok replaces the whole ad and clears what is left out, and patch_update does not take a landing page.
@@ -238,7 +236,7 @@ export class TikTokCreativeService {
   }
 
   /** Smart+ creates one ad per request, so a refusal can leave the earlier ones in place. */
-  private async createSmartPlusAds(account: string, campaign: Row, group: Row, creatives: CreativePayload[], coercions: string[], notes: string[]): Promise<Plan> {
+  private async createSmartPlusAds(account: string, campaign: Row, group: Row, creatives: CreativePayload[], coercions: string[], notes: string[]): Promise<WritePlan<string[] | WriteResult>> {
     const bodies = creatives.map((creative, index): Row => {
       if (creative.display_name) coercions.push(`creative[${index}].display_name left out: Upgraded Smart+ shows the name of the identity`);
       return { advertiser_id: account, ...adBody(creative, group) };
@@ -283,7 +281,7 @@ export class TikTokCreativeService {
     return { ...body, creative_list: [{ creative_info: { ...kept, ...(media.video_id ? { video_info: { video_id: media.video_id } } : {}), image_info: media.image_ids!.map(web_uri => ({ web_uri })) } }] };
   }
 
-  private async upload(op: WriteOperation, type: 'image' | 'video'): Promise<Plan> {
+  private async upload(op: WriteOperation, type: 'image' | 'video'): Promise<WritePlan<string[] | WriteResult>> {
     const file = await this.media.read(op.payload as unknown as MediaSource, { maxBytes: (type === 'image' ? 10 : 100) * 1024 * 1024, contentTypes: type === 'image' ? ['image/jpeg', 'image/png'] : ['video/mp4', 'video/quicktime'] });
     const signature = createHash('md5').update(file.bytes).digest('hex');
     return { summary: `Upload TikTok ${type} ${file.name} (${file.bytes.byteLength} bytes)`, changes: [`+ ${type} SHA-256=${file.sha256}; advertiser=${op.accountId}`], coercions: [], budgetDeltas: [], execute: async () => {

@@ -3,10 +3,11 @@ import { createClient } from '@supabase/supabase-js';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db, closeDbForTests } from '@/lib/db';
+import { admin, deleteTestUsers, describeDatabase } from './fixtures/supabase';
 import { createOrganization, createProject, leaveCompany, listOrganizationTeam, listProjectAccess, saveOrganizationMember, removeCompanyMember, updateProject, renameCompany, saveSetupWorkspaceNames } from '@/lib/organizations/workspaces';
 import { changeOrganizationMemberRole, listOrganizationMembers, removeOrganizationMember } from '@/lib/organizations/tenant-admin';
-import { resolveMembership, createApiKey, authenticateApiKey, upsertGoogleConnection, setOrganizationAdAccountEnabled, PostgresPendingStore, listConnections } from '@/lib/repository';
-import { stageAccountSelection } from '@/lib/connections/account-selection';
+import { resolveMembership, createApiKey, authenticateApiKey, setOrganizationAdAccountEnabled, PostgresPendingStore, listConnections } from '@/lib/repository';
+import { getConnectionRevision, stageAccountSelection } from '@/lib/connections/account-selection';
 import { getOrganizationEntitlement, applyPlanToPrincipal } from '@/lib/billing/plans';
 import { registerMcpOAuthClient, createMcpAuthorizationCode, exchangeMcpAuthorizationCode, exchangeMcpRefreshToken, authenticateMcpOAuthAccessToken, disconnectMcpOAuthGrant, listMcpOAuthGrants } from '@/lib/mcp/oauth-repository';
 import { mcpResourceUrl, pkceChallenge } from '@/lib/mcp/oauth';
@@ -17,11 +18,9 @@ import { findInviteProfiles } from '@/lib/organizations/member-profiles.server';
 import { readProfilePhoto, updateProfile } from '@/lib/auth/profile';
 import { getOnboardingState } from '@/lib/organizations/onboarding';
 import { sendMemberInvitation } from '@/lib/organizations/member-invitations';
-
-const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
+import { connectProvider } from './connect-provider';
 
 describeDatabase('company organizations and isolated projects', () => {
-  const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
   const users: string[] = [];
   const emails: string[] = [];
   const clientAvatar = 'https://avatars.githubusercontent.com/u/100';
@@ -36,6 +35,11 @@ describeDatabase('company organizations and isolated projects', () => {
   let grant: Awaited<ReturnType<typeof exchangeMcpAuthorizationCode>>;
   const verifier = 'v'.repeat(64);
   const redirectUri = 'http://127.0.0.1:45895/callback';
+  const authorization = () => ({
+    clientId: oauthClientId, clientName: 'Agency project test', redirectUri, scopes: ['tools:read' as const],
+    codeChallenge: pkceChallenge(verifier), resource: mcpResourceUrl(), state: 'agency-test',
+  });
+  const exchange = (code: string) => exchangeMcpAuthorizationCode({ clientId: oauthClientId, code, codeVerifier: verifier, redirectUri, resource: mcpResourceUrl() });
 
   beforeAll(async () => {
     for (const label of ['owner', 'client', 'outsider']) {
@@ -66,11 +70,7 @@ describeDatabase('company organizations and isolated projects', () => {
 
   afterAll(async () => {
     if (oauthClientId) await db()`delete from private.mcp_oauth_clients where client_id = ${oauthClientId}`;
-    if (users.length) {
-      await db()`delete from public.organizations where created_by in ${db()(users)} and id <> organization_group_id`;
-      await db()`delete from public.organizations where created_by in ${db()(users)}`;
-      for (const user of users) await admin.auth.admin.deleteUser(user);
-    }
+    await deleteTestUsers(users);
     await closeDbForTests();
   });
 
@@ -85,22 +85,18 @@ describeDatabase('company organizations and isolated projects', () => {
     await expect(createProject(outsider, company, 'Unauthorized project')).rejects.toThrow('owner or admin');
   });
 
-  it('uses neutral signup names and saves both first workspace names with setup progress', async () => {
+  it('uses neutral signup names and saves both first workspace names', async () => {
     expect((await listProjectAccess(owner)).find(project => project.id === company)).toMatchObject({
       name: 'General', organizationName: 'My organization',
     });
     expect((await getOnboardingState(company)).currentStep).toBe('welcome');
-    const names = { organizationName: 'Fixture Studio', projectName: 'Growth', advance: true };
+    const names = { organizationName: 'Fixture Studio', projectName: 'Growth' };
     await expect(saveSetupWorkspaceNames(outsider, company, names)).rejects.toThrow('owner or admin');
     await expect(saveSetupWorkspaceNames(owner, firstProject, names)).rejects.toThrow('Only the first project');
     await saveSetupWorkspaceNames(owner, company, names);
     expect((await listProjectAccess(owner)).find(project => project.id === company)).toMatchObject({
       name: 'Growth', organizationName: 'Fixture Studio',
     });
-    expect((await getOnboardingState(company)).currentStep).toBe('connect');
-    await db()`update public.organization_onboarding set current_step = 'agent' where organization_id = ${company}`;
-    await saveSetupWorkspaceNames(owner, company, { ...names, projectName: 'Paid media' });
-    expect((await getOnboardingState(company)).currentStep).toBe('agent');
   });
 
   it('creates a single workspace when a self-serve signup confirms its email', async () => {
@@ -228,8 +224,8 @@ describeDatabase('company organizations and isolated projects', () => {
   });
 
   it('keeps credentials, approval tokens and OAuth grants bound to a single project', async () => {
-    await upsertGoogleConnection({ organizationId: firstProject, userId: owner, refreshToken: 'local-alpha-test-token', accessibleCustomerIds: ['alpha'] });
-    await upsertGoogleConnection({ organizationId: secondProject, userId: owner, refreshToken: 'local-beta-test-token', accessibleCustomerIds: ['beta'] });
+    await connectProvider({ organizationId: firstProject, userId: owner, provider: 'google', credential: { refreshToken: 'local-alpha-test-token' } });
+    await connectProvider({ organizationId: secondProject, userId: owner, provider: 'google', credential: { refreshToken: 'local-beta-test-token' } });
     const id = randomUUID();
     const pending = new PostgresPendingStore({ organizationId: firstProject, userId: owner, scopes: [] });
     await pending.put({ id, provider: 'google', opHash: 'alpha-hash', op: { tool: 'test', provider: 'google', accountId: 'alpha', kind: 'update', payload: { status: 'PAUSED' } },
@@ -237,10 +233,8 @@ describeDatabase('company organizations and isolated projects', () => {
     expect(await new PostgresPendingStore({ organizationId: secondProject, userId: owner, scopes: [] }).get(id)).toBeUndefined();
     const oauthClient = await registerMcpOAuthClient({ clientName: 'Agency project test', redirectUris: [redirectUri], grantTypes: ['authorization_code', 'refresh_token'], responseTypes: ['code'], tokenEndpointAuthMethod: 'none' });
     oauthClientId = oauthClient.clientId;
-    const code = await createMcpAuthorizationCode({ organizationId: firstProject, userId: client, role: 'viewer', scopes: ['tools:read'] }, {
-      clientId: oauthClientId, clientName: 'Agency project test', redirectUri, scopes: ['tools:read'], codeChallenge: pkceChallenge(verifier), resource: mcpResourceUrl(), state: 'agency-test',
-    });
-    grant = await exchangeMcpAuthorizationCode({ clientId: oauthClientId, code, codeVerifier: verifier, redirectUri, resource: mcpResourceUrl() });
+    const code = await createMcpAuthorizationCode({ organizationId: firstProject, userId: client, role: 'viewer', scopes: ['tools:read'] }, authorization());
+    grant = await exchange(code);
     expect((await authenticateMcpOAuthAccessToken(grant.accessToken))?.organizationId).toBe(firstProject);
     await saveOrganizationMember({ actorUserId: owner, organizationId: company, userId: client, role: 'viewer', projectIds: [secondProject] });
     expect(await authenticateMcpOAuthAccessToken(grant.accessToken)).toBeUndefined();
@@ -255,7 +249,8 @@ describeDatabase('company organizations and isolated projects', () => {
     const selectionId = randomUUID();
     await db()`update public.connections set account_selection_id = ${selectionId} where id = ${connection!.id}`;
     try {
-      await stageAccountSelection({ principal: { organizationId: firstProject, userId: owner, role: 'owner', scopes: [] }, id: selectionId, connectionId: connection!.id, provider: 'google', accounts: [], returnPath: '/dashboard/accounts' });
+      await stageAccountSelection({ principal: { organizationId: firstProject, userId: owner, role: 'owner', scopes: [] }, id: selectionId, provider: 'google', accounts: [],
+        previous: await getConnectionRevision(firstProject, 'google'), grant: { credential: { refreshToken: 'local-alpha-test-token' }, scopes: [] }, returnPath: '/dashboard/accounts' });
       expect((await listConnections(firstProject, owner))[0]?.accountSelectionUnavailable).toBe(false);
       expect((await listConnections(firstProject, client))[0]?.accountSelectionUnavailable).toBe(true);
       await db()`update private.provider_account_selections set expires_at = now() - interval '1 minute' where id = ${selectionId}`;
@@ -290,7 +285,7 @@ describeDatabase('company organizations and isolated projects', () => {
 
   it('shows the same organization usage from each client project and excludes another business', async () => {
     const separate = await createOrganization(outsider, 'Usage other business');
-    await upsertGoogleConnection({ organizationId: separate, userId: outsider, refreshToken: 'local-usage-only', accessibleCustomerIds: ['other-business'] });
+    await connectProvider({ organizationId: separate, userId: outsider, provider: 'google', credential: { refreshToken: 'local-usage-only' } });
     const [connection] = await db()<Array<{ id: string }>>`select id from public.connections where organization_id = ${separate} and provider = 'google'`;
     await db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, enabled)
       values (${separate}, ${connection!.id}, 'google', 'other-business', 'Other business account', true)`;
@@ -338,15 +333,10 @@ describeDatabase('company organizations and isolated projects', () => {
 
   it('permanently revokes project OAuth grants on removal without affecting another project', async () => {
     await saveOrganizationMember({ actorUserId: owner, organizationId: company, userId: client, role: 'viewer', projectIds: [firstProject, secondProject] });
-    const authorization = {
-      clientId: oauthClientId, clientName: 'Agency project test', redirectUri, scopes: ['tools:read' as const],
-      codeChallenge: pkceChallenge(verifier), resource: mcpResourceUrl(), state: 'project-removal-test',
-    };
     const principal = { organizationId: firstProject, userId: client, role: 'viewer' as const, scopes: ['tools:read'] };
-    const exchange = (code: string) => exchangeMcpAuthorizationCode({ clientId: oauthClientId, code, codeVerifier: verifier, redirectUri, resource: mcpResourceUrl() });
-    const removedGrant = await exchange(await createMcpAuthorizationCode(principal, authorization));
-    const otherGrant = await exchange(await createMcpAuthorizationCode({ ...principal, organizationId: secondProject }, authorization));
-    const pendingCode = await createMcpAuthorizationCode(principal, authorization);
+    const removedGrant = await exchange(await createMcpAuthorizationCode(principal, authorization()));
+    const otherGrant = await exchange(await createMcpAuthorizationCode({ ...principal, organizationId: secondProject }, authorization()));
+    const pendingCode = await createMcpAuthorizationCode(principal, authorization());
 
     await removeOrganizationMember({ organizationId: firstProject, userId: owner, role: 'owner', scopes: [] }, client);
     expect(await authenticateMcpOAuthAccessToken(removedGrant.accessToken)).toBeUndefined();
@@ -385,19 +375,14 @@ describeDatabase('company organizations and isolated projects', () => {
     const personal = await createOrganization(client, 'Retained viewer fixture');
     const invite = () => saveOrganizationMember({ actorUserId: owner, organizationId: organization, userId: client, role: 'viewer', projectIds: [project] });
     await invite();
-    const authorization = {
-      clientId: oauthClientId, clientName: 'Departure test', redirectUri, scopes: ['tools:read' as const],
-      codeChallenge: pkceChallenge(verifier), resource: mcpResourceUrl(), state: 'organization-departure-test',
-    };
-    const exchange = (code: string) => exchangeMcpAuthorizationCode({ clientId: oauthClientId, code, codeVerifier: verifier, redirectUri, resource: mcpResourceUrl() });
     const principal = { organizationId: project, userId: client, role: 'viewer' as const, scopes: ['tools:read'] };
-    const departingProject = await exchange(await createMcpAuthorizationCode(principal, authorization));
-    const departingOrganization = await exchange(await createMcpAuthorizationCode(principal, authorization, organization));
-    const bundled = await exchange(await createMcpAuthorizationCode(principal, authorization, {
+    const departingProject = await exchange(await createMcpAuthorizationCode(principal, authorization()));
+    const departingOrganization = await exchange(await createMcpAuthorizationCode(principal, authorization(), organization));
+    const bundled = await exchange(await createMcpAuthorizationCode(principal, authorization(), {
       organizationIds: [personal, organization], selection: { profile: 'reporting', providers: null },
     }));
-    const personalGrant = await exchange(await createMcpAuthorizationCode({ ...principal, organizationId: personal }, authorization));
-    const pendingCode = await createMcpAuthorizationCode(principal, authorization);
+    const personalGrant = await exchange(await createMcpAuthorizationCode({ ...principal, organizationId: personal }, authorization()));
+    const pendingCode = await createMcpAuthorizationCode(principal, authorization());
     await expect(leaveCompany(outsider, organization)).rejects.toThrow('not a member');
     expect(await leaveCompany(client, organization)).toEqual(expect.arrayContaining([organization, project]));
     expect((await listProjectAccess(client)).map(access => access.id)).toContain(personal);
@@ -473,6 +458,9 @@ describeDatabase('company organizations and isolated projects', () => {
       expect(await projectRoles(client)).toEqual({ [alpha]: 'admin', [beta]: 'member' });
       await expect(save(outsider, client, 'member', [beta])).rejects.toThrow('Only an owner');
       await expect(save(outsider, client, 'viewer', [alpha, beta])).rejects.toThrow('Only an owner');
+      const admin = { organizationId: alpha, userId: outsider, role: 'admin' as const, scopes: [] };
+      await expect(changeOrganizationMemberRole(admin, client, 'viewer')).rejects.toThrow('Admins cannot change owners or other admins.');
+      await expect(removeOrganizationMember(admin, client)).rejects.toThrow('Admins cannot remove owners or other admins.');
       expect(await projectRoles(client)).toEqual({ [alpha]: 'admin', [beta]: 'member' });
     });
 
@@ -527,19 +515,14 @@ describeDatabase('company organizations and isolated projects', () => {
       await saveOrganizationMember({ actorUserId: owner, organizationId: organization, userId: client, role: 'member', projectIds: [alpha, beta] });
       await setRole(alpha, client, 'admin');
       const personal = await createOrganization(outsider, 'Disconnect fixture');
-      const authorization = {
-        clientId: oauthClientId, clientName: 'Disconnect test', redirectUri, scopes: ['tools:read' as const],
-        codeChallenge: pkceChallenge(verifier), resource: mcpResourceUrl(), state: 'disconnect-test',
-      };
       const viewer = { organizationId: alpha, userId: outsider, role: 'viewer' as const, scopes: ['tools:read'] };
-      const exchange = (code: string) => exchangeMcpAuthorizationCode({ clientId: oauthClientId, code, codeVerifier: verifier, redirectUri, resource: mcpResourceUrl() });
       const authorize = async (project: string, target?: Parameters<typeof createMcpAuthorizationCode>[2]) =>
-        exchange(await createMcpAuthorizationCode({ ...viewer, organizationId: project }, authorization, target));
+        exchange(await createMcpAuthorizationCode({ ...viewer, organizationId: project }, authorization(), target));
       const single = await authorize(alpha);
       const sibling = await authorize(beta);
       const wide = await authorize(alpha, organization);
       const bundled = await authorize(alpha, { organizationIds: [personal, organization], selection: { profile: 'reporting', providers: null } });
-      const pendingCode = await createMcpAuthorizationCode(viewer, authorization);
+      const pendingCode = await createMcpAuthorizationCode(viewer, authorization());
       const bundledGrant = (await listMcpOAuthGrants(alpha, outsider)).find(grant => grant.organizationGrantId && grant.userId === outsider && grant.status === 'active')!;
       expect(bundledGrant.userName).toBe('Agency fixture outsider');
       const connection = { clientId: oauthClientId, userId: outsider, resource: mcpResourceUrl(), organizationGroupId: null as string | null, organizationGrantId: null as string | null };

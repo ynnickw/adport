@@ -5,11 +5,10 @@ import SelectAccountsPage from '@/app/account-selection/page';
 import { POST } from '@/app/api/account-selection/route';
 import { OAUTH_PROVIDERS } from '@/lib/types';
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn(), inventory: vi.fn(), session: vi.fn(), tenant: vi.fn(), entitlement: vi.fn() }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn(), session: vi.fn(), tenant: vi.fn(), entitlement: vi.fn() }));
 vi.mock('@/lib/billing/plans', async original => ({ ...await original<typeof import('@/lib/billing/plans')>(), getOrganizationEntitlement: mocks.entitlement }));
 vi.mock('next/navigation', () => ({ redirect: (path: string) => { throw new Error('REDIRECT:' + path); }, useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }) }));
 vi.mock('@/lib/connections/account-selection', () => ({ getAccountSelection: mocks.get, saveAccountSelection: mocks.save }));
-vi.mock('@/lib/repository', () => ({ listOrganizationAdAccounts: mocks.inventory }));
 vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.session }));
 vi.mock('@/lib/auth/dashboard-tenant', () => ({ requireDashboardTenant: mocks.tenant, canAdminister: (tenant: { role: string }) => ['owner', 'admin'].includes(tenant.role) }));
 
@@ -19,9 +18,9 @@ const tenant = { organizationId, userId: 'user', organizationName: 'Fixture', ro
 const request = (body: unknown) => new Request('https://app.adport.test/api/account-selection', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.tenant.mockResolvedValue(tenant); mocks.session.mockResolvedValue({ ...tenant, scopes: [] }); mocks.inventory.mockResolvedValue([]);
+  mocks.tenant.mockResolvedValue(tenant); mocks.session.mockResolvedValue({ ...tenant, scopes: [] });
   mocks.get.mockResolvedValue({ id: selectionId, provider: 'google', returnPath: '/dashboard/accounts?select_provider=google', accounts: [{ provider: 'google', id: 'a', name: 'Candidate account' }] });
-  mocks.save.mockResolvedValue({ count: 1, returnPath: '/dashboard/accounts?accounts_saved=google' });
+  mocks.save.mockResolvedValue({ count: 1, returnPath: '/dashboard/accounts?select_provider=google' });
   mocks.entitlement.mockResolvedValue({ plan: { id: 'free', name: 'Free', maxActiveAccounts: 3 } });
 });
 

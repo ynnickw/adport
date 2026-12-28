@@ -1,20 +1,10 @@
 'use client';
 
-import { PiArrowUpRight, PiCheck } from 'react-icons/pi';
-import { Button, Disclosure } from '@/components/ui/controls';
-import { CopyButton } from '@/components/ui/copy-button';
-import { useState } from 'react';
 import { SiClaude, SiCursor, SiModelcontextprotocol } from 'react-icons/si';
 import { matchesAssistant } from '@/lib/assistants/assistant-client';
 
-import { AGENT_SETUPS, cursorInstallUrl, type AgentSetup } from '@/lib/assistants/agent-setups.mjs';
+import { AGENT_SETUPS, type AgentSetup } from '@/lib/assistants/agent-setups.mjs';
 export { AGENT_SETUPS, cursorInstallUrl } from '@/lib/assistants/agent-setups.mjs';
-
-export const STARTER_PROMPTS = [
-  { label: 'Performance', text: 'Use Adport to summarize my ad performance over the last 7 days. Show spend, conversions, and the biggest change to investigate. Do not make any changes.' },
-  { label: 'Find wasted spend', text: 'Use Adport to find where my ad budget may be wasted. Explain the evidence and suggest what to review first. Do not make any changes.' },
-  { label: 'Audit my accounts', text: 'Run an Adport audit of my enabled ad accounts. Explain the most important findings and recommended next steps. Do not apply any changes.' },
-];
 
 function OpenAiLogo() {
   return (
@@ -38,41 +28,4 @@ export function assistantSetup(name: string, clientUri?: string | null) {
 export function AgentIdentityLogo({ name, clientUri }: { name: string; clientUri?: string | null }) {
   const provider = assistantSetup(name, clientUri)?.provider ?? 'mcp';
   return <span className={`agent-logo ${provider}`} aria-hidden="true"><AgentLogo provider={provider} /></span>;
-}
-
-export function AgentSetupGuide({ baseUrl, projectName, initialSelectedId, onSelectionChange, canCheckConnection = false, hasConnections = false, variant = 'default' }: { baseUrl: string; projectName?: string; initialSelectedId?: string; onSelectionChange?: (id: string) => void; canCheckConnection?: boolean; hasConnections?: boolean; variant?: 'default' | 'onboarding' }) {
-  const [selectedId, setSelectedId] = useState(initialSelectedId ?? AGENT_SETUPS[0]!.id);
-  const [promptIndex, setPromptIndex] = useState(0);
-  const selected = AGENT_SETUPS.find(setup => setup.id === selectedId) ?? AGENT_SETUPS[0]!;
-  const command = selected.command(baseUrl);
-  const isCommand = selected.id === 'codex' || selected.id === 'claude-code';
-  const prompt = STARTER_PROMPTS[promptIndex]!;
-  const instructionId = `assistant-instructions-${variant}`;
-
-  return <section className={'card assistant-setup' + (variant === 'onboarding' ? ' onboarding-agent-setup' : '')} aria-label="Connect an AI assistant">
-    <div className="card-head"><div><h2>{hasConnections ? 'Connect another assistant' : 'Which assistant do you use?'}</h2><p className="card-kicker">Connect with your Adport login. No API key needed.</p></div></div>
-    <div className="assistant-picker" role="group" aria-label="Choose an assistant">{AGENT_SETUPS.map(setup => <Button className="assistant-choice" data-active={setup.id === selected.id} key={setup.id} type="button" onClick={() => { setSelectedId(setup.id); onSelectionChange?.(setup.id); }} aria-pressed={setup.id === selected.id} aria-controls={instructionId}>
-      <span className={`agent-logo ${setup.provider}`}><AgentLogo provider={setup.provider} /></span><span><strong>{setup.id === 'mcp' ? 'Other assistant' : setup.name}</strong><small>{setup.label}</small></span><span className="assistant-choice-check" aria-hidden="true">{setup.id === selected.id ? <PiCheck /> : null}</span>
-    </Button>)}</div>
-    <div className="assistant-guide" id={instructionId}>
-      <div className="assistant-instructions" key={selected.id}>
-        <div className="assistant-guide-title"><span className={`agent-logo large ${selected.provider}`}><AgentLogo provider={selected.provider} /></span><h3>{selected.id === 'mcp' ? 'Connect your assistant' : `Connect ${selected.name}`}</h3><a href={selected.docsUrl} target="_blank" rel="noreferrer">Official guide <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a></div>
-        <ol className="assistant-steps">
-          <li><span className="assistant-step-number" aria-hidden="true">1</span><div><h4>{isCommand ? 'Add Adport' : selected.id === 'cursor' ? 'Add Adport to Cursor' : 'Add the Adport connection'}</h4><p>{selected.instructions}</p>
-            {selected.open ? <a className="button small" href={selected.open.href} target="_blank" rel="noreferrer">{selected.open.label} <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a> : null}
-            {selected.id === 'cursor' ? <><a className="button small" href={cursorInstallUrl(baseUrl)}>Add to Cursor <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a><Disclosure label="Install manually instead"><p>Add this to ~/.cursor/mcp.json.</p><div className="assistant-code"><pre><code>{command}</code></pre><CopyButton value={command} label="Copy Cursor configuration" /></div></Disclosure></> : <div className={'assistant-code' + (isCommand ? ' is-command' : '')}><span>{isCommand ? 'Terminal' : 'Server URL'}</span><pre><code>{command}</code></pre><CopyButton value={command} label={isCommand ? `Copy ${selected.name} setup` : 'Copy server URL'} /></div>}
-          </div></li>
-          <li><span className="assistant-step-number" aria-hidden="true">2</span><div><h4>Sign in and choose workspace access</h4><p>{selected.nextStep} Choose one project or select the organizations you want this assistant to access.</p><div className="assistant-project"><span>Current project</span><strong>{projectName ?? 'Your current Adport project'}</strong></div>
-            {selected.id === 'codex' ? <div className="assistant-code is-command"><pre><code>codex mcp login adport</code></pre><CopyButton value="codex mcp login adport" label="Copy sign-in command" /></div> : null}
-          </div></li>
-        </ol>
-      </div>
-      <aside className="assistant-first-answer"><span className="plan-kicker">3 · Get your first answer</span><h3>Put your ad data to work.</h3><p>Open a conversation in {selected.id === 'mcp' ? 'your assistant' : selected.name}, then try one of these.</p>
-        <div className="assistant-prompt-options" role="group" aria-label="Choose a first question">{STARTER_PROMPTS.map((item, index) => <Button type="button" key={item.label} aria-pressed={index === promptIndex} onClick={() => setPromptIndex(index)}>{item.label}</Button>)}</div>
-        <blockquote>{prompt.text}</blockquote><CopyButton key={promptIndex} value={prompt.text} label="Copy first prompt" />
-        <p className="assistant-confirmation">{variant === 'onboarding' || !canCheckConnection ? 'Once connected, your assistant can use the accounts you enabled for this project.' : <>After trying your prompt, <a href="#connected-assistants">refresh connection status</a> to see when Adport was last used.</>}</p>
-      </aside>
-    </div>
-    <div className="assistant-footer"><p>Every ad change starts with a preview for you to approve. Connecting an assistant won’t change your campaigns.</p></div>
-  </section>;
 }

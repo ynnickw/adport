@@ -1,10 +1,9 @@
-import { createHash } from 'node:crypto';
-import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteGuard, type WriteOperation } from '@adport/core';
+import { AdportError, canonicalHash as digest, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteGuard, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
-import { MicrosoftNativeService, microsoftId as id, microsoftNativeId as nativeId, microsoftRows as rows, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
+import { MicrosoftNativeService, microsoftHash as hash, microsoftId as id, microsoftNativeId as nativeId, microsoftRows as rows, microsoftWireDate as nativeDate, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
 import type { MicrosoftAdsProvider } from './provider.js';
 
-const hash = z.string().regex(/^[a-f0-9]{64}$/), name = z.string().min(1).max(128).refine(value => value.trim().length > 0, 'Name cannot be blank');
+const name = z.string().min(1).max(128).refine(value => value.trim().length > 0, 'Name cannot be blank');
 const date = z.iso.date(), split = z.number().int().min(1).max(99);
 const create = z.object({ base_campaign_id: id, expected_base_context_hash: hash, name, start_date: date, end_date: date.optional(), traffic_split_percent: split, experiment_type: z.enum(['TrafficBased', 'CookieBased']).default('TrafficBased') }).refine(value => !value.end_date || value.start_date <= value.end_date, 'End date must be on or after start date');
 const reference = z.object({ experiment_id: id, expected_snapshot_hash: hash });
@@ -14,10 +13,7 @@ const notes = ['Microsoft copies eligible base-campaign settings and child entit
 const contextSchema = z.object({ account_id: id, base_campaign: z.record(z.string(), z.unknown()), active_experiments: z.array(z.record(z.string(), z.unknown())), currency: z.string().optional(), snapshot_hash: hash });
 const viewSchema = z.object({ account_id: id, experiment: z.record(z.string(), z.unknown()), base_context: contextSchema, experiment_campaign: z.record(z.string(), z.unknown()).optional(), snapshot_hash: hash, notes: z.array(z.string()) });
 type Context = z.infer<typeof contextSchema>;
-function canonical(value: unknown): unknown { return Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => [key, canonical(value)])) : value; }
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
 const optionalId = (value: unknown) => value === null || value === undefined || value === '0' || value === 0 ? undefined : nativeId(value);
-function nativeDate(value: string): Row { const [Year, Month, Day] = value.split('-').map(Number); return { Day, Month, Year }; }
 function calendarDate(value: unknown): string | undefined {
   if (value === undefined || value === null) return undefined;
   const row = z.object({ Year: z.number().int(), Month: z.number().int(), Day: z.number().int() }).parse(value);

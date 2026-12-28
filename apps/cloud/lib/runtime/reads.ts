@@ -1,6 +1,5 @@
 import 'server-only';
-import { canonicalAccountId } from '../connections/account-scope';
-import type { Account, ReportRow, DatePreset, DateRange } from '@adport/core';
+import { canonicalAccountId, type DatePreset, type DateRange, type ReportRow } from '@adport/core';
 import { createTenantRuntime } from './runtime';
 import { listConnections } from '../repository';
 import { describeProviderError } from '../connections/provider-errors';
@@ -22,22 +21,6 @@ function message(error: unknown, provider?: string): string {
 
 function warnings(errors: Array<{ provider: string; message: string }>): ProviderReadWarning[] {
   return errors.map((error) => ({ provider: error.provider, message: describeProviderError(new Error(error.message), error.provider) }));
-}
-
-/** Server-side account inventory across connected providers, via the shared registry. */
-export async function readAccounts(principal: TenantPrincipal): Promise<ReadResult<Account[]>> {
-  const connected = await hasConnectedProvider(principal.organizationId);
-  if (!connected) return { ok: true, data: [], connected, warnings: [] };
-  try {
-    const runtime = await createTenantRuntime(principal);
-    const result = await runtime.registry.call('accounts_list', { continue_on_error: true }, runtime.ctx) as {
-      accounts: Account[]; errors: Array<{ provider: string; message: string }>;
-    };
-    result.errors.forEach((error) => message(new Error(error.message), error.provider));
-    return { ok: true, data: result.accounts, connected, warnings: warnings(result.errors) };
-  } catch (error) {
-    return { ok: false, error: message(error), connected, warnings: [] };
-  }
 }
 
 /** Server-side campaign report across connected providers, via the shared registry. */

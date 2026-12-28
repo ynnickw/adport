@@ -1,12 +1,8 @@
-import { createHash } from 'node:crypto';
-import { AdportError, hostedFeedUrl, type WriteOperation, type WritePreview, type ReviewField } from '@adport/core';
+import { AdportError, canonicalHash as digest, canonicalJson as canonical, hostedFeedUrl, type WriteOperation, type ReviewField, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import type { TikTokClient } from './client.js';
-import { catalogId, catalogInput } from './catalog-schema.js';
+import { catalogHash, catalogId, catalogInput, count, nativeId } from './catalog-schema.js';
 
-const hash = z.string().regex(/^[a-f0-9]{64}$/);
-const nativeId = z.union([catalogId, z.number().int().positive().safe()]).transform(String);
-const count = z.number().int().nonnegative().safe();
 const nativeTime = z.string().max(40).regex(/^[0-9TZ :.+-]*$/);
 const mode = z.enum(['INCREMENTAL', 'OVERWRITE', 'SUPPLEMENT']);
 const interval = z.enum(['HOURLY', 'DAILY', 'MONTHLY']);
@@ -30,17 +26,17 @@ export const catalogFeedList = catalogInput.extend({ feed_id: catalogId.optional
 export const catalogFeedLog = selected;
 export const catalogFeedCreate = payload.extend({
   feed_name: z.string().trim().min(1).max(256), update_mode: z.enum(['INCREMENTAL', 'OVERWRITE']), feed_type: z.enum(['DATA_FEED', 'COUNTRY_FEED']).optional(),
-  schedule_param: schedule.optional(), expected_catalog_hash: hash, acknowledge_shared_effects: z.literal(true), acknowledge_automatic_processing: z.literal(true),
+  schedule_param: schedule.optional(), expected_catalog_hash: catalogHash, acknowledge_shared_effects: z.literal(true), acknowledge_automatic_processing: z.literal(true),
 }).strict();
 export const catalogFeedUpdate = payload.extend({
-  feed_id: catalogId, update_mode: mode, schedule_param: schedule.optional(), expected_configuration_hash: hash,
+  feed_id: catalogId, update_mode: mode, schedule_param: schedule.optional(), expected_configuration_hash: catalogHash,
   acknowledge_shared_effects: z.literal(true), acknowledge_automatic_processing: z.literal(true),
 }).strict();
 const hostedSchedule = schedule.safeExtend({ source: z.strictObject({ uri: hostedFeedUrl }) });
 export const hostedCatalogFeedCreate = catalogFeedCreate.extend({ schedule_param: hostedSchedule.optional() });
 export const hostedCatalogFeedUpdate = catalogFeedUpdate.extend({ schedule_param: hostedSchedule.optional() });
-export const catalogFeedSwitch = payload.extend({ feed_id: catalogId, status: z.enum(['ON', 'OFF']), expected_configuration_hash: hash, acknowledge_shared_effects: z.literal(true), acknowledge_automatic_processing: z.literal(true) }).strict();
-export const catalogFeedDelete = payload.extend({ feed_id: catalogId, expected_configuration_hash: hash, acknowledge_shared_effects: z.literal(true) }).strict();
+export const catalogFeedSwitch = payload.extend({ feed_id: catalogId, status: z.enum(['ON', 'OFF']), expected_configuration_hash: catalogHash, acknowledge_shared_effects: z.literal(true), acknowledge_automatic_processing: z.literal(true) }).strict();
+export const catalogFeedDelete = payload.extend({ feed_id: catalogId, expected_configuration_hash: catalogHash, acknowledge_shared_effects: z.literal(true) }).strict();
 
 const nativeSchedule = z.looseObject({
   uri: z.string().nullable().optional(), update_mode: mode.nullable().optional(), timezone: z.string().nullable().optional(), interval_type: interval.nullable().optional(),
@@ -54,9 +50,6 @@ const feed = z.looseObject({
 type Feed = z.infer<typeof feed>;
 type Selection = z.infer<typeof catalogInput>;
 type Parent = { configuration_hash: string; catalog_conf: Record<string, unknown> };
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<string[]> };
-const canonical = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
-const digest = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex');
 const origin = (value: unknown) => { try { const uri = new URL(String(value));return `${uri.protocol}//${uri.host}`; } catch { return 'Not reported'; } };
 const scheduleConfig = (value: Feed['last_update_param']) => ({ uri: value?.uri ?? null, update_mode: value?.update_mode ?? null, timezone: value?.timezone ?? null, interval_type: value?.interval_type ?? null, interval_count: value?.interval_count ?? null, hour: value?.hour ?? null, minute: value?.minute ?? null, day_of_month: value?.interval_type === 'MONTHLY' ? value.day_of_month ?? null : null });
 const config = (value: Feed) => ({ feed_id: value.feed_id, feed_name: value.feed_name, feed_type: value.feed_type ?? null, status: value.status ?? null, region_codes: value.region_codes ?? [], override_fields: value.override_fields ?? [], schedule: scheduleConfig(value.last_update_param) });
@@ -109,7 +102,7 @@ export class TikTokCatalogFeeds {
     const rows = (await this.native(scope, input.feed_id)).sort((a, b) => a.feed_id.localeCompare(b.feed_id)), snapshot = digest({ ...scope, feed_id: input.feed_id, page_size: input.page_size, feeds: rows.map(config) });let offset = 0;
     if (input.cursor) {
       let cursor;
-      try { cursor = z.object({ offset: count.max(4999), snapshot: hash }).strict().parse(JSON.parse(Buffer.from(input.cursor, 'base64url').toString('utf8'))); } catch { throw new AdportError('INVALID_INPUT', 'Invalid feed cursor. Refresh the first page.'); }
+      try { cursor = z.object({ offset: count.max(4999), snapshot: catalogHash }).strict().parse(JSON.parse(Buffer.from(input.cursor, 'base64url').toString('utf8'))); } catch { throw new AdportError('INVALID_INPUT', 'Invalid feed cursor. Refresh the first page.'); }
       if (cursor.snapshot !== snapshot || cursor.offset === 0 || cursor.offset >= rows.length || cursor.offset % input.page_size !== 0) throw new AdportError('INVALID_INPUT', 'Feed configuration or selection changed. Refresh the first page.');offset = cursor.offset;
     }
     const feeds = rows.slice(offset, offset + input.page_size).map(row => publicFeed(scope, row)), more = offset + feeds.length < rows.length;
@@ -125,7 +118,7 @@ export class TikTokCatalogFeeds {
     const logs = parsed.data.feed_logs.map(row => ({ ...(row.update_status ?? row.last_update_status!), ...(row.update_time ?? row.last_update_time!) }));
     return { feed_id: input.feed_id, logs, records: logs.map((row, index) => ({ id: `${input.feed_id}:${index}:${digest(row)}`, name: row.start_time || `Feed operation ${index + 1}`, status: row.process_status, added: row.add_count, updated: row.update_count, removed: row.remove_count, errors: row.error_count, warnings: row.warn_count, completed_at: row.end_time })), complete: true, truncated: false, history_scope: 'latest_10_operations_only', more_history_available: null, notes: ['This endpoint returns up to the latest 10 feed operations, not full history. Native SUCCESS and product counts do not establish ad delivery eligibility.'] };
   }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan> {
     const kinds: Record<string, string> = { tiktok_create_catalog_feed: 'create', tiktok_update_catalog_feed: 'update', tiktok_set_catalog_feed_schedule_status: 'update', tiktok_delete_catalog_feed: 'remove' };
     if (op.provider !== 'tiktok' || !Object.hasOwn(kinds, op.tool) || op.kind !== kinds[op.tool]) throw new AdportError('INVALID_INPUT', 'TikTok feed operation/provider kind mismatch.');
     const create = op.tool === 'tiktok_create_catalog_feed', input = create ? catalogFeedCreate.parse(op.payload) : op.tool === 'tiktok_update_catalog_feed' ? catalogFeedUpdate.parse(op.payload) : op.tool === 'tiktok_set_catalog_feed_schedule_status' ? catalogFeedSwitch.parse(op.payload) : catalogFeedDelete.parse(op.payload);

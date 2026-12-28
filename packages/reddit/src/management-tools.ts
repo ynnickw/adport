@@ -1,4 +1,4 @@
-import { defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/core';
+import { defineTool, guardedWriteTool, landingUrl, type AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
 import { targeting } from './creative-tools.js';
 import type { RedditAdsProvider } from './provider.js';
@@ -15,7 +15,7 @@ export const audienceUsers = z.object({ audience_id: id, action_type: z.enum(['A
 export const savedTargeting = targeting.omit({ locations: true });
 export const createSaved = z.object({ name, targeting: savedTargeting });
 export const updateSaved = z.object({ saved_audience_id: id, name: name.optional(), targeting: savedTargeting.optional() }).refine(v => v.name !== undefined || v.targeting !== undefined, 'Provide audience changes');
-const href = z.string().url().max(4096).refine(value => { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password; }, 'Use an HTTP(S) URL without embedded credentials');
+const href = landingUrl.max(4096);
 const text = z.string().min(1).max(2000), amount = z.number().finite().nonnegative();
 export const conversionEvent = z.object({
   event_at: z.number().int().positive().safe().describe('Unix epoch milliseconds'), action_source: z.enum(['WEBSITE', 'APP', 'OTHER', 'PHYSICAL_STORE']),

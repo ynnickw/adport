@@ -1,12 +1,17 @@
 import { runInNewContext } from 'node:vm';
-import { expect } from 'vitest';
-import { ADPORT_UI_HTML, ADPORT_UI_URI, structuredResult, type AdportView } from '../src/ui/index.js';
+import { InMemoryTransport, type Client } from '@modelcontextprotocol/client';
+import { JSDOM } from 'jsdom';
+import { onTestFinished, vi, type Mock } from 'vitest';
+import type { createMcpServer } from '../src/index.js';
+import { ADPORT_UI_HTML, structuredResult, type AdportView } from '../src/ui/index.js';
+import { testClient } from './test-client.js';
 
-/** Every change must stay reviewable in a card. Which reads have one is covered
- * for the whole registry in widget-coverage.test.ts. */
-export function expectChangeCard(tool: { annotations?: { readOnlyHint?: boolean }; _meta?: Record<string, unknown> } | undefined) {
-  expect(tool).toBeDefined();
-  if (!tool!.annotations?.readOnlyHint) expect(tool!._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI);
+/** An SDK client connected to the server in memory. Both close when the test ends. */
+export async function connect(server: ReturnType<typeof createMcpServer>, client: Client = testClient('test-client')) {
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  onTestFinished(async () => { await client.close(); await server.close(); });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  return client;
 }
 
 /** The widget's inline script, from its first `<script>` to its last `</script>`
@@ -25,6 +30,7 @@ export function widget(initialGlobals?: Record<string, unknown>) {
   const buttons: Array<{ dataset: { group: string }; click: () => void }> = [];
   const approvals: Array<{ click: () => void; fire: (name: string, event?: Record<string, unknown>) => void }> = [];
   const metrics: Array<{ dataset: { metric: string }; click: () => void }> = [];
+  const planningButtons: Array<{ dataset: { planningPage: string }; disabled: boolean; click: () => void }> = [];
   let html = '';
   let renders = 0;
   const details = { open: false };
@@ -33,6 +39,14 @@ export function widget(initialGlobals?: Record<string, unknown>) {
     set innerHTML(value: string) { html = value; renders++; details.open = false; },
     querySelector: (selector: string) => selector === 'details' && html.includes('<details') ? details : null,
     querySelectorAll: (selector: string) => {
+      if (selector === '[data-planning-page]') {
+        planningButtons.length = 0;
+        return [...app.innerHTML.matchAll(/<button[^>]*data-planning-page="(previous|next)"([^>]*)>/g)].map((match) => {
+          const button = { dataset: { planningPage: match[1]! }, disabled: match[2]!.includes('disabled'), click: () => {}, addEventListener: (_: string, fn: () => void) => { button.click = fn; } };
+          planningButtons.push(button);
+          return button;
+        });
+      }
       if (selector === '[data-metric]') {
         metrics.length = 0;
         return [...app.innerHTML.matchAll(/data-metric="([a-z]+)"/g)].map((match) => {
@@ -74,10 +88,36 @@ export function widget(initialGlobals?: Record<string, unknown>) {
   });
   const message = (data: unknown, source: unknown = parent) => listeners.get('message')?.({ data, source });
   return {
-    app, buttons, metrics, approvals, root, sent, message, details,
+    app, buttons, metrics, planningButtons, approvals, root, sent, message, details,
     globals: (globals: Record<string, unknown>) => listeners.get('openai:set_globals')?.({ detail: { globals } }),
     elapse: (ms = 30000) => { now += ms; for (const [id, timer] of [...timers]) { if (timer.due <= now && timers.delete(id)) timer.fn(); } },
     renderCount: () => renders,
     render: (view: AdportView, data: unknown, tool: string = view) => message({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: structuredResult(tool, view, data) } }),
   };
+}
+
+/** Opens the shipped card in a simulated ChatGPT or MCP host and closes it when the test ends.
+ * `notifications` collects the operation outcomes the card reports to the model. */
+export function openCard(result?: unknown, callTool: Mock<(...args: any[]) => any> = vi.fn(), bridge: 'openai' | 'mcp' = 'openai', notifications: Record<string, any>[] = []) {
+  const dom = new JSDOM(ADPORT_UI_HTML, {
+    runScripts: 'dangerously',
+    url: 'https://widget.example',
+    beforeParse(window) {
+      if (bridge !== 'openai') return;
+      const setWidgetState = (state: any) => { notifications.push(state.lastOperation); };
+      Object.defineProperty(window, 'openai', { value: { callTool, setWidgetState } });
+    },
+  });
+  onTestFinished(() => dom.window.close());
+  const send = (data: Record<string, unknown>) => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', ...data } }));
+  if (bridge === 'mcp') {
+    vi.spyOn(dom.window.parent, 'postMessage').mockImplementation(({ id, method, params }) => {
+      if (method === 'tools/call') void callTool(params.name, params.arguments).then((value: unknown) => send({ id, result: value }));
+      const operation = method === 'ui/update-model-context' && params.structuredContent?.adport_operation;
+      if (operation) notifications.push(operation);
+    });
+  }
+  const notify = (params: unknown) => send({ method: 'ui/notifications/tool-result', params });
+  if (result) notify(result);
+  return { dom, document: dom.window.document, callTool, notify };
 }

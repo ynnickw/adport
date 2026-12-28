@@ -155,18 +155,7 @@ export function pkceChallenge(verifier: string): string {
   return createHash('sha256').update(verifier).digest('base64url');
 }
 
-interface AccessTokenClaims {
-  iss: string;
-  sub: string;
-  aud: string;
-  exp: number;
-  iat: number;
-  jti: string;
-  client_id: string;
-  organization_id: string | null;
-  organization_grant_id?: string;
-  scope: string;
-}
+type AccessTokenClaims = ReturnType<typeof verifyAccessTokenSignature>;
 
 function encodePart(value: unknown): string {
   return Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -179,7 +168,7 @@ export function signAccessToken(claims: Omit<AccessTokenClaims, 'iss'>): string 
   return `${header}.${payload}.${signature}`;
 }
 
-export function verifyAccessTokenSignature(token: string): AccessTokenClaims {
+export function verifyAccessTokenSignature(token: string) {
   const [headerRaw, payloadRaw, signatureRaw, extra] = token.split('.');
   if (!headerRaw || !payloadRaw || !signatureRaw || extra) throw new Error('Malformed access token.');
   const expected = createHmac('sha256', signingKey()).update(`${headerRaw}.${payloadRaw}`).digest();

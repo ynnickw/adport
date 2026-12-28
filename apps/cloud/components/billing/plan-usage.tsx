@@ -25,31 +25,23 @@ export function SidebarPlanUsage({ plan, usage }: { plan: PlanDefinition; usage:
   </Link>;
 }
 
+function UsageRow({ label, used, limit, href, link }: { label: string; used: number; limit: number | null; href?: string; link: string }) {
+  return <li className="settings-row usage-row">
+    <strong>{label}</strong>
+    <div className="usage-row-value"><span>{allowance(used, limit)}</span>{limit !== null ? <UsageBar used={used} limit={limit} /> : null}</div>
+    {href ? <Link className="link-button settings-link" href={href}>{link}</Link> : null}
+  </li>;
+}
+
 export function PlanUsage({ plan, usage, organizationName, canManage, projectUsage, currentProjectId }: { plan: PlanDefinition; usage: OrganizationUsage; organizationName: string; canManage: boolean; projectUsage?: Array<{ id: string; name: string; enabledAccounts: number }>; currentProjectId?: string }) {
   return <section className="settings-section plan-usage" id="usage" aria-labelledby="plan-usage-heading">
     <div className="settings-section-head"><h2 id="plan-usage-heading">Usage <InfoTooltip label="About organization usage">Allowances are shared across every project in {organizationName}. Each enabled ad account in a project uses one account slot. Analytics and tracking connections do not use ad-account slots. Owners, admins, and editing members use team seats. Read-only viewers are free. Paused alerts and report schedules do not count.</InfoTooltip></h2></div>
     {plan.id === 'free' && plan.maxActiveAccounts !== catalog.free.maxActiveAccounts ? <p className="settings-note">Your original Free plan keeps three reporting slots. The two earliest imported active ad accounts also support changes.</p> : null}
     <ul className="settings-list">
-      <li className="settings-row usage-row">
-        <strong>Enabled ad accounts</strong>
-        <div className="usage-row-value"><span>{allowance(usage.enabledAccounts, plan.maxActiveAccounts)}</span>{plan.maxActiveAccounts !== null ? <UsageBar used={usage.enabledAccounts} limit={plan.maxActiveAccounts} /> : null}</div>
-        <Link className="link-button settings-link" href="/dashboard/accounts">Manage accounts</Link>
-      </li>
-      <li className="settings-row usage-row">
-        <strong>Team seats</strong>
-        <div className="usage-row-value"><span>{allowance(usage.editingMembers, plan.maxMembers)}</span>{plan.maxMembers !== null ? <UsageBar used={usage.editingMembers} limit={plan.maxMembers} /> : null}</div>
-        {canManage ? <Link className="link-button settings-link" href="/dashboard/organization">Manage team</Link> : null}
-      </li>
-      <li className="settings-row usage-row">
-        <strong>Active alerts</strong>
-        <div className="usage-row-value"><span>{allowance(usage.alerts, plan.maxAlerts)}</span>{plan.maxAlerts !== null ? <UsageBar used={usage.alerts} limit={plan.maxAlerts} /> : null}</div>
-        <Link className="link-button settings-link" href="/dashboard/alerts">Manage alerts</Link>
-      </li>
-      <li className="settings-row usage-row">
-        <strong>Active scheduled reports</strong>
-        <div className="usage-row-value"><span>{allowance(usage.scheduledReports, plan.maxScheduledReports)}</span>{plan.maxScheduledReports !== null ? <UsageBar used={usage.scheduledReports} limit={plan.maxScheduledReports} /> : null}</div>
-        <Link className="link-button settings-link" href="/dashboard/alerts#scheduled-reports">Manage reports</Link>
-      </li>
+      <UsageRow label="Enabled ad accounts" used={usage.enabledAccounts} limit={plan.maxActiveAccounts} href="/dashboard/accounts" link="Manage accounts" />
+      <UsageRow label="Team seats" used={usage.editingMembers} limit={plan.maxMembers} href={canManage ? '/dashboard/organization' : undefined} link="Manage team" />
+      <UsageRow label="Active alerts" used={usage.alerts} limit={plan.maxAlerts} href="/dashboard/alerts" link="Manage alerts" />
+      <UsageRow label="Active scheduled reports" used={usage.scheduledReports} limit={plan.maxScheduledReports} href="/dashboard/alerts#scheduled-reports" link="Manage reports" />
       <li className="settings-row usage-row">
         <strong>Projects</strong>
         <div className="usage-row-value">{allowance(usage.projects, null)}</div>

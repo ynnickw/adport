@@ -1,13 +1,13 @@
 import { z } from 'zod';
-import { AdportError, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, asRecord as localObject, canonicalHash as localHash, canonicalJson as localCanonical, type WriteOperation } from '@adport/core';
 import type { PinterestAdsClient } from './client.js';
+import type { PinterestPlan } from './schemas.js';
 import type { PinterestCatalogService } from './catalogs.js';
 import { groupHash } from './product-group-schemas.js';
-import { catalogReadFailure, localBound, localCanonical, localFailure, localHash, localObject, localScope, localStoreContext, localStoreCreate, localStoreDelete, localStoreList, localStoreUpdate, nativeLocalStore, publicLocal, type LocalRow, type LocalScope } from './local-catalog-schemas.js';
+import { catalogReadFailure, localBound, localFailure, localScope, localStoreContext, localStoreCreate, localStoreDelete, localStoreList, localStoreUpdate, nativeLocalStore, publicLocal, type LocalRow, type LocalScope } from './local-catalog-schemas.js';
 
 type Store = z.infer<typeof nativeLocalStore>;
 type Action = z.infer<typeof localStoreContext>['action'];
-type Plan = Omit<WritePreview,'serverValidated'> & { execute(): Promise<string[]>;resultDetails?():unknown;resultWarnings?():string[] };
 const storeValue = (value: Store) => Object.fromEntries(Object.entries(value).filter(([key]) => !['created_at','updated_at'].includes(key)));
 const storeNotes = ['Local store metadata can affect local inventory and ads using the catalog. No campaign, budget or bid is changed.', 'Current ownership and configuration are rechecked before apply, without a native atomic conditional write. No mutation is replayed after partial, failed or uncertain outcomes.', 'Native store-code changes do not establish that existing inventory was migrated. Native deletion has no exposed restore endpoint.'];
 
@@ -43,7 +43,7 @@ export class PinterestLocalStores {
     return {...parent,action,current,occupied_ids:inventory?.map(row=>row.id)??[],context_hash:localHash({selection,owner:parent.owner,catalog:{id:parent.catalog.id,name:parent.catalog.name,type:parent.catalog.catalog_type},action,current:current.map(storeValue).sort((a,b)=>String(a.id).localeCompare(String(b.id))),...(inventory?{codes:inventory.map(row=>({id:row.id,code:row.store_code})).sort((a,b)=>a.id.localeCompare(b.id))}: {})}),records:current.map(row=>({...row,...publicLocal(row) as LocalRow,snapshot_hash:localHash({selection,owner:parent.owner,store:storeValue(row)})})),notes:storeNotes};
   }
   async publicContext(value:unknown) {const data=await this.context(value);return {context_hash:data.context_hash,records:data.records,action:data.action,notes:data.notes};}
-  async plan(op:WriteOperation):Promise<Plan> {
+  async plan(op:WriteOperation):Promise<PinterestPlan> {
     const create=op.tool==='pinterest_create_local_stores',remove=op.tool==='pinterest_delete_local_stores',kind=create?'create':remove?'remove':'update';if(op.provider!=='pinterest'||!this.supports(op.tool)||op.kind!==kind) throw new AdportError('INVALID_INPUT','Invalid local-store mutation kind.');
     const input=create?localStoreCreate.parse(op.payload):remove?localStoreDelete.parse(op.payload):localStoreUpdate.parse(op.payload),selection={account_id:op.accountId,catalog_id:input.catalog_id},action= {kind:create?'create':remove?'delete':'update',stores:input.stores,...('acknowledge_store_code_change'in input?{acknowledge_store_code_change:input.acknowledge_store_code_change}:{})} as Action;
     const prepare=async()=>{const data=await this.context({...selection,action});if(data.context_hash!==input.expected_context_hash) throw new AdportError('PENDING_MISMATCH','Local store selection, owner or configuration changed; preview again.');return data;},before=await prepare();let details:LocalRow|undefined;

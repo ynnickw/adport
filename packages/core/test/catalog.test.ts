@@ -78,7 +78,7 @@ describe('catalog runtime boundaries', () => {
     expect(classifyTool('media_finalize_upload', 'core').exposure).toBe('specialist');
     expect(classifyTool('google_negative_keyword_lists', 'google').exposure).toBe('specialist');
 
-    // Reporting stays lean (core + reporting + campaigns_list), excluding specialist reads unless requested.
+    // Reporting stays lean (core + reporting + the shared inventory lists), excluding specialist reads unless requested.
     expect(toolInSelection(byName.get('meta_insights')!, { profile: 'reporting', providers: null })).toBe(true);
     expect(toolInSelection(byName.get('meta_list_campaigns')!, { profile: 'reporting', providers: null })).toBe(false);
     expect(toolInSelection(byName.get('meta_get_custom_audience')!, { profile: 'reporting', providers: null })).toBe(false);

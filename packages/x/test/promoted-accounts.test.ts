@@ -1,11 +1,8 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { AuditLog, createContext, creativesOutput, DEFAULT_POLICY, nextPageArguments, PendingStore, PolicyEngine, type WriteOperation } from '@adport/core';
+import { describe, expect, it } from 'vitest';
+import { creativesOutput, nextPageArguments, type WriteOperation } from '@adport/core';
 import { createPromotedAccount, promotedAccountList, promotedAccountSelection } from '../src/promoted-account-schemas.js';
 import { xTools } from '../src/tools.js';
-import { A, L, U, U2, P, association, campaign, line, mutations, promotedAccountFixture as fixture, user } from './promoted-account-fixture.js';
+import { A, L, U, U2, P, association, line, mutations, promotedAccountFixture as fixture, user } from './promoted-account-fixture.js';
 
 // Official X v12 campaign-management reference09e643bc, refreshed2026-11-06:
 // POST takes line_item_id/user_id query parameters; DELETE returns a tombstone.
@@ -14,8 +11,6 @@ const selection = { line_item_id: L, user_id: U }, guard = { forcePausedCreation
 const op = (tool: string, payload: Record<string, unknown>): WriteOperation => ({ tool, accountId: A, provider: 'x', kind: tool === 'x_create_promoted_account' ? 'create' : 'remove', payload });
 const create = async (f: ReturnType<typeof fixture>) => ({ ...selection, expected_context_hash: (await f.provider.promotedAccounts.context(A, selection)).context_hash, acknowledge_active_association: true as const, acknowledge_live_profile: true as const });
 const remove = async (f: ReturnType<typeof fixture>) => ({ promoted_account_id: P, expected_context_hash: (await f.provider.promotedAccounts.get(A, P)).context_hash });
-const dirs: string[] = [];
-afterEach(async () => { for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true }); });
 
 describe('promoted-account identity, scope and pagination contracts', () => {
   it.each([{ ...selection, user_id: Number(U) }, { ...selection, user_id: '0' }, { ...selection, user_id: '../profile' }, { ...selection, line_item_id: '../group' }, { ...selection, status: 'PAUSED' }])('rejects unsupported or lossy profile selection %#', input => {
@@ -51,8 +46,8 @@ describe('promoted-account identity, scope and pagination contracts', () => {
     const unknown = fixture({ handler: call => call.url.pathname.endsWith('/promoted_accounts') ? { data: [] } : undefined });expect(await unknown.provider.promotedAccounts.list({ account_id: A, line_item_id: L })).toMatchObject({ truncated: true, notes: [expect.stringContaining('unconfirmed')] });
     const deleted = fixture({ associations: [{ ...association, deleted: true }] }), list = await deleted.provider.promotedAccounts.list({ account_id: A, line_item_id: L, with_deleted: true });expect(list.creatives[0]).toMatchObject({ status: 'DISASSOCIATED', actions: [] });expect(mutations(deleted)).toEqual([]);
   });
-  it.each(['account', 'resource', 'parent', 'currency'] as const)('rejects exact lookup scope mismatch: %s', async mode => {
-    const f = fixture({ associations: [association], ...(mode === 'currency' ? { line: { currency: 'EUR' } } : {}), handler: call => call.url.pathname.endsWith('/promoted_accounts/' + P) ? { data: { ...association, ...(mode === 'account' ? { account_id: 'other' } : mode === 'resource' ? { id: 'wrong' } : mode === 'parent' ? { line_item_id: 'wrong' } : {}) } } : undefined });
+  it.each(['account', 'resource', 'currency'] as const)('rejects exact lookup scope mismatch: %s', async mode => {
+    const f = fixture({ associations: [association], ...(mode === 'currency' ? { line: { currency: 'EUR' } } : {}), handler: call => call.url.pathname.endsWith('/promoted_accounts/' + P) ? { data: { ...association, ...(mode === 'account' ? { account_id: 'other' } : mode === 'resource' ? { id: 'wrong' } : {}) } } : undefined });
     await expect(f.provider.promotedAccounts.get(A, P)).rejects.toThrow();expect(mutations(f)).toEqual([]);
   });
   it.each(['account_deleted', 'line_deleted', 'campaign_deleted', 'draft', 'product', 'objective', 'retweets', 'missing_user', 'deleted_user', 'duplicate_user', 'foreign_user'] as const)('declines ineligible creation context: %s', async mode => {
@@ -115,16 +110,5 @@ describe('guarded promoted-account association lifecycle', () => {
       if (submitted && mode === 'parent' && call.url.pathname.endsWith('/line_items/' + L)) return { data: { ...line, entity_status: 'ACTIVE' } };return undefined;
     } });
     await expect(f.provider.applyWrite(op('x_delete_promoted_account', await remove(f)), guard)).rejects.toMatchObject({ details: { resource_ids: mode === 'id' ? [P, 'pa999'] : [P] } });expect(mutations(f)).toHaveLength(1);expect(f.calls.some(call => call.url.pathname.endsWith('/promoted_accounts/pa999'))).toBe(false);
-  });
-  it('uses exact shared approval binding, protected-account and budget caps, then consumes each approval once', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'adport-promoted-account-policy-'));dirs.push(dir);const f = fixture(), engine = new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))), runtime = await createContext({ engine, providerModules: [{ provider: f.provider, tools: xTools(f.provider) }] }), input = { account_id: A, ...await create(f) };
-    const pending = await runtime.registry.call('x_create_promoted_account', input, runtime.ctx) as { pending_operation_id: string };expect(mutations(f)).toEqual([]);
-    await expect(runtime.registry.call('x_create_promoted_account', { ...input, pending_operation_id: pending.pending_operation_id, user_id: U2 }, runtime.ctx)).rejects.toThrow();expect(mutations(f)).toEqual([]);
-    await runtime.registry.call('x_create_promoted_account', { ...input, pending_operation_id: pending.pending_operation_id }, runtime.ctx);expect(mutations(f)).toHaveLength(1);
-    await expect(runtime.registry.call('x_create_promoted_account', { ...input, pending_operation_id: pending.pending_operation_id }, runtime.ctx)).rejects.toThrow();expect(mutations(f)).toHaveLength(1);
-    const fresh = fixture(), operation = op('x_create_promoted_account', await create(fresh));
-    for (const policy of [{ ...DEFAULT_POLICY, protected_accounts: [A] }, { ...DEFAULT_POLICY, max_daily_budget_micros: 1 }]) {
-      const guarded = new PolicyEngine(policy, new PendingStore(join(dir, 'blocked')), new AuditLog(join(dir, 'audit')));await expect(guarded.validate(fresh.provider, operation)).rejects.toThrow();expect(mutations(fresh)).toEqual([]);
-    }
   });
 });

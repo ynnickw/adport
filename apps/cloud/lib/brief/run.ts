@@ -1,9 +1,8 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
-import { monthProgress, type DateRange, type MonthProgress } from '@adport/core';
+import { canonicalAccountId, monthProgress, type DateRange, type MonthProgress } from '@adport/core';
 import { db } from '@/lib/db';
 import { getOrganizationEntitlement } from '../billing/plans';
-import { canonicalAccountId } from '../connections/account-scope';
 import { manageUrl, unsubscribeUrl } from '../monitoring/links';
 import { budgetFailingMessage, budgetMessage } from '../monitoring/messages';
 import { enqueueEmail } from '../monitoring/outbox';

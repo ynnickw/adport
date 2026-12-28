@@ -63,7 +63,8 @@ async function setup(mode: 'none' | 'read' | 'write' = 'write', media?: MediaRes
 }
 
 describe('TikTok native product structural schemas', () => {
-  it('keeps type-specific nested structures, required create fields, enums and numeric precision', () => {
+  it('keeps type-specific nested structures, required and unknown create fields, enums and numeric precision', () => {
+    expect(productShape('ECOM').safeParse({ ...fixtures.ECOM, unsupported_field: true }).success).toBe(false);
     expect(productShape('ECOM').safeParse({ sku_id: '1', title: 'Incomplete' }).success).toBe(false);
     expect(productShape('ECOM').safeParse({ ...fixtures.ECOM, availability: 'invented' }).success).toBe(false);
     expect(productShape('MINI_SERIES').safeParse({ ...fixtures.MINI_SERIES, recharge: [{ type: 'BY_TIERS', purchase_unit: ['TIER_1'], cost: '1' }] }).success).toBe(false);

@@ -1,11 +1,10 @@
 import { entityName, defineTool, guardedWriteTool, mediaSourceFields, type AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
 import type { AppleAdsProvider } from './provider.js';
-import { appleNativeTools } from './native-tools.js';
+import { appleId, appleNativeTools } from './native-tools.js';
 import { appleMapsTools } from './maps-tools.js';
 
 const statusSchema = z.enum(['ENABLED', 'PAUSED']);
-const idSchema = z.string().regex(/^\d+$/).refine((id) => Number.isSafeInteger(Number(id)) && Number(id) > 0, 'Expected a positive safe integer ID');
 const keywordSchema = z.object({
   text: z.string().trim().min(1),
   match_type: z.enum(['BROAD', 'EXACT']),
@@ -23,10 +22,76 @@ const negativeKeywordFilter = z.object({
   field: z.string().min(1), operator: z.enum(['EQUALS', 'IS_NULL', 'IS_NOT_NULL']).default('EQUALS'), value: z.array(z.string()).min(1).optional(),
 }).refine((filter) => (filter.operator === 'EQUALS') === (filter.value !== undefined), 'EQUALS needs a value. IS_NULL and IS_NOT_NULL take none');
 
+export const createCampaignPayload = z.object({
+  name: z.string().min(1),
+  adam_id: z.number().int().positive().describe('App Store app id (adamId)'),
+  countries_or_regions: z.array(z.string().length(2)).min(1),
+  placement: z.enum(['APPSTORE_SEARCH_RESULTS', 'APPSTORE_SEARCH_TAB', 'APPSTORE_TODAY_TAB', 'APPSTORE_PRODUCT_PAGES']).default('APPSTORE_SEARCH_RESULTS'),
+  daily_budget: z.number().positive(),
+  currency: z.string().length(3).describe('Org currency, e.g. USD/EUR'),
+  status: statusSchema.optional(),
+  start_time: timestamp.optional().describe('UTC start: YYYY-MM-DDTHH:mm:ss.SSS. Omit to start when enabled'),
+  end_time: timestamp.optional().describe('UTC end. Omit to run without an end date'),
+});
+
+export const createAdGroupPayload = z.object({
+  campaign_id: z.string().min(1),
+  name: z.string().min(1),
+  bid: z.number().positive(),
+  currency: z.string().length(3),
+  status: statusSchema.optional(),
+  device_classes: z.array(z.enum(['IPHONE', 'IPAD'])).min(1).optional(),
+  automated_keywords_opt_in: z.boolean().optional(),
+  start_time: timestamp.describe('Required UTC start time: YYYY-MM-DDTHH:mm:ss.SSS, optional Z'),
+  end_time: timestamp.optional(),
+});
+
+export const createKeywordPayload = z.object({
+  ad_group_id: z.string().min(1),
+  text: z.string().min(1),
+  match_type: z.enum(['BROAD', 'EXACT']),
+  bid: z.number().positive().optional(),
+  currency: z.string().length(3).optional(),
+  status: statusSchema.optional(),
+}).refine((value) => (value.bid === undefined) === (value.currency === undefined), {
+  message: 'bid and currency must be provided together',
+});
+
+export const uploadAssetPayload = z.object({
+  ...mediaSourceFields,
+  promoted_object_id: z.string().min(1),
+  promoted_object_type: z.literal('BUSINESS_BRAND').default('BUSINESS_BRAND'),
+}).refine(value => Number(Boolean(value.file_path)) + Number(Boolean(value.media_id)) === 1, 'Choose media_id or file_path');
+
+export const applyRecommendationsPayload = z.object({
+  category: z.enum(['daily_budget', 'target_cpa']),
+  promoted_object_id: z.string().min(1),
+  promoted_object_type: z.enum(['APPSTORE_APP', 'BUSINESS_BRAND']),
+  recommendations: z.array(z.object({
+    id: z.string().min(1),
+    applied_amount: z.number().positive().optional(),
+    currency: z.string().length(3).optional(),
+  })).min(1),
+});
+
+export const dismissRecommendationsPayload = z.object({
+  category: z.enum(['daily_budget', 'target_cpa']),
+  promoted_object_id: z.string().min(1),
+  promoted_object_type: z.enum(['APPSTORE_APP', 'BUSINESS_BRAND']),
+  recommendation_ids: z.array(z.string().min(1)).min(1),
+});
+
+export const setBidPayload = z.object({
+  resource_type: z.enum(['campaign', 'ad_group', 'keyword']),
+  resource_id: z.string().min(1),
+  amount: z.number().positive(),
+  currency: z.string().length(3).optional(),
+});
+
 export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
   return [
     ...appleNativeTools(provider),
-    ...appleMapsTools(provider),
+    ...appleMapsTools(),
     ...([
       ['ad_group', 'ad_group_id'], ['keyword', 'keyword_id'], ['ad', 'ad_id'],
     ] as const).map(([entity, id]) => guardedWriteTool({
@@ -35,7 +100,7 @@ export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
       provider: 'apple',
       kind: 'update',
       description: `Enable or pause an existing Apple Ads ${entity.replaceAll('_', ' ')}. Parent campaign and ad-group statuses remain independent.`,
-      payload: z.object({ [id]: idSchema, status: statusSchema }),
+      payload: z.object({ [id]: appleId, status: statusSchema }),
     })),
     ...([
       ['adgroups', '', equalsFilter],
@@ -47,7 +112,7 @@ export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
       namespace: 'apple',
       description: `Read Apple ${resource}, including all returned targeting, bids, match types, statuses and creative destinations. Use resource_id for a single record, or filters and offset for paginated queries.${requiredFilter}`,
       input: z.object({
-        account_id: idSchema,
+        account_id: appleId,
         resource_id: z.string().regex(/^[A-Za-z0-9-]+$/).optional(),
         filters: z.array(filterSchema).default([]),
         offset: z.number().int().nonnegative().default(0),
@@ -64,43 +129,43 @@ export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
     guardedWriteTool({
       name: 'apple_create_keywords', namespace: 'apple', provider: 'apple', kind: 'create',
       description: 'Create up to 100 keywords in one preview/apply pair. Inherit the ad-group bid by omitting bid and currency. The batch disallows partial success; created keywords default to PAUSED.',
-      payload: z.object({ ad_group_id: idSchema, keywords: z.array(keywordSchema).min(1).max(100) }),
+      payload: z.object({ ad_group_id: appleId, keywords: z.array(keywordSchema).min(1).max(100) }),
     }),
     guardedWriteTool({
       name: 'apple_create_negative_keywords', namespace: 'apple', provider: 'apple', kind: 'create',
       description: 'Add campaign OR ad-group negative keywords in one preview/apply pair. Exclusions are ENABLED to prevent matching; this does not enable campaigns or ads.',
-      payload: z.object({ campaign_id: idSchema.optional(), ad_group_id: idSchema.optional(), keywords: z.array(z.object({ text: z.string().trim().min(1), match_type: z.enum(['BROAD', 'EXACT']) })).min(1).max(100) })
+      payload: z.object({ campaign_id: appleId.optional(), ad_group_id: appleId.optional(), keywords: z.array(z.object({ text: z.string().trim().min(1), match_type: z.enum(['BROAD', 'EXACT']) })).min(1).max(100) })
         .refine((v) => Boolean(v.campaign_id) !== Boolean(v.ad_group_id), 'Specify exactly one campaign_id or ad_group_id'),
     }),
     guardedWriteTool({
       name: 'apple_rename_campaign', namespace: 'apple', provider: 'apple', kind: 'update',
       description: 'Rename a campaign. Apple requires a different name for every campaign in the account.',
-      payload: z.object({ campaign_id: idSchema, name: entityName(200) }),
+      payload: z.object({ campaign_id: appleId, name: entityName(200) }),
     }),
     guardedWriteTool({
       name: 'apple_rename_ad_group', namespace: 'apple', provider: 'apple', kind: 'update',
       description: 'Rename an ad group. Its name must differ from the other ad groups in the campaign.',
-      payload: z.object({ ad_group_id: idSchema, name: entityName(200) }),
+      payload: z.object({ ad_group_id: appleId, name: entityName(200) }),
     }),
     guardedWriteTool({
       name: 'apple_set_campaign_schedule', namespace: 'apple', provider: 'apple', kind: 'update',
       description: 'Edit campaign start/end dates in UTC without changing serving status. Omitted fields remain unchanged; end_time null removes the end date. Ad groups keep their own end dates; the preview names those ending earlier.',
-      payload: z.object({ campaign_id: idSchema, ...scheduleFields }).refine(hasSchedule, 'Provide start_time or end_time'),
+      payload: z.object({ campaign_id: appleId, ...scheduleFields }).refine(hasSchedule, 'Provide start_time or end_time'),
     }),
     guardedWriteTool({
       name: 'apple_set_ad_group_schedule', namespace: 'apple', provider: 'apple', kind: 'update',
       description: 'Edit ad-group start/end dates in UTC without changing serving status. Omitted fields remain unchanged; end_time null removes the ad-group end date so it follows the campaign.',
-      payload: z.object({ ad_group_id: idSchema, ...scheduleFields }).refine(hasSchedule, 'Provide start_time or end_time'),
+      payload: z.object({ ad_group_id: appleId, ...scheduleFields }).refine(hasSchedule, 'Provide start_time or end_time'),
     }),
     guardedWriteTool({
       name: 'apple_create_creative', namespace: 'apple', provider: 'apple', kind: 'create',
       description: 'Create a default or custom product page creative. Default creatives are unique per app/account; reuse an existing apple_creatives ID. Copy and visuals come from App Store Connect. Use apple_product_pages for a custom product_page_id.',
-      payload: z.object({ name: z.string().min(1), adam_id: idSchema, product_page_id: z.string().uuid().optional() }),
+      payload: z.object({ name: z.string().min(1), adam_id: appleId, product_page_id: z.string().uuid().optional() }),
     }),
     guardedWriteTool({
       name: 'apple_create_ad', namespace: 'apple', provider: 'apple', kind: 'create',
       description: 'Create a PAUSED ad linked to an existing VALID creative (including a custom product page). Does not enable the campaign.',
-      payload: z.object({ name: z.string().min(1), ad_group_id: idSchema, creative_id: idSchema, status: statusSchema.default('PAUSED') }),
+      payload: z.object({ name: z.string().min(1), ad_group_id: appleId, creative_id: appleId, status: statusSchema.default('PAUSED') }),
     }),
     defineTool({
       name: 'apple_api_read',
@@ -143,17 +208,7 @@ export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
         'Apple has no dry run. Previews are client-side diffs.',
       provider: 'apple',
       kind: 'create',
-      payload: z.object({
-        name: z.string().min(1),
-        adam_id: z.number().int().positive().describe('App Store app id (adamId)'),
-        countries_or_regions: z.array(z.string().length(2)).min(1),
-        placement: z.enum(['APPSTORE_SEARCH_RESULTS', 'APPSTORE_SEARCH_TAB', 'APPSTORE_TODAY_TAB', 'APPSTORE_PRODUCT_PAGES']).default('APPSTORE_SEARCH_RESULTS'),
-        daily_budget: z.number().positive(),
-        currency: z.string().length(3).describe('Org currency, e.g. USD/EUR'),
-        status: statusSchema.optional(),
-        start_time: timestamp.optional().describe('UTC start: YYYY-MM-DDTHH:mm:ss.SSS. Omit to start when enabled'),
-        end_time: timestamp.optional().describe('UTC end. Omit to run without an end date'),
-      }),
+      payload: createCampaignPayload,
     }),
     guardedWriteTool({
       name: 'apple_set_campaign_status',
@@ -170,17 +225,7 @@ export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
         'Create an Apple Ads Platform API v1 App Store ad group using CPT pricing and a MANUAL_CPT/TAP bid strategy. The typed tool emits the documented bidStrategy.bid Money shape.',
       provider: 'apple',
       kind: 'create',
-      payload: z.object({
-        campaign_id: z.string().min(1),
-        name: z.string().min(1),
-        bid: z.number().positive(),
-        currency: z.string().length(3),
-        status: statusSchema.optional(),
-        device_classes: z.array(z.enum(['IPHONE', 'IPAD'])).min(1).optional(),
-        automated_keywords_opt_in: z.boolean().optional(),
-        start_time: timestamp.describe('Required UTC start time: YYYY-MM-DDTHH:mm:ss.SSS, optional Z'),
-        end_time: timestamp.optional(),
-      }),
+      payload: createAdGroupPayload,
     }),
     guardedWriteTool({
       name: 'apple_create_keyword',
@@ -189,16 +234,7 @@ export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
         'Create a documented Apple Ads Platform API v1 keyword. Omit bid and currency together to inherit the ad-group bid.',
       provider: 'apple',
       kind: 'create',
-      payload: z.object({
-        ad_group_id: z.string().min(1),
-        text: z.string().min(1),
-        match_type: z.enum(['BROAD', 'EXACT']),
-        bid: z.number().positive().optional(),
-        currency: z.string().length(3).optional(),
-        status: statusSchema.optional(),
-      }).refine((value) => (value.bid === undefined) === (value.currency === undefined), {
-        message: 'bid and currency must be provided together',
-      }),
+      payload: createKeywordPayload,
     }),
     guardedWriteTool({
       name: 'apple_set_budget',
@@ -250,11 +286,7 @@ export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
         'Upload a PNG, JPG/JPEG, or HEIC creative asset for a Business Brand. SHA-256 binds exact bytes to approval. Hosted calls require a project media_id; file_path is local-only.',
       provider: 'apple',
       kind: 'create',
-      payload: z.object({
-        ...mediaSourceFields,
-        promoted_object_id: z.string().min(1),
-        promoted_object_type: z.literal('BUSINESS_BRAND').default('BUSINESS_BRAND'),
-      }).refine(value => Number(Boolean(value.file_path)) + Number(Boolean(value.media_id)) === 1, 'Choose media_id or file_path'),
+      payload: uploadAssetPayload,
     }),
     guardedWriteTool({
       name: 'apple_apply_recommendations',
@@ -263,16 +295,7 @@ export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
         'Apply Apple Ads v1 daily-budget or target-CPA recommendations. The provider re-queries every recommendation and policy-checks the current and proposed Money values before apply.',
       provider: 'apple',
       kind: 'update',
-      payload: z.object({
-        category: z.enum(['daily_budget', 'target_cpa']),
-        promoted_object_id: z.string().min(1),
-        promoted_object_type: z.enum(['APPSTORE_APP', 'BUSINESS_BRAND']),
-        recommendations: z.array(z.object({
-          id: z.string().min(1),
-          applied_amount: z.number().positive().optional(),
-          currency: z.string().length(3).optional(),
-        })).min(1),
-      }),
+      payload: applyRecommendationsPayload,
     }),
     guardedWriteTool({
       name: 'apple_dismiss_recommendations',
@@ -280,12 +303,7 @@ export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
       description: 'Dismiss Apple Ads v1 daily-budget or target-CPA recommendations through the normal preview/apply gate.',
       provider: 'apple',
       kind: 'update',
-      payload: z.object({
-        category: z.enum(['daily_budget', 'target_cpa']),
-        promoted_object_id: z.string().min(1),
-        promoted_object_type: z.enum(['APPSTORE_APP', 'BUSINESS_BRAND']),
-        recommendation_ids: z.array(z.string().min(1)).min(1),
-      }),
+      payload: dismissRecommendationsPayload,
     }),
     guardedWriteTool({
       name: 'apple_set_bid',
@@ -294,12 +312,7 @@ export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
         'Change a v1 campaign, ad-group, or keyword bid after fetching the current Money value for policy enforcement.',
       provider: 'apple',
       kind: 'update',
-      payload: z.object({
-        resource_type: z.enum(['campaign', 'ad_group', 'keyword']),
-        resource_id: z.string().min(1),
-        amount: z.number().positive(),
-        currency: z.string().length(3).optional(),
-      }),
+      payload: setBidPayload,
     }),
     guardedWriteTool({
       name: 'apple_set_shared_budget',

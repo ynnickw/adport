@@ -1,17 +1,17 @@
 import { writePlanFor } from '@adport/core';
 import { z } from 'zod';
-import { AdportError, LocalMediaResolver, resolveDateRange, type Account, type AdProvider, type CopyTarget, type CustomerListTarget, type MediaResolver, type MetricName, type NormalizedQuery, type Report, type ReportRow, type StandardActions, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, addRatios, LocalMediaResolver, metricInputs, resolveDateRange, type Account, type AdProvider, type CopyTarget, type CustomerListTarget, type MediaResolver, type MetricName, type NormalizedQuery, type Report, type ReportRow, type StandardActions, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import { LinkedInAdsClient, type RestliValue } from './client.js';
-import { accountSchema, campaignSchema, createCampaignSchema, groupSchema, linkedinId, NON_DISCRIMINATION_NOTICE, NON_POLITICAL_CONSENT, reportRowSchema, setBudgetSchema, setStatusSchema } from './schemas.js';
+import { accountSchema, campaignSchema, createCampaignSchema, groupSchema, linkedinId, NON_DISCRIMINATION_NOTICE, NON_POLITICAL_CONSENT, reportRowSchema, setBudgetSchema, setStatusSchema, sponsoredAccountUrn } from './schemas.js';
 import { linkedinCopies } from './copies.js';
 import { LinkedInCreativeService } from './creatives.js';
 import { LinkedInMediaService, LINKEDIN_MEDIA_WRITES } from './media.js';
-import { LinkedInManagementService } from './management.js';
+import { LinkedInManagementService, validateTargeting } from './management.js';
 import { LinkedInSponsoredService } from './sponsored.js';
 import { LINKEDIN_SPONSORED_WRITES } from './sponsored-tools.js';
 import { LinkedInPlanningService } from './planning.js';
 import { LinkedInAudienceService } from './audiences.js';
-import { LinkedInReportingService } from './reporting.js';
+import { LinkedInReportingService, toDate } from './reporting.js';
 import { LinkedInMeasurementService } from './measurement.js';
 import { linkedinCustomerLists } from './customer-lists.js';
 import { LinkedInEventService } from './events.js';
@@ -22,11 +22,9 @@ import { targetingReview, type Targeting } from './targeting.js';
 
 interface Plan extends Omit<WritePreview, 'serverValidated'> { execute: () => Promise<string[] | WriteResult>; targeting?: { before?: Targeting; after: Targeting }; audiences?: Record<string, string> }
 const FIELDS = { spend: 'costInLocalCurrency', impressions: 'impressions', clicks: 'clicks', conversions: 'externalWebsiteConversions', conversion_value: 'conversionValueInLocalCurrency' } as const;
-const DERIVED = { ctr: ['clicks', 'impressions', 100], cpc: ['spend', 'clicks', 1], cpm: ['spend', 'impressions', 1000], cpa: ['spend', 'conversions', 1], roas: ['conversion_value', 'spend', 1] } as const;
 /** LinkedIn's field table lists these objectives in the plural, but its API only knows the singular. */
 const OBJECTIVES: Record<string, string> = { JOB_APPLICANTS: 'JOB_APPLICANT', VIDEO_VIEWS: 'VIDEO_VIEW', WEBSITE_CONVERSIONS: 'WEBSITE_CONVERSION', WEBSITE_VISITS: 'WEBSITE_VISIT' };
 const STATUS = ['ACTIVE', 'PAUSED', 'ARCHIVED', 'COMPLETED', 'CANCELED', 'DRAFT', 'PENDING_DELETION', 'REMOVED'];
-const ACCOUNT_URN = (id: string) => `urn:li:sponsoredAccount:${linkedinId.parse(id)}`;
 
 export function decimalToMicros(amount: string): number {
   if (!/^\d+(?:\.\d+)?$/.test(amount)) throw new AdportError('PROVIDER_ERROR', 'linkedin: invalid money amount');
@@ -88,32 +86,27 @@ export class LinkedInAdsProvider implements AdProvider {
   }
   async listCampaigns(accountId: string) {
     const rows = await this.search(`adAccounts/${linkedinId.parse(accountId)}/adCampaigns`, campaignSchema, { status: { values: STATUS } });
-    if (rows.some(r => r.account !== ACCOUNT_URN(accountId))) throw new AdportError('PROVIDER_ERROR', 'linkedin: campaign account mismatch');
+    if (rows.some(r => r.account !== sponsoredAccountUrn(accountId))) throw new AdportError('PROVIDER_ERROR', 'linkedin: campaign account mismatch');
     return rows;
   }
   async listCampaignGroups(accountId: string) {
     const rows = await this.search(`adAccounts/${linkedinId.parse(accountId)}/adCampaignGroups`, groupSchema, { status: { values: ['ACTIVE', 'PAUSED', 'ARCHIVED', 'DRAFT', 'PENDING_DELETION', 'REMOVED'] } });
-    if (rows.some(r => r.account !== ACCOUNT_URN(accountId))) throw new AdportError('PROVIDER_ERROR', 'linkedin: campaign group account mismatch');
+    if (rows.some(r => r.account !== sponsoredAccountUrn(accountId))) throw new AdportError('PROVIDER_ERROR', 'linkedin: campaign group account mismatch');
     return rows;
   }
   async getCampaign(accountId: string, campaignId: string) {
     const data = await this.client.get(`adAccounts/${linkedinId.parse(accountId)}/adCampaigns/${linkedinId.parse(campaignId)}`, campaignSchema);
-    if (String(data.id) !== campaignId || data.account !== ACCOUNT_URN(accountId)) throw new AdportError('PROVIDER_ERROR', 'linkedin: campaign account/ID mismatch');
+    if (String(data.id) !== campaignId || data.account !== sponsoredAccountUrn(accountId)) throw new AdportError('PROVIDER_ERROR', 'linkedin: campaign account/ID mismatch');
     return data;
   }
   async report(query: NormalizedQuery): Promise<Report> {
     if (query.level === 'ad_group') throw new AdportError('INVALID_INPUT', 'linkedin: no native ad-group level; use campaign (LinkedIn campaign) or ad (creative). Campaign groups are listed separately.');
     const range = resolveDateRange(query.dateRange), start = z.iso.date().parse(range.start), end = z.iso.date().parse(range.end);
     if (end < start) throw new AdportError('INVALID_INPUT', 'linkedin: report end must be on/after start');
-    const dateObject = (iso: string) => { const [year, month, day] = iso.split('-').map(Number); return { year: year!, month: month!, day: day! }; };
-    const dateRange = { start: dateObject(start), end: dateObject(end) };
+    const dateRange = { start: toDate(start), end: toDate(end) };
     const limit = query.limit ?? 1000;
     if (!Number.isSafeInteger(limit) || limit < 1) throw new AdportError('INVALID_INPUT', 'linkedin: report limit must be a positive integer');
-    const fields = new Set<string>(['pivotValues', 'dateRange']);
-    for (const metric of query.metrics) {
-      if (metric in FIELDS) fields.add(FIELDS[metric as keyof typeof FIELDS]);
-      else if (metric in DERIVED) for (const dependency of DERIVED[metric as keyof typeof DERIVED].slice(0, 2)) fields.add(FIELDS[dependency as keyof typeof FIELDS]);
-    }
+    const fields = new Set<string>(['pivotValues', 'dateRange', ...metricInputs(query.metrics).map(metric => FIELDS[metric])]);
     if (fields.size === 2) throw new AdportError('INVALID_INPUT', 'linkedin: at least one supported metric is required');
     const pivot = { account: 'ACCOUNT', campaign: 'CAMPAIGN', ad: 'CREATIVE' }[query.level];
     const urnType = { account: 'sponsoredAccount', campaign: 'sponsoredCampaign', ad: 'sponsoredCreative' }[query.level];
@@ -122,7 +115,7 @@ export class LinkedInAdsProvider implements AdProvider {
       const accountId = linkedinId.parse(id), account = await this.getAccount(accountId);
       const campaigns = query.level === 'campaign' ? new Map((await this.listCampaigns(accountId)).map(c => [String(c.id), c])) : undefined;
       const data = await this.client.get('adAnalytics', z.object({ elements: z.array(reportRowSchema), paging: z.object({ links: z.array(z.object({ rel: z.string() })).optional() }).optional() }), {
-        q: 'analytics', pivot, timeGranularity: 'ALL', dateRange, accounts: [ACCOUNT_URN(accountId)], fields: [...fields].join(','),
+        q: 'analytics', pivot, timeGranularity: 'ALL', dateRange, accounts: [sponsoredAccountUrn(accountId)], fields: [...fields].join(','),
       });
       if (data.paging?.links?.some(link => link.rel === 'next')) throw new AdportError('PROVIDER_ERROR', 'linkedin: unexpected analytics pagination; refusing incomplete data');
       capped ||= data.elements.length >= 15_000;
@@ -170,22 +163,15 @@ export class LinkedInAdsProvider implements AdProvider {
       if ((input.type === 'SPONSORED_UPDATES' || input.type === 'DYNAMIC' || input.objective_type === 'LEAD_GENERATION') && !input.associated_entity) throw new AdportError('INVALID_INPUT', 'linkedin: sponsored content, dynamic and lead-generation campaigns require an associated entity');
       if (input.total_budget_micros && !input.end_time) throw new AdportError('INVALID_INPUT', 'linkedin: lifetime campaign budgets require an end time');
       if (input.end_time && (!input.start_time || input.end_time <= input.start_time)) throw new AdportError('INVALID_INPUT', 'linkedin: scheduled end requires an earlier start time');
-      const keys = input.targeting_criteria.include.and.flatMap(clause => Object.keys(clause.or));
-      if (input.targeting_criteria.include.and.some(clause => !Object.keys(clause.or).length)) throw new AdportError('INVALID_INPUT', 'linkedin: targeting include clauses cannot be empty');
-      if (!keys.includes('urn:li:adTargetingFacet:locations') && !keys.includes('urn:li:adTargetingFacet:profileLocations')) throw new AdportError('INVALID_INPUT', 'linkedin: targeting must include modern geo locations');
-      if (keys.includes('urn:li:adTargetingFacet:locations') && keys.includes('urn:li:adTargetingFacet:profileLocations')) throw new AdportError('INVALID_INPUT', 'linkedin: choose locations or profileLocations, not both');
-      for (const clause of input.targeting_criteria.include.and) for (const [facet, values] of Object.entries(clause.or)) {
-        if (['urn:li:adTargetingFacet:locations', 'urn:li:adTargetingFacet:profileLocations'].includes(facet) && values.some(value => !/^urn:li:geo:[1-9]\d*$/.test(value))) throw new AdportError('INVALID_INPUT', 'linkedin: use modern urn:li:geo location identifiers; legacy geo is no longer supported');
-      }
+      validateTargeting(input.targeting_criteria);
       const account = await this.getAccount(accountId), audiences = await this.matchedAudiences.describe(accountId, input.targeting_criteria);
-      const group = await this.client.get(`adAccounts/${accountId}/adCampaignGroups/${input.campaign_group_id}`, groupSchema);
-      if (group.account !== ACCOUNT_URN(accountId) || String(group.id) !== input.campaign_group_id) throw new AdportError('PROVIDER_ERROR', 'linkedin: campaign group account/ID mismatch');
+      const group = await this.management.group(accountId, input.campaign_group_id);
       if (group.budgetOptimization?.budgetOptimizationStrategy === 'DYNAMIC') throw new AdportError('INVALID_INPUT', 'linkedin: this group shares a dynamic budget; ordinary campaign budget creation is not supported for it');
       // LinkedIn refuses paused campaigns while the ad account itself is a draft.
       const draft = account.status === 'DRAFT', status = draft ? 'DRAFT' : guard.forcePausedCreation ? 'PAUSED' : input.status;
       const money = (amount: number) => ({ amount: microsToDecimal(amount), currencyCode: account.currency });
       const body = {
-        account: ACCOUNT_URN(accountId), campaignGroup: `urn:li:sponsoredCampaignGroup:${input.campaign_group_id}`, name: input.name,
+        account: sponsoredAccountUrn(accountId), campaignGroup: `urn:li:sponsoredCampaignGroup:${input.campaign_group_id}`, name: input.name,
         type: input.type, objectiveType: OBJECTIVES[input.objective_type] ?? input.objective_type, costType: input.cost_type, unitCost: money(input.unit_cost_micros), locale: input.locale,
         targetingCriteria: input.targeting_criteria, status, politicalIntent: 'NOT_POLITICAL', offsiteDeliveryEnabled: false, audienceExpansionEnabled: false,
         ...(input.associated_entity ? { associatedEntity: input.associated_entity } : {}), ...(input.format ? { format: input.format } : {}),
@@ -231,6 +217,6 @@ function normalize(row: z.infer<typeof reportRowSchema>, requested: MetricName[]
     if (!Number.isFinite(number) || number < 0) throw new AdportError('PROVIDER_ERROR', `linkedin: invalid ${field} metric`);
     mapped[metric as MetricName] = number;
   }
-  for (const [metric, [numerator, denominator, factor]] of Object.entries(DERIVED)) if (mapped[numerator] !== undefined && mapped[denominator] !== undefined) mapped[metric as MetricName] = mapped[denominator] ? mapped[numerator]! / mapped[denominator]! * factor : 0;
+  addRatios(mapped, 0);
   return Object.fromEntries(requested.filter(metric => mapped[metric] !== undefined).map(metric => [metric, mapped[metric]]));
 }

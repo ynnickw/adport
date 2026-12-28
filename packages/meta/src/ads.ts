@@ -1,15 +1,11 @@
-import { AdportError, creativesOutput, defineTool, guardedWriteTool, type AnyToolDefinition, type Creative, type ReviewField, type WriteGuard, type WriteOperation } from '@adport/core';
+import { AdportError, asRecord as object, creativesOutput, defineTool, guardedWriteTool, invalid, type AnyToolDefinition, type Creative, type ReviewField, type WriteGuard, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
 import { readable } from './audience-review.js';
-import { MetaGraphClient, normalizeAccountId } from './client.js';
+import { MetaGraphClient, normalizeAccountId, type Row } from './client.js';
 import type { MetaAdsProvider } from './provider.js';
-import { inParallel, PAUSED_BY_POLICY, type WritePlan } from './plan.js';
+import { count, inParallel, PAUSED_BY_POLICY, type WritePlan } from './plan.js';
 
-type Row = Record<string, unknown>;
 const text = (value: unknown): string => typeof value === 'string' ? value : '';
-const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
-const count = (value: number, one: string) => `${value} ${one}${value === 1 ? '' : 's'}`;
 const unique = (values: Array<string | undefined>) => [...new Set(values.filter((value): value is string => Boolean(value)))];
 /** Meta calls uploads without a file name "untitled" or "bytes". */
 const named = (value: unknown, fallback: string) => /^(untitled|bytes)?$/i.test(text(value)) ? fallback : text(value);
@@ -97,13 +93,13 @@ export class MetaAdService {
     page: (pageId: string) => Promise<void>;
     /** Reads one of the account's own ads or creatives and refuses all others. */
     owned: (id: string, account: string, fields?: string) => Promise<Row>;
+    /** Reads one of the account's own ad sets and refuses deleted and archived ones. */
+    adSet: (account: string, id: string, fields: string) => Promise<Row>;
     card: (content: Row, account: string, ad?: Row) => Creative;
     creativeFields: string;
   }) {}
 
   supports(tool: string): boolean { return tool === 'meta_create_ads'; }
-
-  // ---- many ads at once --------------------------------------------------------
 
   async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan> {
     const act = normalizeAccountId(op.accountId), payload = op.payload as unknown as CreateAds, { combine, texts } = payload;
@@ -237,16 +233,11 @@ export class MetaAdService {
 
   private async adSets(act: string, ids: string[], adding: number): Promise<AdSet[]> {
     const [rows, ads] = await Promise.all([
-      Promise.all(ids.map(adSetId => this.client.get<Row>(adSetId, { fields: 'id,account_id,name,status,is_dynamic_creative,promoted_object,campaign{id,name,status,objective}' }).catch(error => {
-        if (error instanceof AdportError && /nonexisting field/i.test(error.message)) return invalid(`${adSetId} is not a Meta ad set.`);
-        throw error;
-      }))),
+      Promise.all(ids.map(adSetId => this.access.adSet(act, adSetId, 'id,account_id,name,status,campaign_id,is_dynamic_creative,promoted_object,campaign{id,name,status,objective}'))),
       this.client.getPaged<Row>(`act_${act}/ads`, { fields: 'id,adset_id', limit: '100', filtering: JSON.stringify([{ field: 'adset.id', operator: 'IN', value: ids }]) }, ids.length * MAX_ADS),
     ]);
     return rows.map((row, index) => {
       const name = text(row.name) || ids[index]!, campaign = object(row.campaign), existing = ads.filter(ad => text(ad.adset_id) === ids[index]).length;
-      if (text(row.id) !== ids[index] || normalizeAccountId(text(row.account_id)) !== act) invalid('This Meta ad set does not belong to the selected ad account.');
-      if (['DELETED', 'ARCHIVED'].includes(text(row.status))) invalid(`Ad set "${name}" is ${text(row.status).toLowerCase()}.`);
       if (row.is_dynamic_creative === true) invalid(`Ad set "${name}" uses Meta's older dynamic creative, which takes a single ad. Choose another ad set.`);
       if (existing + adding > MAX_ADS) invalid(`An ad set holds up to ${MAX_ADS} ads. "${name}" has ${existing}, so ${count(adding, 'more ad')} would not fit.`);
       return { id: ids[index]!, name, objective: text(campaign.objective), on: text(row.status) === 'ACTIVE' && text(campaign.status) === 'ACTIVE', store: text(object(row.promoted_object).object_store_url) || undefined };
@@ -257,7 +248,7 @@ export class MetaAdService {
     const hashes = unique(media.flatMap(item => [item.image_hash, item.thumbnail_hash])), videoIds = unique(media.map(item => item.video_id));
     const [images, videos] = await Promise.all([
       hashes.length ? this.client.getPaged<Row>(`act_${act}/adimages`, { hashes: JSON.stringify(hashes), fields: 'hash,name,url,status', limit: '100' }, hashes.length * 2) : [],
-      videoIds.length ? this.client.getPaged<Row>(`act_${act}/advideos`, { filtering: JSON.stringify([{ field: 'id', operator: 'IN', value: videoIds }]), fields: 'id,title,picture,source,status{video_status},thumbnails{uri,is_preferred}', limit: '100' }, videoIds.length * 2) : [],
+      videoIds.length ? this.client.getPaged<Row>(`act_${act}/advideos`, { filtering: JSON.stringify([{ field: 'id', operator: 'IN', value: videoIds }]), fields: 'id,title,picture,status{video_status},thumbnails{uri,is_preferred}', limit: '100' }, videoIds.length * 2) : [],
     ]);
     const image = (hash: string) => images.find(row => text(row.hash) === hash && text(row.status) !== 'DELETED') ?? invalid(`Image ${hash} is not in the library of this ad account. meta_list_images shows what is there.`);
     return media.map((item, index) => {
@@ -269,11 +260,9 @@ export class MetaAdService {
       if (item.thumbnail_hash) image(item.thumbnail_hash);
       const thumbnail = text((choices.find(choice => choice.is_preferred === true) ?? choices[0])?.uri) || text(row.picture);
       if (!item.thumbnail_hash && !thumbnail) invalid(`Video "${text(row.title) || item.video_id}" has no preview image yet. Pass thumbnail_hash.`);
-      return { medium: item, kind, label, name: item.label ?? named(row.title, label), url: text(row.source) || undefined, thumbnail };
+      return { medium: item, kind, label, name: item.label ?? named(row.title, label), thumbnail };
     });
   }
-
-  // ---- previews ------------------------------------------------------------------
 
   /** Meta renders the ad itself. The links open without a login and stop working after 24 hours. */
   async preview({ account_id, ad_id, creative_id, draft, placements }: z.infer<typeof previewInput>): Promise<z.infer<typeof previewOutput>> {

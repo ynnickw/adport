@@ -1,18 +1,14 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { CredentialStore } from '@adport/core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useTempHome } from '../../core/test/fixtures/temp-home.js';
 import { assembleRuntime } from '../src/index.js';
 
-let home: string;
 beforeEach(async () => {
-  home = mkdtempSync(path.join(os.tmpdir(), 'adport-posthog-runtime-'));
-  vi.stubEnv('ADPORT_HOME', home); vi.stubEnv('ADPORT_DEMO', '');
+  useTempHome();
+  vi.stubEnv('ADPORT_DEMO', '');
   for (const key of ['POSTHOG_HOST', 'POSTHOG_PERSONAL_API_KEY', 'POSTHOG_PROJECT_ID', 'MATOMO_URL', 'MATOMO_TOKEN_AUTH']) vi.stubEnv(key, '');
   await new CredentialStore().set({ provider: 'meta', source: 'byo', data: { access_token: 'meta-test-token' } });
 });
-afterEach(() => { vi.unstubAllEnvs(); rmSync(home, { recursive: true, force: true }); });
 
 describe('runtime assembly with PostHog', () => {
   it('loads a stored project-scoped key as a website analytics source without PostHog-specific tools', async () => {

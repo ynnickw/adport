@@ -77,6 +77,9 @@ export interface WritePreview {
   items?: PreviewItem[];
 }
 
+/** What a provider's plan step returns: everything the preview shows, plus the call that makes the change. */
+export type WritePlan<Result extends string[] | WriteResult = string[]> = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<Result> };
+
 export interface WriteResult {
   applied: true;
   resourceIds: string[];

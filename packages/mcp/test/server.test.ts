@@ -2,14 +2,17 @@ import { createMockContext } from '../../core/test/fixtures/mock-provider.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { Client } from '@modelcontextprotocol/client';
 import { AdportError, createContext, defineTool, FindingsStore, type ManagedMediaLibrary } from '@adport/core';
 import { JSDOM } from 'jsdom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { createMcpServer, createMcpUiServer } from '../src/index.js';
 import { ADPORT_UI_DOMAIN, ADPORT_UI_HTML, ADPORT_UI_URI, ADPORT_UI_RESOURCE_DOMAINS } from '../src/ui/index.js';
-import { inlineScript } from './widget-harness.js';
+import { connect as connectWith, inlineScript } from './widget-harness.js';
+
+// The SDK's own client, as real hosts use it.
+const connect = (server: ReturnType<typeof createMcpServer>) => connectWith(server, new Client({ name: 'test-client', version: '1.0.0' }));
 
 let home: string;
 let client: Client;
@@ -35,13 +38,10 @@ beforeEach(async () => {
   process.env.ADPORT_HOME = home;
   const runtime = await createMockContext();
   const server = createMcpServer({ runtime });
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  client = new Client({ name: 'test-client', version: '0.0.0' });
-  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  client = await connect(server);
 });
 
 afterEach(async () => {
-  await client.close();
   delete process.env.ADPORT_HOME;
   rmSync(home, { recursive: true, force: true });
 });
@@ -72,65 +72,53 @@ describe('adport MCP server', () => {
     };
     const runtime = await createContext({ providerModules: [], media });
     const server = createMcpServer({ runtime, productionOnly: true });
-    const host = new Client({ name: 'private-media-test', version: '1' });
-    const [ct, st] = InMemoryTransport.createLinkedPair();
-    await server.connect(st);await host.connect(ct);
+    const host = await connect(server);
     const metadata = { name: 'private.csv', content_type: 'text/csv', byte_length: 12, sha256 };
     const file = { file_id: 'file-service://uploads/Attachment (1).csv', download_url: 'https://files.oaiusercontent.com/synthetic?sig=PRIVATE_CAPABILITY', file_name: 'private.csv' };
     const bytes = Buffer.from('PRIVATE_FILE_BYTES').toString('base64');
     const args = name === 'media_import_file' ? { ...metadata, file } : name === 'media_upload' ? { ...metadata, data_base64: bytes } : { media_id: project, expected_sha256: sha256, part_index: 0, part_sha256: sha256, data_base64: bytes };
-    try {
-      const preview = await host.callTool({ name, arguments: args });
-      expect(preview.isError).not.toBe(true);
-      expect(applied).toHaveLength(0);
-      expect(preview.structuredContent).toMatchObject({ status: 'pending_validation', applied: false, preview: { summary: 'Upload private file' } });
-      expect(preview.structuredContent).not.toHaveProperty('_adport.approval');
-      expect(JSON.stringify(preview)).not.toContain('PRIVATE_CAPABILITY');
-      expect(JSON.stringify(preview)).not.toContain(bytes);
-      const pending = (preview.structuredContent as { pending_operation_id: string }).pending_operation_id;
-      const changed = await host.callTool({ name, arguments: { ...args, ...(name === 'media_import_file' ? { file: { ...file, file_id: 'file_changed' } } : { data_base64: 'YQ==' }), pending_operation_id: pending } });
-      expect(changed.isError).toBe(true);expect(applied).toHaveLength(0);
-      const receipt = await host.callTool({ name, arguments: { ...args, pending_operation_id: pending } });
-      expect(receipt.isError).not.toBe(true);expect(receipt.structuredContent).toMatchObject({ status: 'applied', applied: true });
-      expect(applied).toEqual([args]);
-      expect(JSON.stringify(receipt)).not.toContain('PRIVATE_CAPABILITY');
-      expect(JSON.stringify(receipt)).not.toContain(bytes);
-    } finally { await host.close();await server.close(); }
+    const preview = await host.callTool({ name, arguments: args });
+    expect(preview.isError).not.toBe(true);
+    expect(applied).toHaveLength(0);
+    expect(preview.structuredContent).toMatchObject({ status: 'pending_validation', applied: false, preview: { summary: 'Upload private file' } });
+    expect(preview.structuredContent).not.toHaveProperty('_adport.approval');
+    expect(JSON.stringify(preview)).not.toContain('PRIVATE_CAPABILITY');
+    expect(JSON.stringify(preview)).not.toContain(bytes);
+    const pending = (preview.structuredContent as { pending_operation_id: string }).pending_operation_id;
+    const changed = await host.callTool({ name, arguments: { ...args, ...(name === 'media_import_file' ? { file: { ...file, file_id: 'file_changed' } } : { data_base64: 'YQ==' }), pending_operation_id: pending } });
+    expect(changed.isError).toBe(true);expect(applied).toHaveLength(0);
+    const receipt = await host.callTool({ name, arguments: { ...args, pending_operation_id: pending } });
+    expect(receipt.isError).not.toBe(true);expect(receipt.structuredContent).toMatchObject({ status: 'applied', applied: true });
+    expect(applied).toEqual([args]);
+    expect(JSON.stringify(receipt)).not.toContain('PRIVATE_CAPABILITY');
+    expect(JSON.stringify(receipt)).not.toContain(bytes);
   });
   it('keeps sensitive read arguments out of refresh/continuation metadata while preserving ordinary paging', async () => {
     const runtime = await createContext({ providerModules: [] });runtime.registry.register(defineTool({ name: 'private_records', namespace: 'core', description: 'Synthetic private read', annotations: { readOnly: true }, presentation: 'records', pagination: { cursorInput: 'cursor' }, sensitiveInputs: ['source'], input: z.object({ source: z.string().optional(), cursor: z.string().optional() }), output: z.object({ records: z.array(z.object({ id: z.string() })), next_cursor: z.string() }), handler: async () => ({ records: [{ id: 'safe' }], next_cursor: 'next' }) }));
-    const server = createMcpServer({ runtime }), host = new Client({ name: 'private-read-metadata-test', version: '1' }), [ct, st] = InMemoryTransport.createLinkedPair();await server.connect(st);await host.connect(ct);
-    try {
-      const privateResult = await host.callTool({ name: 'private_records', arguments: { source: 'https://source.example.test/private?secret=PRIVATE' } });expect(privateResult.isError).not.toBe(true);expect(JSON.stringify(privateResult)).not.toContain('PRIVATE');expect(privateResult.structuredContent).toMatchObject({ records: [{ id: 'safe' }] });expect(privateResult.structuredContent).not.toHaveProperty('_adport.refresh');expect(privateResult.structuredContent).not.toHaveProperty('_adport.next');
-      const ordinary = await host.callTool({ name: 'private_records', arguments: {} });expect(ordinary.structuredContent).toMatchObject({ _adport: { refresh: { arguments: {} }, next: { arguments: { cursor: 'next' } } } });
-    } finally { await host.close();await server.close(); }
+    const server = createMcpServer({ runtime });
+    const host = await connect(server);
+    const privateResult = await host.callTool({ name: 'private_records', arguments: { source: 'https://source.example.test/private?secret=PRIVATE' } });expect(privateResult.isError).not.toBe(true);expect(JSON.stringify(privateResult)).not.toContain('PRIVATE');expect(privateResult.structuredContent).toMatchObject({ records: [{ id: 'safe' }] });expect(privateResult.structuredContent).not.toHaveProperty('_adport.refresh');expect(privateResult.structuredContent).not.toHaveProperty('_adport.next');
+    const ordinary = await host.callTool({ name: 'private_records', arguments: {} });expect(ordinary.structuredContent).toMatchObject({ _adport: { refresh: { arguments: {} }, next: { arguments: { cursor: 'next' } } } });
   });
   it('exports complete native file parameter schemas on read and guarded write tools when hosted media is enabled', async () => {
     const localTools = (await client.listTools()).tools;
     expect(localTools.some(tool => tool.name.startsWith('media_'))).toBe(false);
     const hostedRuntime = await createMockContext({ mediaTools: true });
     const hostedServer = createMcpServer({ runtime: hostedRuntime });
-    const host = new Client({ name: 'file-params-test', version: '1' });
-    const [ct, st] = InMemoryTransport.createLinkedPair();
-    await Promise.all([hostedServer.connect(st), host.connect(ct)]);
-    try {
-      const tools = (await host.listTools()).tools;
-      for (const name of ['media_inspect_file', 'media_import_file']) {
-        const tool = tools.find(tool => tool.name === name)!;
-        expect(tool._meta?.['openai/fileParams']).toEqual(['file']);
-        const schema = (tool.inputSchema.properties as Record<string, any>).file;
-        expect(Object.keys(schema.properties).sort()).toEqual(['download_url', 'file_id', 'file_name', 'mime_type']);
-        expect(schema.required.sort()).toEqual(['download_url', 'file_id']);
-        expect(schema.additionalProperties).toBe(false);
-        expect(schema.properties.file_id).not.toHaveProperty('pattern');
-      }
-      const imported = tools.find(tool => tool.name === 'media_import_file')!;
-      expect(imported.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
-      expect(imported._meta).toHaveProperty('ui');
-    } finally {
-      await host.close();
-      await hostedServer.close();
+    const host = await connect(hostedServer);
+    const tools = (await host.listTools()).tools;
+    for (const name of ['media_inspect_file', 'media_import_file']) {
+      const tool = tools.find(tool => tool.name === name)!;
+      expect(tool._meta?.['openai/fileParams']).toEqual(['file']);
+      const schema = (tool.inputSchema.properties as Record<string, any>).file;
+      expect(Object.keys(schema.properties).sort()).toEqual(['download_url', 'file_id', 'file_name', 'mime_type']);
+      expect(schema.required.sort()).toEqual(['download_url', 'file_id']);
+      expect(schema.additionalProperties).toBe(false);
+      expect(schema.properties.file_id).not.toHaveProperty('pattern');
     }
+    const imported = tools.find(tool => tool.name === 'media_import_file')!;
+    expect(imported.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
+    expect(imported._meta).toHaveProperty('ui');
   });
   it('includes the display title in annotations for directory clients', async () => {
     const { tools } = await client.listTools();
@@ -157,54 +145,44 @@ describe('adport MCP server', () => {
     const uiDomain = '0123456789abcdef0123456789abcdef.claudemcpcontent.com';
     const uiConnectDomains = ['https://private-storage.example'];
     const server = createMcpServer({ runtime, uiDomain, uiConnectDomains });
-    const hostClient = new Client({ name: 'host-domain-test', version: '1' });
-    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-    await server.connect(serverTransport);
-    await hostClient.connect(clientTransport);
-    try {
-      const listing = (await hostClient.listResources()).resources.find(resource => resource.uri === ADPORT_UI_URI);
-      const content = (await hostClient.readResource({ uri: ADPORT_UI_URI })).contents[0];
-      for (const resource of [listing, content]) {
-        expect(resource?._meta).toMatchObject({
-          ui: { domain: uiDomain, csp: { connectDomains: uiConnectDomains, resourceDomains: ADPORT_UI_RESOURCE_DOMAINS } },
-        });
-        expect(resource?._meta).not.toHaveProperty('openai/widgetDomain');
-      }
-    } finally { await hostClient.close(); await server.close(); }
+    const hostClient = await connect(server);
+    const listing = (await hostClient.listResources()).resources.find(resource => resource.uri === ADPORT_UI_URI);
+    const content = (await hostClient.readResource({ uri: ADPORT_UI_URI })).contents[0];
+    for (const resource of [listing, content]) {
+      expect(resource?._meta).toMatchObject({
+        ui: { domain: uiDomain, csp: { connectDomains: uiConnectDomains, resourceDomains: ADPORT_UI_RESOURCE_DOMAINS } },
+      });
+      expect(resource?._meta).not.toHaveProperty('openai/widgetDomain');
+    }
   });
 
   it.each(['registry', 'static'] as const)('allows the %s server to omit an optional sandbox domain while retaining CSP and resource aliases', async kind => {
     const runtime = await createContext({ providerModules: [] });
     const options = { uiDomain: null, uiConnectDomains: ['https://private-storage.example'] };
     const server = kind === 'registry' ? createMcpServer({ runtime, ...options }) : createMcpUiServer(options);
-    const host = new Client({ name: 'default-sandbox-test', version: '1' });
-    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-    await server.connect(serverTransport); await host.connect(clientTransport);
-    try {
-      const listing = (await host.listResources()).resources.find(resource => resource.uri === ADPORT_UI_URI);
-      for (const resource of [listing, (await host.readResource({ uri: ADPORT_UI_URI })).contents[0], (await host.readResource({ uri: 'ui://adport/insight-card-v10.html' })).contents[0]]) {
-        expect(resource?._meta).toMatchObject({ ui: { prefersBorder: false, csp: { connectDomains: options.uiConnectDomains, resourceDomains: ADPORT_UI_RESOURCE_DOMAINS } } });
-        expect(resource?._meta).not.toHaveProperty('ui.domain');
-        expect(resource?._meta).not.toHaveProperty('openai/widgetDomain');
-      }
-    } finally { await host.close(); await server.close(); }
+    const host = await connect(server);
+    const listing = (await host.listResources()).resources.find(resource => resource.uri === ADPORT_UI_URI);
+    for (const resource of [listing, (await host.readResource({ uri: ADPORT_UI_URI })).contents[0], (await host.readResource({ uri: 'ui://adport/insight-card-v10.html' })).contents[0]]) {
+      expect(resource?._meta).toMatchObject({ ui: { prefersBorder: false, csp: { connectDomains: options.uiConnectDomains, resourceDomains: ADPORT_UI_RESOURCE_DOMAINS } } });
+      expect(resource?._meta).not.toHaveProperty('ui.domain');
+      expect(resource?._meta).not.toHaveProperty('openai/widgetDomain');
+    }
   });
 
   it('returns read-only creative refresh arguments and keeps upload checksums outside human copy', async () => {
     const runtime = await createContext({ providerModules: [], media: { read: async () => { throw new Error('No upload'); }, list: async () => ({ assets: [{ id: '11111111-1111-4111-8111-111111111111', name: 'QA.png', content_type: 'image/png', byte_length: 17095, sha256: 'a'.repeat(64), status: 'READY', width: 640, height: 640 }], truncated: true, next_cursor: '22222222-2222-4222-8222-222222222222' }) } });
-    const server = createMcpServer({ runtime, scopes: ['tools:read'] }), host = new Client({ name: 'media-read-host', version: '1' }), [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair(); await server.connect(serverTransport); await host.connect(clientTransport);
-    try {
-      const result = await host.callTool({ name: 'media_list', arguments: { limit: 10 } }); expect(result.isError).not.toBe(true); expect(result.structuredContent).toMatchObject({ assets: [{ sha256: 'a'.repeat(64), status: 'READY' }], creatives: [{ status: 'READY', descriptions: ['17 KB · 640 × 640'] }], _adport: { capabilities: { can_write: false }, refresh: { arguments: { limit: 10 } }, next: { arguments: { limit: 10, cursor: '22222222-2222-4222-8222-222222222222' } } } });
-      expect(result.structuredContent).not.toHaveProperty('_adport.approval');
-    } finally { await host.close(); await server.close(); }
+    const server = createMcpServer({ runtime, scopes: ['tools:read'] });
+    const host = await connect(server);
+    const result = await host.callTool({ name: 'media_list', arguments: { limit: 10 } }); expect(result.isError).not.toBe(true); expect(result.structuredContent).toMatchObject({ assets: [{ sha256: 'a'.repeat(64), status: 'READY' }], creatives: [{ status: 'READY', descriptions: ['17 KB · 640 × 640'] }], _adport: { capabilities: { can_write: false }, refresh: { arguments: { limit: 10 } }, next: { arguments: { limit: 10, cursor: '22222222-2222-4222-8222-222222222222' } } } });
+    expect(result.structuredContent).not.toHaveProperty('_adport.approval');
   });
 
   it('renders a single media_get source through the real SDK result without adding upload or write controls', async () => {
     const asset = { id: '11111111-1111-4111-8111-111111111111', name: 'QA single.png', content_type: 'image/png', byte_length: 172, sha256: 'a'.repeat(64), status: 'READY' as const, width: 1200, height: 628, preview_url: 'https://storage.example/qa.png', metadata_version: 1 };
     const media: ManagedMediaLibrary = { scopeId: 'project-a', get: async () => asset, list: async () => { throw new Error('No list expected'); }, read: async () => { throw new Error('No byte read expected'); }, previewWrite: async () => { throw new Error('No write expected'); }, applyWrite: async () => { throw new Error('No write expected'); } };
     const runtime = await createContext({ providerModules: [], media });
-    const server = createMcpServer({ runtime, scopes: ['tools:read'] }), host = new Client({ name: 'single-media-read-host', version: '1' }), [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-    await server.connect(serverTransport); await host.connect(clientTransport);
+    const server = createMcpServer({ runtime, scopes: ['tools:read'] });
+    const host = await connect(server);
     const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example' });
     try {
       const result = await host.callTool({ name: 'media_get', arguments: { media_id: asset.id } });
@@ -216,7 +194,7 @@ describe('adport MCP server', () => {
       expect(dom.window.document.querySelector('main')?.textContent).toContain('172 bytes · 1200 × 628');
       expect(dom.window.document.querySelector('[data-upload-files], [data-library-more], .creative-action')).toBeNull();
       expect(dom.window.document.querySelector('main')?.textContent).not.toContain(asset.sha256);
-    } finally { dom.window.close(); await host.close(); await server.close(); }
+    } finally { dom.window.close(); }
   });
 
   it('advertises meaningful shared output schemas for every common submission tool', async () => {
@@ -274,19 +252,15 @@ describe('adport MCP server', () => {
   it('keeps empty results schema-valid and preserves tool errors without manufacturing success fields', async () => {
     const runtime = await createContext();
     const server = createMcpServer({ runtime, productionOnly: true });
-    const [ct, st] = InMemoryTransport.createLinkedPair();
-    const empty = new Client({ name: 'empty-reviewer', version: '1' });
-    await Promise.all([server.connect(st), empty.connect(ct)]);
-    try {
-      await empty.listTools();
-      const list = await empty.callTool({ name: 'recommendations_list', arguments: {} });
-      expect(list.isError).not.toBe(true);
-      expect(list.structuredContent).toMatchObject({ findings: [], count: 0 });
-      const disconnected = await empty.callTool({ name: 'accounts_list', arguments: {} });
-      expect(disconnected.isError).toBe(true);
-      expect(disconnected.structuredContent).toBeUndefined();
-      expect(textOf(disconnected as never)).toHaveProperty('error', 'NOT_CONNECTED');
-    } finally { await empty.close(); await server.close(); }
+    const empty = await connect(server);
+    await empty.listTools();
+    const list = await empty.callTool({ name: 'recommendations_list', arguments: {} });
+    expect(list.isError).not.toBe(true);
+    expect(list.structuredContent).toMatchObject({ findings: [], count: 0 });
+    const disconnected = await empty.callTool({ name: 'accounts_list', arguments: {} });
+    expect(disconnected.isError).toBe(true);
+    expect(disconnected.structuredContent).toBeUndefined();
+    expect(textOf(disconnected as never)).toHaveProperty('error', 'NOT_CONNECTED');
   });
 
   it('preserves CLI connection guidance for local MCP clients', async () => {
@@ -301,51 +275,40 @@ describe('adport MCP server', () => {
     const runtime = await createContext();
     const notConnectedMessage = 'Open Connections in the dashboard, then enable account access in Accounts.';
     const server = createMcpServer({ runtime, notConnectedMessage });
-    const [ct, st] = InMemoryTransport.createLinkedPair();
-    const hosted = new Client({ name: 'cloud-connection-guidance', version: '1' });
-    await Promise.all([server.connect(st), hosted.connect(ct)]);
-    try {
-      await hosted.listTools();
-      for (const request of [
-        { name: 'accounts_list', arguments: {} },
-        { name: 'accounts_list', arguments: { provider: 'demo' } },
-        { name: 'report', arguments: { provider: 'google' } },
-      ]) {
-        const result = await hosted.callTool(request);
-        expect(result.isError).toBe(true);
-        const expected = { error: 'NOT_CONNECTED', message: notConnectedMessage };
-        expect(textOf(result as never)).toEqual(expected);
-        expect(result.structuredContent).toBeUndefined();
-        expect(JSON.stringify(result)).not.toMatch(/adport connect|--demo/);
-      }
-      // Connecting again as before would not help here, so the reason has to stay.
-      runtime.ctx.authorizeToolCall = () => { throw new AdportError('NOT_CONNECTED', 'Google customer lists need one more permission.', { missing_permission: 'datamanager' }); };
-      expect(textOf(await hosted.callTool({ name: 'accounts_list', arguments: {} }) as never)).toMatchObject({ error: 'NOT_CONNECTED', message: 'Google customer lists need one more permission.' });
-      runtime.ctx.authorizeToolCall = () => { throw new AdportError('POLICY_VIOLATION', 'Account access denied.'); };
-      const denied = await hosted.callTool({ name: 'accounts_list', arguments: {} });
-      expect(denied.isError).toBe(true);
-      expect(textOf(denied as never)).toEqual({ error: 'POLICY_VIOLATION', message: 'Account access denied.' });
-    } finally {
-      await hosted.close();
-      await server.close();
+    const hosted = await connect(server);
+    await hosted.listTools();
+    for (const request of [
+      { name: 'accounts_list', arguments: {} },
+      { name: 'accounts_list', arguments: { provider: 'demo' } },
+      { name: 'report', arguments: { provider: 'google' } },
+    ]) {
+      const result = await hosted.callTool(request);
+      expect(result.isError).toBe(true);
+      const expected = { error: 'NOT_CONNECTED', message: notConnectedMessage };
+      expect(textOf(result as never)).toEqual(expected);
+      expect(result.structuredContent).toBeUndefined();
+      expect(JSON.stringify(result)).not.toMatch(/adport connect|--demo/);
     }
+    // Connecting again as before would not help here, so the reason has to stay.
+    runtime.ctx.authorizeToolCall = () => { throw new AdportError('NOT_CONNECTED', 'Google customer lists need one more permission.', { missing_permission: 'datamanager' }); };
+    expect(textOf(await hosted.callTool({ name: 'accounts_list', arguments: {} }) as never)).toMatchObject({ error: 'NOT_CONNECTED', message: 'Google customer lists need one more permission.' });
+    runtime.ctx.authorizeToolCall = () => { throw new AdportError('POLICY_VIOLATION', 'Account access denied.'); };
+    const denied = await hosted.callTool({ name: 'accounts_list', arguments: {} });
+    expect(denied.isError).toBe(true);
+    expect(textOf(denied as never)).toEqual({ error: 'POLICY_VIOLATION', message: 'Account access denied.' });
   });
 
   it('marks synthetic responses in text and successful structured content', async () => {
     const runtime = await createMockContext();
     runtime.dataSource = 'synthetic';
     const server = createMcpServer({ runtime });
-    const [ct, st] = InMemoryTransport.createLinkedPair();
-    const reviewer = new Client({ name: 'synthetic-test', version: '1' });
-    await Promise.all([server.connect(st), reviewer.connect(ct)]);
-    try {
-      for (const args of [{}, { provider: 'not-connected' }]) {
-        const result = await reviewer.callTool({ name: 'accounts_list', arguments: args });
-        if (result.isError) expect(result.structuredContent).toBeUndefined();
-        else expect(result.structuredContent).toMatchObject({ data_source: 'synthetic' });
-        expect(textOf(result as Parameters<typeof textOf>[0])).toMatchObject({ data_source: 'synthetic' });
-      }
-    } finally { await reviewer.close(); }
+    const reviewer = await connect(server);
+    for (const args of [{}, { provider: 'not-connected' }]) {
+      const result = await reviewer.callTool({ name: 'accounts_list', arguments: args });
+      if (result.isError) expect(result.structuredContent).toBeUndefined();
+      else expect(result.structuredContent).toMatchObject({ data_source: 'synthetic' });
+      expect(textOf(result as Parameters<typeof textOf>[0])).toMatchObject({ data_source: 'synthetic' });
+    }
   });
   it('uses the orange dot for local MCP connections by default', () => {
     expect(client.getServerVersion()?.icons).toEqual([
@@ -491,27 +454,21 @@ describe('adport MCP server', () => {
     const runtime = await createMockContext();
     runtime.ctx.authorizeToolCall = () => { throw failure; };
     const server = createMcpServer({ runtime });
-    const [ct, st] = InMemoryTransport.createLinkedPair();
-    const errorClient = new Client({ name: 'error-privacy-test', version: '0.0.0' });
-    await Promise.all([server.connect(st), errorClient.connect(ct)]);
-    try {
-      await errorClient.listTools();
-      for (const request of [
-        { name: 'accounts_list', arguments: {} },
-        { name: 'mock_list_campaigns', arguments: { account_id: 'mock-1' } },
-      ]) {
-        const result = await errorClient.callTool(request);
-        expect(result.isError).toBe(true);
-        const payload = textOf(result as never);
-        expect(payload).toEqual({
-          error: 'INTERNAL',
-          message: 'Adport could not complete this request. If this was a write, check its status before retrying. Contact support if the problem persists.',
-        });
-        expect(JSON.stringify(result)).not.toMatch(/synthetic-private-secret|\/private\/internal|must not stringify/);
-        expect(result.structuredContent).toBeUndefined();
-      }
-    } finally {
-      await errorClient.close();
+    const errorClient = await connect(server);
+    await errorClient.listTools();
+    for (const request of [
+      { name: 'accounts_list', arguments: {} },
+      { name: 'mock_list_campaigns', arguments: { account_id: 'mock-1' } },
+    ]) {
+      const result = await errorClient.callTool(request);
+      expect(result.isError).toBe(true);
+      const payload = textOf(result as never);
+      expect(payload).toEqual({
+        error: 'INTERNAL',
+        message: 'Adport could not complete this request. If this was a write, check its status before retrying. Contact support if the problem persists.',
+      });
+      expect(JSON.stringify(result)).not.toMatch(/synthetic-private-secret|\/private\/internal|must not stringify/);
+      expect(result.structuredContent).toBeUndefined();
     }
   });
 
@@ -537,42 +494,36 @@ describe('adport MCP server', () => {
         },
       },
     });
-    const [scopedClientTransport, scopedServerTransport] = InMemoryTransport.createLinkedPair();
-    const scopedClient = new Client({ name: 'free-plan-client', version: '0.0.0' });
-    await Promise.all([scopedServer.connect(scopedServerTransport), scopedClient.connect(scopedClientTransport)]);
-    try {
-      const tools = (await scopedClient.listTools()).tools;
-      expect(tools.map((tool) => tool.name)).toContain('mock_set_budget');
-      expect(tools.find((tool) => tool.name === 'mock_set_budget')?.description).toContain('Unavailable on the current plan');
-      expect(onDenied).not.toHaveBeenCalled();
+    const scopedClient = await connect(scopedServer);
+    const tools = (await scopedClient.listTools()).tools;
+    expect(tools.map((tool) => tool.name)).toContain('mock_set_budget');
+    expect(tools.find((tool) => tool.name === 'mock_set_budget')?.description).toContain('Unavailable on the current plan');
+    expect(onDenied).not.toHaveBeenCalled();
 
-      const result = await scopedClient.callTool({
-        name: 'mock_set_budget',
-        arguments: { account_id: 'mock-1', campaign_id: 'c1', daily_budget_micros: 11_500_000 },
-      });
-      expect(result.isError).toBe(true);
-      expect(onDenied).toHaveBeenCalledOnce();
-      expect(result.structuredContent).toBeUndefined();
-      expect(textOf(result as never)).toEqual({
-        error: 'PLAN_LIMIT',
-        code: 'PLAN_LIMIT',
+    const result = await scopedClient.callTool({
+      name: 'mock_set_budget',
+      arguments: { account_id: 'mock-1', campaign_id: 'c1', daily_budget_micros: 11_500_000 },
+    });
+    expect(result.isError).toBe(true);
+    expect(onDenied).toHaveBeenCalledOnce();
+    expect(result.structuredContent).toBeUndefined();
+    expect(textOf(result as never)).toEqual({
+      error: 'PLAN_LIMIT',
+      code: 'PLAN_LIMIT',
+      message: 'MCP write tools are not included in the current Free plan. They require operator or higher with write access. No changes were made.',
+      planLimit: {
+        kind: 'write_access',
+        currentPlan: 'Free',
+        recommendedPlan: 'operator',
         message: 'MCP write tools are not included in the current Free plan. They require operator or higher with write access. No changes were made.',
-        planLimit: {
-          kind: 'write_access',
-          currentPlan: 'Free',
-          recommendedPlan: 'operator',
-          message: 'MCP write tools are not included in the current Free plan. They require operator or higher with write access. No changes were made.',
-        },
-      });
+      },
+    });
 
-      expect(JSON.stringify(result)).not.toMatch(/upgradeUrl|checkout|dashboard\/billing|Upgrade to/);
-      const campaigns = textOf(
-        (await scopedClient.callTool({ name: 'mock_list_campaigns', arguments: { account_id: 'mock-1' } })) as never,
-      ) as { campaigns: Array<{ id: string; dailyBudgetMicros: number }> };
-      expect(campaigns.campaigns.find((campaign) => campaign.id === 'c1')?.dailyBudgetMicros).toBe(10_000_000);
-      expect(onDenied).toHaveBeenCalledOnce();
-    } finally {
-      await scopedClient.close();
-    }
+    expect(JSON.stringify(result)).not.toMatch(/upgradeUrl|checkout|dashboard\/billing|Upgrade to/);
+    const campaigns = textOf(
+      (await scopedClient.callTool({ name: 'mock_list_campaigns', arguments: { account_id: 'mock-1' } })) as never,
+    ) as { campaigns: Array<{ id: string; dailyBudgetMicros: number }> };
+    expect(campaigns.campaigns.find((campaign) => campaign.id === 'c1')?.dailyBudgetMicros).toBe(10_000_000);
+    expect(onDenied).toHaveBeenCalledOnce();
   });
 });

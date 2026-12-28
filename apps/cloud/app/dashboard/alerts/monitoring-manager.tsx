@@ -23,7 +23,6 @@ import { AlertDialog, ReportDialog } from './monitoring-dialogs';
 
 export type AlertItem = AlertView & { recipientIds: string[] };
 export type ScheduleItem = ScheduledReportView & { recipientIds: string[] };
-export type MonitoringAccount = ProjectAccount;
 
 const ALERT_STATUS: Record<AlertView['status'], [string, string]> = {
   pending: ['Awaiting check', 'neutral'], ok: ['In range', ''], triggered: ['Triggered', 'critical'], no_data: ['No data', 'neutral'], error: ['Check failed', 'warn'],
@@ -37,14 +36,12 @@ const HELP: Partial<Record<AlertView['status'], string>> = {
   plan_limit: 'Not checked. Pause another one or upgrade.', account_unavailable: 'Enable the account or reconnect its platform.', no_recipients: 'Choose a current project member.',
 };
 
-/** Rendered in the item's own time zone, so server and browser agree and the hour matches the schedule. */
-const when = dateAndTime;
 const day = (value: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(value + 'T00:00:00Z'));
 
 export function MonitoringManager({ projectId, userId, userEmail, canEdit, alerts, alertLimit, schedules, scheduleLimit, planName, accounts, members, linked, newReport }: {
   newReport?: boolean;
   projectId: string; userId: string; userEmail: string; canEdit: boolean; alerts: AlertItem[]; alertLimit: { used: number; max: number | null; everyHours: number };
-  schedules: ScheduleItem[]; scheduleLimit: { used: number; max: number | null }; planName: string; accounts: MonitoringAccount[]; members: string[];
+  schedules: ScheduleItem[]; scheduleLimit: { used: number; max: number | null }; planName: string; accounts: ProjectAccount[]; members: string[];
   linked?: { kind: 'alert' | 'report'; id: string };
 }) {
   const router = useRouter(), toast = useToast();
@@ -91,7 +88,7 @@ export function MonitoringManager({ projectId, userId, userEmail, canEdit, alert
   const allowance = (limit: { used: number; max: number | null }) => limit.max === null ? `${limit.used} active` : `${limit.used} of ${limit.max} active`;
   const create = (kind: 'alerts' | 'scheduled_reports', limit: { used: number; max: number | null }, label: string, open: () => void) =>
     limit.max !== null && limit.used >= limit.max
-      ? <UpgradeButton kind={kind} className="button secondary small" required={limit.used + 1} label="Compare plans"
+      ? <UpgradeButton kind={kind} className="button secondary small" required={limit.used + 1}
         message={`${planName} includes ${limit.max} active ${kind === 'alerts' ? 'alert' : 'scheduled report'}${limit.max === 1 ? '' : 's'} across your organization. Pause one, or choose a plan with more.`} />
       : <Button type="button" className="button small" onClick={event => { event.currentTarget.focus({ preventScroll: true }); open(); }}><PiPlus aria-hidden="true" /> {label}</Button>;
   const canCreate = canEdit && accounts.length > 0;
@@ -153,12 +150,12 @@ export function MonitoringManager({ projectId, userId, userEmail, canEdit, alert
               <div className="cell-sub">{WINDOW_LABELS[alert.window]}</div></DataCell>
             <DataCell label="Last value">{alert.last_checked_at ? <>
               <div className="monitoring-value"><strong>{formatMetric(alert.metric, alert.last_value, alert.currency)}</strong>
-                <InfoTooltip label={`Last check for ${alert.name}`}>Checked {when(alert.last_checked_at, alert.time_zone)} in {alert.time_zone}.</InfoTooltip></div>
+                <InfoTooltip label={`Last check for ${alert.name}`}>Checked {dateAndTime(alert.last_checked_at, alert.time_zone)} in {alert.time_zone}.</InfoTooltip></div>
               {range ? <div className="cell-sub">{range.start === range.end ? day(range.start) : `${day(range.start)} to ${day(range.end)}`}</div> : null}
             </> : <span className="cell-sub">Not checked yet</span>}</DataCell>
             <DataCell label="Status"><span className={`status ${tone}`}>{label}</span>
-              {alert.triggered_since ? <div className="cell-sub">{alert.status === 'triggered' ? 'Since' : 'Triggered since'} {when(alert.triggered_since, alert.time_zone)}</div>
-                : alert.status === 'ok' && alert.last_recovered_at ? <div className="cell-sub">Recovered {when(alert.last_recovered_at, alert.time_zone)}</div> : null}
+              {alert.triggered_since ? <div className="cell-sub">{alert.status === 'triggered' ? 'Since' : 'Triggered since'} {dateAndTime(alert.triggered_since, alert.time_zone)}</div>
+                : alert.status === 'ok' && alert.last_recovered_at ? <div className="cell-sub">Recovered {dateAndTime(alert.last_recovered_at, alert.time_zone)}</div> : null}
               {alert.status_detail ?? HELP[alert.status] ? <div className="cell-sub">{alert.status_detail ?? HELP[alert.status]}</div> : null}</DataCell>
             <DataCell label="Actions">{actions('alert', alert, edit)}</DataCell>
           </tr>;
@@ -186,11 +183,11 @@ export function MonitoringManager({ projectId, userId, userEmail, canEdit, alert
           return <tr key={schedule.id} ref={schedule.id === linkedReport?.id ? linkedRow : undefined}>
             <DataCell label="Report">{identity(schedule, edit)}</DataCell>
             <DataCell label="Schedule">{repeat}<div className="cell-sub">{String(schedule.hour).padStart(2, '0')}:00 · {schedule.time_zone}</div></DataCell>
-            <DataCell label="Next email">{schedule.next_run_at && schedule.status !== 'no_recipients' ? when(schedule.next_run_at, schedule.time_zone) : 'None'}
+            <DataCell label="Next email">{schedule.next_run_at && schedule.status !== 'no_recipients' ? dateAndTime(schedule.next_run_at, schedule.time_zone) : 'None'}
               <div className="cell-sub">{schedule.recipients.length} {schedule.recipients.length === 1 ? 'recipient' : 'recipients'}</div></DataCell>
             <DataCell label="Status"><span className={`status ${tone}`}>{label}</span>
               {schedule.status_detail ?? HELP[schedule.status as AlertView['status']] ? <div className="cell-sub">{schedule.status_detail ?? HELP[schedule.status as AlertView['status']]}</div> : null}
-              {schedule.last_run_at ? <div className="cell-sub">Last run {when(schedule.last_run_at, schedule.time_zone)}</div> : null}</DataCell>
+              {schedule.last_run_at ? <div className="cell-sub">Last run {dateAndTime(schedule.last_run_at, schedule.time_zone)}</div> : null}</DataCell>
             <DataCell label="Actions">{actions('report', schedule, edit)}</DataCell>
           </tr>;
         })}

@@ -1,4 +1,4 @@
-import { AdportError, creativeStatusAction, operationSummary, renameOnly, type Creative, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, asRecord as record, creativeStatusAction, operationSummary, renameOnly, webUrl, type Creative, type WriteGuard, type WriteOperation, type WritePlan, type WritePreview } from '@adport/core';
 import { z } from 'zod';
 import type { PinterestAdsClient } from './client.js';
 import { createAd, createGroup, updateAd, updateGroup } from './creative-tools.js';
@@ -6,19 +6,14 @@ import { campaignSchema, pinterestId } from './schemas.js';
 
 type Row = Record<string, unknown>;
 interface Page { account_id: string; page_size: number; bookmark?: string }
-interface Plan extends Omit<WritePreview, 'serverValidated'> { execute: () => Promise<string[]> }
 const object = z.record(z.string(), z.unknown());
 const response = z.looseObject({ id: pinterestId, ad_account_id: pinterestId.optional() });
-function record(value: unknown): Row { return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {}; }
 function query(input: Row) { const params = new URLSearchParams(); for (const [key, value] of Object.entries(input)) if (value !== undefined) params.set(key, Array.isArray(value) ? value.map(String).join(',') : String(value)); return params; }
-function safeUrl(value: unknown): string[] { if (typeof value !== 'string') return []; try { const u = new URL(value); return ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password ? [value] : []; } catch { return []; } }
 
 /** Native batch and targeting contracts from Pinterest-owned v5 OpenAPI5.28.0. */
 export class PinterestCreativeService {
   constructor(private readonly client: PinterestAdsClient, private readonly campaign: (account: string, id: string) => Promise<z.infer<typeof campaignSchema>>) {}
   private base(account: string) { return `ad_accounts/${pinterestId.parse(account)}`; }
-  async read(account: string, path: string) { return this.client.get(`${this.base(account)}/${path}`, object); }
-  async getEntity(account: string, entity: 'campaigns' | 'ad_groups' | 'ads', id: string) { return this.owned(account, entity, id); }
   async page(input: Page & Row, collection: 'ad_groups' | 'ads' | 'audiences') {
     const { account_id, ...params } = input;
     const data = await this.client.get(`${this.base(account_id)}/${collection}`, z.looseObject({ items: z.array(response), bookmark: z.string().nullable().optional() }), query({ ...params, ...(collection !== 'audiences' && !params.entity_statuses ? { entity_statuses: ['ACTIVE', 'PAUSED', 'ARCHIVED', 'DRAFT', 'DELETED_DRAFT'] } : {}) }));
@@ -52,7 +47,7 @@ export class PinterestCreativeService {
     const creatives: Creative[] = data.items.map(ad => {
       const status = typeof ad.status === 'string' ? ad.status : '', args = { account_id: input.account_id, ad_id: ad.id };
       const pin = pins.get(String(ad.pin_id));
-      return { id: ad.id, provider: 'pinterest', account_id: input.account_id, name: String(ad.name ?? ad.id), type: String(ad.creative_type ?? 'PIN_AD'), ...(status ? { status } : {}), ...(typeof ad.campaign_id === 'string' ? { campaign_id: ad.campaign_id } : {}), ...(typeof ad.ad_group_id === 'string' ? { ad_group_id: ad.ad_group_id } : {}), headlines: typeof pin?.title === 'string' ? [pin.title] : [], descriptions: typeof pin?.description === 'string' ? [pin.description] : [], landing_urls: safeUrl(ad.destination_url).length ? safeUrl(ad.destination_url) : safeUrl(pin?.link), media: pinMedia(pin?.media), actions: ['ARCHIVED', 'DELETED_DRAFT'].includes(status) ? [] : [
+      return { id: ad.id, provider: 'pinterest', account_id: input.account_id, name: String(ad.name ?? ad.id), type: String(ad.creative_type ?? 'PIN_AD'), ...(status ? { status } : {}), ...(typeof ad.campaign_id === 'string' ? { campaign_id: ad.campaign_id } : {}), ...(typeof ad.ad_group_id === 'string' ? { ad_group_id: ad.ad_group_id } : {}), headlines: typeof pin?.title === 'string' ? [pin.title] : [], descriptions: typeof pin?.description === 'string' ? [pin.description] : [], landing_urls: [webUrl(ad.destination_url) ?? webUrl(pin?.link) ?? []].flat(), media: pinMedia(pin?.media), actions: ['ARCHIVED', 'DELETED_DRAFT'].includes(status) ? [] : [
         ...(['ACTIVE', 'PAUSED'].includes(status) ? [creativeStatusAction('pinterest_set_ad_status', args, status, ['ACTIVE', 'PAUSED'])] : []),
         { label: 'Edit ad settings', tool: 'pinterest_update_ad', arguments: args, fields: [{ key: 'name', label: 'Ad name', type: 'text', value: String(ad.name ?? ''), max_length: 255 }, ...(typeof ad.destination_url === 'string' ? [{ key: 'destination_url', label: 'Destination URL', type: 'text' as const, value: ad.destination_url, max_length: 2048 }] : [])] },
       ] };
@@ -62,13 +57,13 @@ export class PinterestCreativeService {
   async targetingOptions(account: string, type: string) { return this.client.get(`resources/targeting/${type}`, z.array(object), query({ ad_account_id: pinterestId.parse(account) })); }
   async estimate(input: { account_id: string } & Row) { const { account_id, ...body } = input; return this.client.mutate(`${this.base(account_id)}/ad_groups/audience_sizing`, 'POST', body, object); }
 
-  private async owned(account: string, collection: 'campaigns' | 'ad_groups' | 'ads', id: string): Promise<Row> {
+  async getEntity(account: string, collection: 'campaigns' | 'ad_groups' | 'ads', id: string): Promise<Row> {
     if (collection === 'campaigns') return this.campaign(account, id);
     const row = await this.client.get(`${this.base(account)}/${collection}/${pinterestId.parse(id)}`, response);
     if (row.id !== id || (row.ad_account_id !== undefined && row.ad_account_id !== account)) throw new AdportError('PROVIDER_ERROR', 'pinterest: resource ID/account mismatch');
     if (collection === 'ad_groups') await this.campaign(account, pinterestId.parse(row.campaign_id));
     else {
-      const parent = await this.owned(account, 'ad_groups', pinterestId.parse(row.ad_group_id));
+      const parent = await this.getEntity(account, 'ad_groups', pinterestId.parse(row.ad_group_id));
       if (row.campaign_id !== undefined && row.campaign_id !== parent.campaign_id) throw new AdportError('PROVIDER_ERROR', 'pinterest: ad campaign hierarchy mismatch');
     }
     return row;
@@ -96,7 +91,7 @@ export class PinterestCreativeService {
     if (result.id !== tag || result.ad_account_id !== account) throw new AdportError('INVALID_INPUT', 'pinterest: conversion tag is not owned by the selected advertiser');
   }
 
-  async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
+  async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan> {
     const p = op.payload, account = op.accountId, coercions: string[] = [], budgetDeltas: WritePreview['budgetDeltas'] = [];
     let collection: 'campaigns' | 'ad_groups' | 'ads', body: Row, method: 'POST' | 'PATCH' = 'PATCH';
     const notices: string[] = []; let rename: ReturnType<typeof renameOnly> = {}, name: unknown;
@@ -117,11 +112,11 @@ export class PinterestCreativeService {
         collection = 'ad_groups'; method = 'POST'; moneyDeltas(body, {}, `new ad group ${input.name}`, budgetDeltas); break;
       }
       case 'pinterest_create_ad': {
-        const input = createAd.parse(p); await this.owned(account, 'ad_groups', input.ad_group_id);
+        const input = createAd.parse(p); await this.getEntity(account, 'ad_groups', input.ad_group_id);
         collection = 'ads'; method = 'POST'; body = { ...input, status: paused(input.status) }; break;
       }
       case 'pinterest_update_ad_group': {
-        const input = updateGroup.parse(p), { ad_group_id, ...fields } = input, current = await this.owned(account, 'ad_groups', ad_group_id);
+        const input = updateGroup.parse(p), { ad_group_id, ...fields } = input, current = await this.getEntity(account, 'ad_groups', ad_group_id);
         body = { id: ad_group_id, ...fields }; name = current.name;
         if (fields.targeting_spec) { body.targeting_spec = { ...record(current.targeting_spec), ...fields.targeting_spec }; checkTargeting(body.targeting_spec); }
         if (fields.optimization_goal_metadata) {
@@ -136,30 +131,30 @@ export class PinterestCreativeService {
         rename = renameOnly(fields, { provider: 'pinterest', platform: 'Pinterest', label: 'ad group', id: ad_group_id, before: String(current.name ?? '') }); break;
       }
       case 'pinterest_update_ad': {
-        const input = updateAd.parse(p), { ad_id, ...fields } = input, current = await this.owned(account, 'ads', ad_id);
+        const input = updateAd.parse(p), { ad_id, ...fields } = input, current = await this.getEntity(account, 'ads', ad_id);
         if (input.pin_id !== undefined && current.status !== 'DRAFT') throw new AdportError('INVALID_INPUT', 'pinterest: pin_id can only be replaced on DRAFT ads. Create a new paused ad for a different Pin.');
         collection = 'ads'; body = { id: ad_id, ...fields }; name = current.name; break;
       }
       case 'pinterest_set_ad_status':
       case 'pinterest_set_ad_group_status': {
         collection = op.tool === 'pinterest_set_ad_status' ? 'ads' : 'ad_groups';
-        const id = pinterestId.parse(p[collection === 'ads' ? 'ad_id' : 'ad_group_id']); ({ name } = await this.owned(account, collection, id));
+        const id = pinterestId.parse(p[collection === 'ads' ? 'ad_id' : 'ad_group_id']); ({ name } = await this.getEntity(account, collection, id));
         body = { id, status: z.enum(['ACTIVE', 'PAUSED']).parse(p.status) }; break;
       }
       case 'pinterest_set_ad_group_budget': {
-        const id = pinterestId.parse(p.ad_group_id), current = await this.owned(account, 'ad_groups', id), parent = await this.campaign(account, String(current.campaign_id));
+        const id = pinterestId.parse(p.ad_group_id), current = await this.getEntity(account, 'ad_groups', id), parent = await this.campaign(account, String(current.campaign_id));
         if (parent.is_campaign_budget_optimization) throw new AdportError('INVALID_INPUT', 'pinterest: this ad group uses the campaign’s CBO budget');
         if (!['DAILY', 'LIFETIME'].includes(String(current.budget_type)) || typeof current.budget_in_micro_currency !== 'number') throw new AdportError('INVALID_INPUT', 'pinterest: current ad-group budget/type is unavailable');
         collection = 'ad_groups'; body = { id, budget_in_micro_currency: z.number().int().positive().safe().parse(p.budget_micros) }; moneyDeltas(body, current, `ad group ${id}`, budgetDeltas); name = current.name; break;
       }
       case 'pinterest_set_ad_group_bidding': {
-        const id = pinterestId.parse(p.ad_group_id), current = await this.owned(account, 'ad_groups', id);
+        const id = pinterestId.parse(p.ad_group_id), current = await this.getEntity(account, 'ad_groups', id);
         body = { id, ...(p.bid_strategy_type !== undefined ? { bid_strategy_type: p.bid_strategy_type } : {}), ...(p.bid_micros !== undefined ? { bid_in_micro_currency: p.bid_micros } : {}) };
         if ((body.bid_strategy_type ?? current.bid_strategy_type) === 'MAX_BID' && !(body.bid_in_micro_currency ?? current.bid_in_micro_currency)) throw new AdportError('INVALID_INPUT', 'pinterest: MAX_BID requires a monetary bid');
         moneyDeltas(body, current, `ad group ${id}`, budgetDeltas); collection = 'ad_groups'; name = current.name; break;
       }
       case 'pinterest_archive_entity': {
-        collection = z.enum(['campaigns', 'ad_groups', 'ads']).parse(p.entity); const id = pinterestId.parse(p.resource_id); ({ name } = await this.owned(account, collection, id)); body = { id, status: 'ARCHIVED' }; break;
+        collection = z.enum(['campaigns', 'ad_groups', 'ads']).parse(p.entity); const id = pinterestId.parse(p.resource_id); ({ name } = await this.getEntity(account, collection, id)); body = { id, status: 'ARCHIVED' }; break;
       }
       default: throw new AdportError('INVALID_INPUT', `pinterest: unsupported write ${op.tool}`);
     }
@@ -178,10 +173,10 @@ export function pinMedia(input: unknown, depth = 0): Creative['media'] {
   if (depth > 2) return [];
   const media = record(input), result: Creative['media'] = [];
   const variants = (value: unknown) => Object.values(record(value)).map(record).sort((a, b) => Number(b.width ?? 0) * Number(b.height ?? 0) - Number(a.width ?? 0) * Number(a.height ?? 0));
-  const video = variants(media.video_list).find(item => safeUrl(item.url).some(url => url.startsWith('https:')));
+  const video = variants(media.video_list).find(item => webUrl(item.url)?.startsWith('https:'));
   if (video) result.push({ type: 'video', url: String(video.url) });
   else {
-    const image = variants(media.images).find(item => safeUrl(item.url).some(url => url.startsWith('https:')));
+    const image = variants(media.images).find(item => webUrl(item.url)?.startsWith('https:'));
     if (image) result.push({ type: 'image', url: String(image.url) });
   }
   for (const item of (Array.isArray(media.items) ? media.items : []).slice(0, 10)) result.push(...pinMedia(item, depth + 1));

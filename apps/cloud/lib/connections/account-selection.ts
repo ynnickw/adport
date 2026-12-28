@@ -10,7 +10,7 @@ import { PlanLimitError, recommendUpgradePlan } from '../billing/plan-limit';
 import { capturePlanLimitReached } from '../product-analytics/plan-limit-analytics';
 import type { PlanId } from '../billing/plans';
 import { lockProjectOrganization } from '../organizations/member-capacity';
-import { requireProjectAdminAccess } from '../repository';
+import { recordAudit, requireProjectAdminAccess } from '../repository';
 
 interface SelectionRow {
   id: string;
@@ -18,7 +18,6 @@ interface SelectionRow {
   provider: CloudProvider;
   ciphertext: string;
   returnPath: string;
-  activeConnection: boolean;
 }
 
 function requireManager(principal: TenantPrincipal) {
@@ -32,11 +31,9 @@ export const selectionAad = (organizationId: string, id: string) => `account-sel
 export interface SelectablePage { id: string; name: string; category?: string }
 interface StagedGrant { credential: StoredProviderCredential; scopes: string[]; replacesInventory?: boolean }
 export interface SelectionDraft { accountIds: string[]; pageIds: string[] }
-interface Discovery { draft?: SelectionDraft; initialPageIds?: string[]; accounts: Account[]; pages?: SelectablePage[]; grant?: StagedGrant }
+interface Discovery { draft?: SelectionDraft; initialPageIds?: string[]; accounts: Account[]; pages?: SelectablePage[]; grant: StagedGrant }
 function discovery(ciphertext: string, organizationId: string, id: string): Discovery {
-  const value = decryptSecret<Account[] | Discovery>(ciphertext, selectionAad(organizationId, id));
-  // In-flight authorizations created before this release remain readable.
-  return Array.isArray(value) ? { accounts: value } : value;
+  return decryptSecret<Discovery>(ciphertext, selectionAad(organizationId, id));
 }
 
 type Sql = postgres.Sql | postgres.TransactionSql;
@@ -56,6 +53,11 @@ export async function getConnectionRevision(organizationId: string, provider: Cl
   return connection;
 }
 
+/** Account IDs are local to a Matomo instance or a PostHog Cloud region. Another origin needs a fresh selection. */
+function credentialOrigin(credential: StoredProviderCredential) {
+  return 'url' in credential ? credential.url : 'region' in credential ? credential.region : undefined;
+}
+
 /** Verified grants and discovery stay encrypted together until selection is committed. */
 export async function stageAccountSelection(input: {
   principal: TenantPrincipal;
@@ -64,98 +66,82 @@ export async function stageAccountSelection(input: {
   accounts: Account[];
   pages?: SelectablePage[];
   returnPath: string;
-} & ({ connectionId: string } | { grant: StagedGrant; previous: ConnectionRevision | undefined })): Promise<void> {
+  grant: StagedGrant;
+  previous: ConnectionRevision | undefined;
+}): Promise<void> {
   requireManager(input.principal);
+  const { organizationId, userId } = input.principal;
   const accounts = [...new Map(input.accounts.map(account => [account.id, {
     provider: input.provider, id: account.id, name: account.name || account.id,
     currency: account.currency, status: account.status,
   }])).values()];
   await db().begin(async sql => {
-    await lockProjectOrganization(input.principal.organizationId, sql);
-    await requireProjectAdminAccess(input.principal.userId, input.principal.organizationId, sql);
-    let connectionId: string;
-    let grant: StagedGrant | undefined;
-    if ('grant' in input) {
-      const { organizationId, userId } = input.principal;
-      const current = await getConnectionRevision(organizationId, input.provider, sql, true);
-      if (current?.id !== input.previous?.id || current?.version !== input.previous?.version) {
-        throw new Error('This connection changed during authorization. Re-authorize to choose accounts.');
-      }
-      connectionId = current?.id ?? (await sql<Array<{ id: string }>>`
-        insert into public.connections (organization_id, provider, status, connected_by, account_selection_id)
-        values (${organizationId}, ${input.provider}, 'connected', ${userId!}, ${input.id}) returning id
-      `)[0]!.id;
-      if (current && !current.usable) {
-        await sql`update public.connections set status = 'connected', account_selection_id = ${input.id},
-          last_error = null, revoked_at = null where id = ${connectionId}`;
-      }
-      grant = input.grant;
-      if (input.provider === 'matomo' && 'url' in grant.credential && current) {
-        const [previous] = await sql<Array<{ ciphertext: string }>>`
-          select ciphertext from private.provider_credentials where connection_id = ${connectionId} for update
-        `;
-        if (previous && decryptSecret<{ url: string }>(previous.ciphertext, `connection:${organizationId}:matomo`).url !== grant.credential.url) {
-          grant = { ...grant, replacesInventory: true };
-        }
-      }
-      if (input.provider === 'posthog' && 'region' in grant.credential && current) {
-        // Project IDs are local to a PostHog Cloud region. Another region needs a fresh project selection.
-        const [previous] = await sql<Array<{ ciphertext: string }>>`
-          select ciphertext from private.provider_credentials where connection_id = ${connectionId} for update
-        `;
-        if (previous && decryptSecret<{ region: string }>(previous.ciphertext, `connection:${organizationId}:posthog`).region !== grant.credential.region) {
-          grant = { ...grant, replacesInventory: true };
-        }
-      }
-      await sql`delete from private.provider_account_selections where connection_id = ${connectionId}`;
-    } else {
-      connectionId = input.connectionId;
-      const connections = await sql`
-      select id from public.connections where id = ${input.connectionId}
-        and organization_id = ${input.principal.organizationId} and provider = ${input.provider}
-        and account_selection_id = ${input.id} and status = 'connected' for update
-      `;
-      if (!connections.length) throw new Error('This authorization has been replaced. Re-authorize to choose accounts.');
+    await lockProjectOrganization(organizationId, sql);
+    await requireProjectAdminAccess(userId, organizationId, sql);
+    const current = await getConnectionRevision(organizationId, input.provider, sql, true);
+    if (current?.id !== input.previous?.id || current?.version !== input.previous?.version) {
+      throw new Error('This connection changed during authorization. Re-authorize to choose accounts.');
     }
+    const connectionId = current?.id ?? (await sql<Array<{ id: string }>>`
+      insert into public.connections (organization_id, provider, status, connected_by, account_selection_id)
+      values (${organizationId}, ${input.provider}, 'connected', ${userId!}, ${input.id}) returning id
+    `)[0]!.id;
+    if (current && !current.usable) {
+      await sql`update public.connections set status = 'connected', account_selection_id = ${input.id},
+        last_error = null, revoked_at = null where id = ${connectionId}`;
+    }
+    let grant = input.grant;
+    if (current && ['matomo', 'posthog'].includes(input.provider)) {
+      const [previous] = await sql<Array<{ ciphertext: string }>>`
+        select ciphertext from private.provider_credentials where connection_id = ${connectionId} for update
+      `;
+      if (previous && credentialOrigin(decryptSecret(previous.ciphertext, `connection:${organizationId}:${input.provider}`)) !== credentialOrigin(grant.credential)) {
+        grant = { ...grant, replacesInventory: true };
+      }
+    }
+    await sql`delete from private.provider_account_selections where connection_id = ${connectionId}`;
     let initialPageIds: string[] = [];
     if (input.provider === 'meta') {
       const [previous] = await sql<Array<{ ciphertext: string }>>`
         select ciphertext from private.provider_credentials where connection_id = ${connectionId}
-          and organization_id = ${input.principal.organizationId} and provider = 'meta'
+          and organization_id = ${organizationId} and provider = 'meta'
       `;
       if (previous) initialPageIds = decryptSecret<StoredMetaCredential>(previous.ciphertext,
-        `connection:${input.principal.organizationId}:meta`).selectedPageIds ?? [];
+        `connection:${organizationId}:meta`).selectedPageIds ?? [];
     }
     await sql`
       insert into private.provider_account_selections
         (id, organization_id, connection_id, provider, user_id, ciphertext, return_path, subject_digest)
-      values (${input.id}, ${input.principal.organizationId}, ${connectionId}, ${input.provider},
-        ${input.principal.userId!}, ${encryptSecret({ accounts, grant, ...(input.provider === 'meta' ? {
+      values (${input.id}, ${organizationId}, ${connectionId}, ${input.provider},
+        ${userId!}, ${encryptSecret({ accounts, grant, ...(input.provider === 'meta' ? {
           initialPageIds, pages: [...new Map((input.pages ?? []).map(page => [page.id, { id: page.id, name: page.name, category: page.category }])).values()],
-        } : {}) }, selectionAad(input.principal.organizationId, input.id))},
-        ${safeReturnPath(input.returnPath)}, ${grant ? credentialSubjectDigest(input.provider, grant.credential) : null})
+        } : {}) }, selectionAad(organizationId, input.id))},
+        ${safeReturnPath(input.returnPath)}, ${credentialSubjectDigest(input.provider, grant.credential)})
     `;
   });
 }
 
-export async function getAccountSelection(principal: TenantPrincipal, id: string) {
-  requireManager(principal);
-  const rows = await db()<SelectionRow[]>`
-    select selection.id, selection.connection_id, selection.provider, selection.ciphertext, selection.return_path,
-      connection.account_selection_id is null as active_connection
+function selectionRows(sql: Sql, principal: TenantPrincipal, id: string, lock = false) {
+  return sql<SelectionRow[]>`
+    select selection.id, selection.connection_id, selection.provider, selection.ciphertext, selection.return_path
     from private.provider_account_selections selection
     join public.connections connection on connection.id = selection.connection_id
       and (connection.account_selection_id = selection.id or connection.account_selection_id is null)
     where selection.id = ${id} and selection.organization_id = ${principal.organizationId}
       and selection.user_id = ${principal.userId!} and selection.expires_at > now()
       and connection.status = 'connected'
+    ${lock ? sql`for update of connection, selection` : sql``}
   `;
+}
+
+export async function getAccountSelection(principal: TenantPrincipal, id: string) {
+  requireManager(principal);
+  const rows = await selectionRows(db(), principal, id);
   const row = rows[0];
   if (!row) return undefined;
   const { accounts, pages, grant, draft, initialPageIds } = discovery(row.ciphertext, principal.organizationId, id);
-  if (row.activeConnection && !grant) return undefined;
   return { id: row.id, provider: row.provider, returnPath: safeReturnPath(row.returnPath), accounts, pages,
-    initialPageIds, draft, replacesInventory: grant?.replacesInventory };
+    initialPageIds, draft, replacesInventory: grant.replacesInventory };
 }
 
 /** Remember intent only. Never extend a provider grant or activate access during billing. */
@@ -190,21 +176,10 @@ export async function saveAccountSelection(principal: TenantPrincipal, id: strin
     await lockProjectOrganization(principal.organizationId, sql);
     await requireProjectAdminAccess(principal.userId, principal.organizationId, sql);
     await sql`select id from public.organizations where id = ${principal.organizationId} for update`;
-    const rows = await sql<SelectionRow[]>`
-      select selection.id, selection.connection_id, selection.provider, selection.ciphertext, selection.return_path,
-        connection.account_selection_id is null as active_connection
-      from private.provider_account_selections selection
-      join public.connections connection on connection.id = selection.connection_id
-        and (connection.account_selection_id = selection.id or connection.account_selection_id is null)
-      where selection.id = ${id} and selection.organization_id = ${principal.organizationId}
-        and selection.user_id = ${principal.userId!} and selection.expires_at > now()
-        and connection.status = 'connected'
-      for update of connection, selection
-    `;
+    const rows = await selectionRows(sql, principal, id, true);
     const row = rows[0];
     if (!row) throw new Error('This account selection has expired or was already saved. Re-authorize to choose accounts again.');
     const { accounts, pages, grant } = discovery(row.ciphertext, principal.organizationId, id);
-    if (row.activeConnection && !grant) throw new Error('This account selection has expired or was already saved. Re-authorize to choose accounts again.');
     if (row.provider === 'meta' && pages !== undefined && pageIds === undefined) {
       throw new Error('Choose Facebook Pages before saving. Refresh this selection and try again.');
     }
@@ -219,40 +194,24 @@ export async function saveAccountSelection(principal: TenantPrincipal, id: strin
     }
     const selected = accounts.filter(account => selectedIds.has(account.id));
     // Existing disabled rows stay disabled even when adding more accounts.
-    const existing = grant?.replacesInventory ? [] : await sql<Array<{ accountId: string }>>`
+    const existing = grant.replacesInventory ? [] : await sql<Array<{ accountId: string }>>`
       select account_id from public.organization_ad_accounts
       where organization_id = ${principal.organizationId} and provider = ${row.provider} for update
     `;
     const previous = new Set(existing.map(account => account.accountId));
     const newIds = accountIds.filter(value => !previous.has(value));
     const enable = Boolean(activation && newIds.length);
-    if (grant) {
-      const credential = row.provider === 'meta' ? { ...grant.credential, selectedPageIds } : grant.credential;
-      await sql`insert into private.provider_credentials (connection_id, organization_id, provider, ciphertext, subject_digest)
-        values (${row.connectionId}, ${principal.organizationId}, ${row.provider},
-          ${encryptSecret(credential, `connection:${principal.organizationId}:${row.provider}`)}, ${credentialSubjectDigest(row.provider, credential)})
-        on conflict (connection_id) do update set ciphertext = excluded.ciphertext, subject_digest = excluded.subject_digest,
-          key_version = 1, updated_at = now()`;
-      await sql`update public.connections set scopes = ${grant.scopes}, connected_by = ${principal.userId!},
-        connected_at = clock_timestamp(), last_verified_at = now() where id = ${row.connectionId}`;
-    } else if (row.provider === 'meta') {
-      const credentials = await sql<Array<{ ciphertext: string }>>`
-        select ciphertext from private.provider_credentials
-        where connection_id = ${row.connectionId} and organization_id = ${principal.organizationId}
-          and provider = 'meta' for update
-      `;
-      if (!credentials[0]) throw new Error('Meta authorization is unavailable. Re-authorize to choose Pages.');
-      const credentialAad = `connection:${principal.organizationId}:meta`;
-      const credential = decryptSecret<StoredMetaCredential>(credentials[0].ciphertext, credentialAad);
-      await sql`
-        update private.provider_credentials
-        set ciphertext = ${encryptSecret({ ...credential, selectedPageIds }, credentialAad)}, updated_at = now()
-        where connection_id = ${row.connectionId} and organization_id = ${principal.organizationId} and provider = 'meta'
-      `;
-    }
+    const credential = row.provider === 'meta' ? { ...grant.credential, selectedPageIds } : grant.credential;
+    await sql`insert into private.provider_credentials (connection_id, organization_id, provider, ciphertext, subject_digest)
+      values (${row.connectionId}, ${principal.organizationId}, ${row.provider},
+        ${encryptSecret(credential, `connection:${principal.organizationId}:${row.provider}`)}, ${credentialSubjectDigest(row.provider, credential)})
+      on conflict (connection_id) do update set ciphertext = excluded.ciphertext, subject_digest = excluded.subject_digest,
+        key_version = 1, updated_at = now()`;
+    await sql`update public.connections set scopes = ${grant.scopes}, connected_by = ${principal.userId!},
+      connected_at = clock_timestamp(), last_verified_at = now() where id = ${row.connectionId}`;
     await sql`
       delete from public.organization_ad_accounts where organization_id = ${principal.organizationId}
-        and provider = ${row.provider} and (${grant?.replacesInventory ?? false} or not (account_id = any(${accountIds}::text[])))
+        and provider = ${row.provider} and (${grant.replacesInventory ?? false} or not (account_id = any(${accountIds}::text[])))
     `;
     for (const account of selected) {
       await sql`
@@ -294,16 +253,11 @@ export async function saveAccountSelection(principal: TenantPrincipal, id: strin
       where id = ${row.connectionId} and organization_id = ${principal.organizationId}
     `;
     await sql`delete from private.provider_account_selections where id = ${id} and organization_id = ${principal.organizationId}`;
-    await sql`
-      insert into public.audit_events (organization_id, actor_user_id, event, provider, tool, account_id, summary, details)
-      values (${principal.organizationId}, ${principal.userId!}, 'account_access_updated', ${row.provider},
-        'account_selection_save', '*', ${`Added ${selected.length} selected ${providerLabel(row.provider)} account(s)`},
-        ${sql.json({ selectedAccountIds: accountIds, enabledAccountIds: enable ? newIds : [], ...(row.provider === 'meta' ? { selectedPageIds } : {}) } as never)})
-    `;
-    const returnUrl = new URL(safeReturnPath(row.returnPath), 'https://adport.invalid');
-    returnUrl.searchParams.delete('connected');
-    returnUrl.searchParams.set('accounts_saved', row.provider);
-    if (enable) returnUrl.searchParams.set('access_enabled', '1');
-    return { returnPath: `${returnUrl.pathname}${returnUrl.search}${returnUrl.hash}`, count: selected.length, provider: row.provider, enabledCount: enable ? newIds.length : 0 };
+    await recordAudit(principal, {
+      event: 'account_access_updated', provider: row.provider, tool: 'account_selection_save', accountId: '*',
+      summary: `Added ${selected.length} selected ${providerLabel(row.provider)} account(s)`,
+      details: { selectedAccountIds: accountIds, enabledAccountIds: enable ? newIds : [], ...(row.provider === 'meta' ? { selectedPageIds } : {}) },
+    }, sql);
+    return { returnPath: safeReturnPath(row.returnPath), count: selected.length, provider: row.provider, enabledCount: enable ? newIds.length : 0 };
   });
 }

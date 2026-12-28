@@ -1,5 +1,4 @@
 import 'server-only';
-import { databasePlan } from './database-plan';
 import type Stripe from 'stripe';
 import { env } from '@/lib/env';
 import { db } from '@/lib/db';
@@ -14,7 +13,7 @@ export async function endComplimentaryPlan(organizationId: string, userId: strin
     const current = await getOrganizationEntitlement(defaultProjectId, sql);
     if (current.billingProvider === 'stripe' || current.providerCustomerId || current.providerSubscriptionId) throw new Error('Stripe billing must be managed in the billing portal.');
     if (current.plan.id === 'free') return;
-    await sql`update public.organization_subscriptions set plan = ${databasePlan(sql, 'free')}, status = 'active', current_period_end = null,
+    await sql`update public.organization_subscriptions set plan = 'free', status = 'active', current_period_end = null,
       cancel_at_period_end = false, cancel_at = null, canceled_at = null, cancellation_reason = null
       where organization_id = ${organizationId}`;
     await applyOrganizationPlanLimits(sql, organizationId, 'free');

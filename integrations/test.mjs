@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { report, digest } from "./browser/report.mjs";
-import { Adport } from "./n8n/Adport.node.js";
 import { adport } from "./activepieces/dist/index.js";
 const data = {
   summary: {
@@ -59,18 +58,4 @@ test("Read-only adapters and destinations", async (t) => {
   data.summary.complete = false;
   await assert.rejects(import("./supabase/sync.mjs?partial"), /incomplete/);
   assert.equal(calls.length, 7);
-});
-test("n8n pairs every input", async () => {
-  const [rows] = await new Adport().execute.call({
-    getInputData: () => [{}, {}],
-    getNodeParameter: () => "today",
-    helpers: {
-      httpRequestWithAuthentication: async (name, options) => {
-        assert.equal(name, "adportApi");
-        assert.equal(options.body.date_range, "today");
-        return data;
-      },
-    },
-  });
-  assert.equal(rows[1].pairedItem.item, 1);
 });

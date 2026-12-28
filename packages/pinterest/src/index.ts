@@ -1,4 +1,4 @@
-import type { CredentialStore, ProviderModule } from '@adport/core';
+import { resolveOAuthCredentials, type CredentialStore, type ProviderModule } from '@adport/core';
 import { PinterestAdsClient, type PinterestCredentials } from './client.js';
 import { PinterestAdsProvider } from './provider.js';
 import { pinterestTools } from './tools.js';
@@ -7,19 +7,8 @@ export { PinterestAdsProvider } from './provider.js';
 export { pinterestTools } from './tools.js';
 export { accountSchema, campaignSchema } from './schemas.js';
 
-export async function resolvePinterestCredentials(store: CredentialStore): Promise<PinterestCredentials | undefined> {
-  const data = (await store.get('pinterest'))?.data;
-  if (data?.client_id && data.client_secret && data.refresh_token) return {
-    clientId: data.client_id, clientSecret: data.client_secret, refreshToken: data.refresh_token,
-    onRefreshToken: async refreshToken => {
-      const latest = await store.get('pinterest');
-      if (latest) await store.set({ provider: 'pinterest', source: latest.source, data: { ...latest.data, refresh_token: refreshToken } });
-    },
-  };
-  if (process.env.PINTEREST_CLIENT_ID && process.env.PINTEREST_CLIENT_SECRET && process.env.PINTEREST_REFRESH_TOKEN) return {
-    clientId: process.env.PINTEREST_CLIENT_ID, clientSecret: process.env.PINTEREST_CLIENT_SECRET, refreshToken: process.env.PINTEREST_REFRESH_TOKEN,
-  };
-  return undefined;
+export function resolvePinterestCredentials(store: CredentialStore): Promise<PinterestCredentials | undefined> {
+  return resolveOAuthCredentials('pinterest', store);
 }
 export async function createPinterestModule(store: CredentialStore): Promise<ProviderModule | undefined> {
   const credentials = await resolvePinterestCredentials(store);

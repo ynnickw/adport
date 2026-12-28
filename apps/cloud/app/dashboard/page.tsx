@@ -26,7 +26,7 @@ async function OverviewPage({ searchParams }: { searchParams?: Promise<Record<st
   const query = await searchParams ?? {};
   let initialRange: OverviewRange = 'last_7_days';
   try { initialRange = overviewRangeFromParams(new URLSearchParams(Object.entries(query).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))); } catch { /* Invalid shared links use the default reporting period. */ }
-  if (isSyntheticReviewer(tenant.organizationId)) return <SyntheticReviewer tenant={tenant} />;
+  if (isSyntheticReviewer(tenant.organizationId)) return <SyntheticReviewer />;
   const [connections, pending, accounts] = await Promise.all([
     listConnections(tenant.organizationId, tenant.userId),
     pendingCount(tenant.organizationId),
@@ -78,7 +78,7 @@ async function OverviewPage({ searchParams }: { searchParams?: Promise<Record<st
   </>;
   return (
     <main className="page overview-page">
-      {hasAccounts ? <LiveData key={tenant.organizationId} organizationId={tenant.organizationId} connected initialRange={initialRange}>{nextSteps}</LiveData>
+      {hasAccounts ? <LiveData key={tenant.organizationId} organizationId={tenant.organizationId} initialRange={initialRange}>{nextSteps}</LiveData>
         : <><DashboardPageHeader title="Overview" />{nextSteps}</>}
       {(['advertising', 'analytics'] as const).map(category => {
         const categoryConnections = connections.filter(connection => usesAdAccountSlot(connection.provider) === (category === 'advertising'));
@@ -100,7 +100,7 @@ async function AssistantSummary({ tenant, providers, canManage }: { tenant: Dash
   const assistantStatus = await withinReadDeadline(getAssistantConnectionStatus({ ...tenant, scopes: [] }, undefined, providers), 5_000)
     .catch(() => undefined);
   return <>
-    {canManage && tenant.onboardingStep !== 'complete' && assistantStatus && !assistantStatus.authorized ? <SetupChecklist key={`${tenant.userId}:${tenant.organizationId}`} userId={tenant.userId} projectId={tenant.organizationId} projectName={tenant.organizationName} connected accountsEnabled assistantAuthorized={assistantStatus.authorized} assistantVerified={assistantStatus.verified} /> : null}
+    {canManage && tenant.onboardingStep !== 'complete' && assistantStatus && !assistantStatus.authorized ? <SetupChecklist key={`${tenant.userId}:${tenant.organizationId}`} userId={tenant.userId} projectId={tenant.organizationId} projectName={tenant.organizationName} /> : null}
     {assistantStatus?.authorized ? <AskAssistant userId={tenant.userId} projectName={tenant.organizationName} clientName={assistantStatus.clientName}
       providers={assistantStatus.providers} verified={assistantStatus.verified} lastRead={assistantStatus.lastReadAt && formatRelative(assistantStatus.lastReadAt)} />
     : (!canManage || tenant.onboardingStep === 'complete' || !assistantStatus) ? <section className="setup-next-step row-link">

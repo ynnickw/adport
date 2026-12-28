@@ -5,7 +5,6 @@ import { accountKey } from './connections/account-scope';
 import { PROVIDER_LABELS, usesAdAccountSlot } from './connections/providers';
 import { randomBytes } from 'node:crypto';
 import type {
-  Account,
   ApprovalState,
   ApprovalStatus,
   AuditEntry,
@@ -24,12 +23,10 @@ import { PlanLimitError, type UpgradePlanId } from './billing/plan-limit';
 import { capturePlanLimitReached } from './product-analytics/plan-limit-analytics';
 import { lockProjectOrganization } from './organizations/member-capacity';
 import {
-  credentialSubjectDigest,
   type CloudProvider,
-  type MatomoApplication,
+  type OAuthGrantOptions,
   type OAuthProvider,
   type ProviderCredentialMap,
-  type StoredGoogleCredential,
   type StoredProviderCredential,
   type TenantPrincipal,
 } from './types';
@@ -74,21 +71,13 @@ export async function getOrganizationPolicy(organizationId: string, sql: postgre
   return policySchema.parse(rows[0]?.policy ?? {});
 }
 
-export async function createOAuthTransaction(input: {
+export async function createOAuthTransaction(input: OAuthGrantOptions & {
   organizationId: string;
   userId: string;
   provider: OAuthProvider;
   state: string;
   verifier: string;
   returnPath?: string;
-  matomoApplication?: MatomoApplication;
-  posthogRegion?: 'us' | 'eu';
-  gravityAccess?: 'read' | 'write' | 'spend';
-  googleDataManager?: boolean;
-  redditConversions?: boolean;
-  pinterestPinManagement?: boolean;
-  pinterestSecretPins?: boolean;
-  pinterestCatalogManagement?: boolean;
 }): Promise<void> {
   const aad = `oauth:${input.organizationId}:${input.userId}:${input.provider}`;
   await db()`
@@ -100,18 +89,10 @@ export async function createOAuthTransaction(input: {
   `;
 }
 
-export async function consumeOAuthTransaction(provider: OAuthProvider, state: string, userId: string): Promise<{
+export async function consumeOAuthTransaction(provider: OAuthProvider, state: string, userId: string): Promise<OAuthGrantOptions & {
   organizationId: string;
   verifier: string;
   returnPath: string;
-  matomoApplication?: MatomoApplication;
-  posthogRegion?: 'us' | 'eu';
-  gravityAccess?: 'read' | 'write' | 'spend';
-  googleDataManager?: boolean;
-  redditConversions?: boolean;
-  pinterestPinManagement?: boolean;
-  pinterestSecretPins?: boolean;
-  pinterestCatalogManagement?: boolean;
 }> {
   return db().begin(async (sql) => {
     const rows = await sql<Array<{
@@ -134,87 +115,9 @@ export async function consumeOAuthTransaction(provider: OAuthProvider, state: st
     }
     await sql`update private.oauth_transactions set consumed_at = now() where id = ${transaction.id}`;
     const aad = `oauth:${transaction.organizationId}:${userId}:${provider}`;
-    const secret = decryptSecret<{ verifier: string; gravityAccess?: 'read' | 'write' | 'spend'; matomoApplication?: MatomoApplication; posthogRegion?: 'us' | 'eu'; googleDataManager?: boolean; redditConversions?: boolean; pinterestPinManagement?: boolean; pinterestSecretPins?: boolean; pinterestCatalogManagement?: boolean }>(transaction.verifierCiphertext, aad);
+    const secret = decryptSecret<OAuthGrantOptions & { verifier: string }>(transaction.verifierCiphertext, aad);
     return { organizationId: transaction.organizationId, verifier: secret.verifier, returnPath: transaction.returnPath, ...(provider === 'gravity' ? { gravityAccess: secret.gravityAccess } : {}), ...(provider === 'matomo' ? { matomoApplication: secret.matomoApplication } : {}), ...(provider === 'posthog' ? { posthogRegion: secret.posthogRegion } : {}), ...(provider === 'google' && secret.googleDataManager === true ? { googleDataManager: true } : {}), ...(provider === 'reddit' && secret.redditConversions === true ? { redditConversions: true } : {}), ...(provider === 'pinterest' && secret.pinterestPinManagement === true ? { pinterestPinManagement: true } : {}), ...(provider === 'pinterest' && secret.pinterestSecretPins === true ? { pinterestSecretPins: true } : {}), ...(provider === 'pinterest' && secret.pinterestCatalogManagement === true ? { pinterestCatalogManagement: true } : {}) };
   });
-}
-
-export async function upsertGoogleConnection(input: {
-  organizationId: string;
-  userId: string;
-  refreshToken: string;
-  accessibleCustomerIds: string[];
-  loginCustomerId?: string;
-}): Promise<string> {
-  return upsertProviderConnection({
-    organizationId: input.organizationId,
-    userId: input.userId,
-    provider: 'google',
-    credential: { refreshToken: input.refreshToken, loginCustomerId: input.loginCustomerId },
-    externalSubject: input.accessibleCustomerIds.join(','),
-    externalLabel: `${input.accessibleCustomerIds.length} accessible Google Ads account(s)`,
-    scopes: ['https://www.googleapis.com/auth/adwords'],
-  });
-}
-
-export async function upsertProviderConnection<P extends CloudProvider>(input: {
-  organizationId: string;
-  userId: string;
-  provider: P;
-  credential: ProviderCredentialMap[P];
-  externalSubject?: string;
-  externalLabel?: string;
-  scopes?: string[];
-  selectionId?: string;
-}): Promise<string> {
-  return db().begin(async (sql) => {
-    await lockProjectOrganization(input.organizationId, sql);
-    await requireProjectAdminAccess(input.userId, input.organizationId, sql);
-    const rows = await sql<Array<{ id: string }>>`
-      insert into public.connections
-        (organization_id, provider, status, external_subject, external_label, scopes, connected_by, last_verified_at, last_error, revoked_at, account_selection_id)
-      values
-        (${input.organizationId}, ${input.provider}, 'connected', ${input.externalSubject ?? null},
-         ${input.externalLabel ?? `${input.provider} connection`},
-         ${input.scopes ?? []}, ${input.userId}, now(), null, null, ${input.selectionId ?? null})
-      on conflict (organization_id, provider) do update set
-        status = 'connected',
-        external_subject = excluded.external_subject,
-        external_label = excluded.external_label,
-        scopes = excluded.scopes,
-        connected_by = excluded.connected_by,
-        connected_at = now(),
-        last_verified_at = now(),
-        last_error = null,
-        account_selection_id = excluded.account_selection_id,
-        revoked_at = null
-      returning id
-    `;
-    const connectionId = rows[0]!.id;
-    await sql`delete from private.provider_account_selections where connection_id = ${connectionId}`;
-    const aad = `connection:${input.organizationId}:${input.provider}`;
-    if (input.provider === 'matomo' && 'url' in input.credential) {
-      // Site IDs are local to an instance. A different instance needs a fresh site selection.
-      const [previous] = await sql<Array<{ ciphertext: string }>>`
-        select ciphertext from private.provider_credentials where connection_id = ${connectionId}`;
-      if (previous && decryptSecret<ProviderCredentialMap['matomo']>(previous.ciphertext, aad).url !== input.credential.url) {
-        await sql`delete from public.organization_ad_accounts where organization_id = ${input.organizationId}
-          and connection_id = ${connectionId} and provider = 'matomo'`;
-      }
-    }
-    await sql`
-      insert into private.provider_credentials (connection_id, organization_id, provider, ciphertext, subject_digest)
-      values (${connectionId}, ${input.organizationId}, ${input.provider}, ${encryptSecret(input.credential, aad)},
-        ${credentialSubjectDigest(input.provider, input.credential)})
-      on conflict (connection_id) do update set ciphertext = excluded.ciphertext, subject_digest = excluded.subject_digest,
-        key_version = 1, updated_at = now()
-    `;
-    return connectionId;
-  });
-}
-
-export async function loadGoogleCredential(organizationId: string): Promise<(StoredGoogleCredential & { connectionId: string }) | undefined> {
-  return loadProviderCredential(organizationId, 'google');
 }
 
 export async function loadProviderCredential<P extends CloudProvider>(
@@ -235,7 +138,7 @@ export async function loadProviderCredential<P extends CloudProvider>(
   };
 }
 
-export async function loadProviderCredentials(organizationId: string, includePendingSelection = false, sql: postgres.Sql | postgres.TransactionSql = db()): Promise<Partial<{
+export async function loadProviderCredentials(organizationId: string, sql: postgres.Sql | postgres.TransactionSql = db()): Promise<Partial<{
   [P in CloudProvider]: ProviderCredentialMap[P] & { connectionId: string };
 }>> {
   const rows = await sql<Array<{ connectionId: string; provider: CloudProvider; ciphertext: string }>>`
@@ -243,7 +146,7 @@ export async function loadProviderCredentials(organizationId: string, includePen
     from private.provider_credentials credential
     join public.connections connection on connection.id = credential.connection_id
     where credential.organization_id = ${organizationId} and connection.status = 'connected'
-      and (${includePendingSelection} or connection.account_selection_id is null)
+      and connection.account_selection_id is null
   `;
   const credentials: Partial<Record<CloudProvider, StoredProviderCredential & { connectionId: string }>> = {};
   for (const row of rows) {
@@ -253,28 +156,6 @@ export async function loadProviderCredentials(organizationId: string, includePen
     };
   }
   return credentials as Partial<{ [P in CloudProvider]: ProviderCredentialMap[P] & { connectionId: string } }>;
-}
-
-export async function setConnectionVerification(
-  organizationId: string,
-  provider: CloudProvider,
-  result: { ok: true; label: string; subject?: string } | { ok: false; error: string },
-  selectionId?: string,
-): Promise<void> {
-  if (result.ok) {
-    await db()`
-      update public.connections set status = 'connected', external_label = ${result.label},
-        external_subject = ${result.subject ?? null}, last_verified_at = now(), last_error = null, revoked_at = null
-      where organization_id = ${organizationId} and provider = ${provider}
-        and (${selectionId ?? null}::uuid is null or account_selection_id = ${selectionId ?? null}::uuid)
-    `;
-  } else {
-    await db()`
-      update public.connections set status = 'error', last_error = ${result.error}, last_verified_at = now()
-      where organization_id = ${organizationId} and provider = ${provider}
-        and (${selectionId ?? null}::uuid is null or account_selection_id = ${selectionId ?? null}::uuid)
-    `;
-  }
 }
 
 export async function removeProviderConnection(
@@ -303,15 +184,11 @@ export async function removeUnactivatedProviderConnection(principal: TenantPrinc
   });
 }
 
-export async function removeGoogleConnection(organizationId: string, connectionId: string): Promise<boolean> {
-  return removeProviderConnection(organizationId, 'google', connectionId);
-}
-
 export async function recordAudit(
   principal: TenantPrincipal,
   entry: {
     event: AuditEntry['event'] | 'connected' | 'revoked' | 'api_key_created' | 'api_key_revoked'
-      | 'member_invited' | 'member_role_updated' | 'member_removed' | 'settings_updated' | 'deletion_requested'
+      | 'member_invited' | 'member_role_updated' | 'member_removed' | 'settings_updated'
       | 'subscription_updated' | 'account_access_updated';
     provider: string;
     tool: string;
@@ -349,12 +226,8 @@ export async function createApiKey(input: {
       returning id
     `;
     const id = rows[0]!.id;
-    await sql`
-      insert into public.audit_events
-        (organization_id, actor_user_id, event, provider, tool, account_id, summary)
-      values (${input.organizationId}, ${input.userId}, 'api_key_created', 'cloud', 'api_key_create', '*',
-        ${`Created API key ${prefix}…`})
-    `;
+    await recordAudit({ organizationId: input.organizationId, userId: input.userId, scopes: [] },
+      { event: 'api_key_created', provider: 'cloud', tool: 'api_key_create', accountId: '*', summary: `Created API key ${prefix}…` }, sql);
     return { id, key, prefix };
   });
 }
@@ -387,18 +260,14 @@ export async function revokeApiKey(principal: TenantPrincipal, id: string): Prom
       returning id
     `;
     if (rows.length) {
-      await sql`
-        insert into public.audit_events
-          (organization_id, actor_user_id, api_key_id, event, provider, tool, account_id, summary)
-        values (${principal.organizationId}, ${principal.userId ?? null}, ${principal.apiKeyId ?? null},
-          'api_key_revoked', 'cloud', 'api_key_revoke', '*', ${`Revoked API key ${id}`})
-      `;
+      await recordAudit(principal,
+        { event: 'api_key_revoked', provider: 'cloud', tool: 'api_key_revoke', accountId: '*', summary: `Revoked API key ${id}` }, sql);
     }
     return rows.length === 1;
   });
 }
 
-export async function enforceRateLimit(subject: string, limit = 120, windowSeconds = 60): Promise<boolean> {
+export async function enforceRateLimit(subject: string, limit = 120): Promise<boolean> {
   const subjectHash = digestState(subject);
   const rows = await db()<Array<{ requestCount: number }>>`
     insert into private.rate_limit_buckets (subject_hash, window_start, request_count)
@@ -409,7 +278,7 @@ export async function enforceRateLimit(subject: string, limit = 120, windowSecon
     returning request_count
   `;
   if (Math.random() < 0.01) {
-    await db()`delete from private.rate_limit_buckets where window_start < now() - (${windowSeconds * 10} * interval '1 second')`;
+    await db()`delete from private.rate_limit_buckets where window_start < now() - interval '10 minutes'`;
   }
   return rows.length === 1;
 }
@@ -592,29 +461,14 @@ export class PostgresFindingsStore implements FindingsRepository {
   constructor(private readonly organizationId: string) {}
 
   async list(filter: { status?: FindingStatus; provider?: string } = {}): Promise<AuditFinding[]> {
-    const rows = filter.status && filter.provider
-      ? await db()<Array<{ finding: AuditFinding }>>`
-          select finding from public.findings
-          where organization_id = ${this.organizationId} and status = ${filter.status} and provider = ${filter.provider}
-          order by case severity when 'critical' then 0 when 'warn' then 1 else 2 end, updated_at desc
-        `
-      : filter.status
-        ? await db()<Array<{ finding: AuditFinding }>>`
-            select finding from public.findings
-            where organization_id = ${this.organizationId} and status = ${filter.status}
-            order by case severity when 'critical' then 0 when 'warn' then 1 else 2 end, updated_at desc
-          `
-        : filter.provider
-          ? await db()<Array<{ finding: AuditFinding }>>`
-              select finding from public.findings
-              where organization_id = ${this.organizationId} and provider = ${filter.provider}
-              order by case severity when 'critical' then 0 when 'warn' then 1 else 2 end, updated_at desc
-            `
-          : await db()<Array<{ finding: AuditFinding }>>`
-              select finding from public.findings
-              where organization_id = ${this.organizationId}
-              order by case severity when 'critical' then 0 when 'warn' then 1 else 2 end, updated_at desc
-            `;
+    const sql = db();
+    const rows = await sql<Array<{ finding: AuditFinding }>>`
+      select finding from public.findings
+      where organization_id = ${this.organizationId}
+        ${filter.status ? sql`and status = ${filter.status}` : sql``}
+        ${filter.provider ? sql`and provider = ${filter.provider}` : sql``}
+      order by case severity when 'critical' then 0 when 'warn' then 1 else 2 end, updated_at desc
+    `;
     return rows.map((row) => row.finding);
   }
 
@@ -714,81 +568,6 @@ export interface OrganizationAdAccount {
   lastSeenAt: Date;
 }
 
-/**
- * Replace a provider's discovered account inventory while preserving explicit
- * active selections. Newly discovered accounts remain inactive until an owner
- * or admin selects them; OAuth consent alone never expands agent access.
- */
-export async function syncDiscoveredAccounts(input: {
-  organizationId: string;
-  connectionId: string;
-  provider: CloudProvider;
-  accounts: Account[];
-  maxActiveAccounts: number | null;
-}): Promise<string[]> {
-  return db().begin(async (sql) => {
-    const current = await sql<OrganizationAdAccount[]>`
-      select organization_id, connection_id, provider, account_id, name, currency, status,
-        enabled, discovered_at, last_seen_at
-      from public.organization_ad_accounts
-      where organization_id = ${input.organizationId} and provider = ${input.provider}
-      for update
-    `;
-    const discoveredIds = new Set(input.accounts.map((account) => account.id));
-    for (const row of current) {
-      if (!discoveredIds.has(row.accountId)) {
-        await sql`
-          delete from public.organization_ad_accounts
-          where organization_id = ${input.organizationId} and provider = ${input.provider} and account_id = ${row.accountId}
-        `;
-      }
-    }
-    for (const account of input.accounts) {
-      await sql`
-        insert into public.organization_ad_accounts
-          (organization_id, connection_id, provider, account_id, name, currency, status)
-        values
-          (${input.organizationId}, ${input.connectionId}, ${input.provider}, ${account.id}, ${account.name || account.id},
-           ${account.currency ?? null}, ${account.status ?? null})
-        on conflict (organization_id, provider, account_id) do update set
-          connection_id = excluded.connection_id,
-          name = excluded.name,
-          currency = excluded.currency,
-          status = excluded.status,
-          last_seen_at = now()
-      `;
-    }
-
-    const refreshed = await sql<OrganizationAdAccount[]>`
-      select organization_id, connection_id, provider, account_id, name, currency, status,
-        enabled, discovered_at, last_seen_at
-      from public.organization_ad_accounts
-      where organization_id = ${input.organizationId} and provider = ${input.provider}
-      order by enabled desc, discovered_at asc, account_id asc
-      for update
-    `;
-    const otherRows = await sql<Array<{ count: number }>>`
-      select count(*)::int as count from public.organization_ad_accounts
-      where organization_id = ${input.organizationId} and provider <> ${input.provider} and enabled = true
-        and private.provider_uses_ad_account_slot(provider)
-    `;
-    const available = !usesAdAccountSlot(input.provider) || input.maxActiveAccounts === null
-      ? refreshed.length
-      : Math.max(0, input.maxActiveAccounts - (otherRows[0]?.count ?? 0));
-    const enabledIds = new Set(refreshed.filter((account) => account.enabled).slice(0, available).map((account) => account.accountId));
-    for (const account of refreshed) {
-      const enabled = enabledIds.has(account.accountId);
-      if (account.enabled !== enabled) {
-        await sql`
-          update public.organization_ad_accounts set enabled = ${enabled}
-          where organization_id = ${input.organizationId} and provider = ${input.provider} and account_id = ${account.accountId}
-        `;
-      }
-    }
-    return [...enabledIds];
-  });
-}
-
 export async function listOrganizationAdAccounts(organizationId: string, sql: postgres.Sql | postgres.TransactionSql = db()): Promise<OrganizationAdAccount[]> {
   return sql<OrganizationAdAccount[]>`
     -- Rank across all projects in the same order as a billing downgrade.
@@ -832,7 +611,7 @@ export async function loadEnabledAccountIds(organizationId: string, sql: postgre
 export async function loadProviderRuntimeState(organizationId: string) {
   return db().begin('isolation level repeatable read read only', async sql => {
     const [credentials, enabledAccountIds, inventory] = await Promise.all([
-      loadProviderCredentials(organizationId, false, sql),
+      loadProviderCredentials(organizationId, sql),
       loadEnabledAccountIds(organizationId, sql),
       listOrganizationAdAccounts(organizationId, sql),
     ]);
@@ -888,15 +667,10 @@ export async function setOrganizationAdAccountEnabled(input: {
       update public.organization_ad_accounts set enabled = ${input.enabled}
       where organization_id = ${input.principal.organizationId} and provider = ${input.provider} and account_id = ${input.accountId}
     `;
-    await sql`
-      insert into public.audit_events
-        (organization_id, actor_user_id, event, provider, tool, account_id, summary, details)
-      values
-        (${input.principal.organizationId}, ${input.principal.userId ?? null}, 'account_access_updated',
-         ${input.provider}, 'account_access_update', ${input.accountId},
-         ${`${input.enabled ? 'Enabled' : 'Disabled'} ${account.name} for agent access`},
-         ${sql.json({ enabled: input.enabled } as never)})
-    `;
+    await recordAudit(input.principal, {
+      event: 'account_access_updated', provider: input.provider, tool: 'account_access_update', accountId: input.accountId,
+      summary: `${input.enabled ? 'Enabled' : 'Disabled'} ${account.name} for agent access`, details: { enabled: input.enabled },
+    }, sql);
   });
 }
 
@@ -958,13 +732,6 @@ export async function countPendingOperations(organizationId: string): Promise<nu
   const rows = await db()<Array<{ count: number }>>`
     select count(*)::int as count from public.pending_operations
     where organization_id = ${organizationId} and consumed_at is null and expires_at > now()
-  `;
-  return rows[0]?.count ?? 0;
-}
-
-export async function countAuditEvents(organizationId: string): Promise<number> {
-  const rows = await db()<Array<{ count: number }>>`
-    select count(*)::int as count from public.audit_events where organization_id = ${organizationId}
   `;
   return rows[0]?.count ?? 0;
 }

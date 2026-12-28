@@ -4,8 +4,7 @@ import { analyticsConfig, analyticsPreference, captureProductEvent, setAnalytics
 import { ANALYTICS_PAGES } from '@/lib/product-analytics/analytics-pages';
 import { billingInteractionSchema } from '@/lib/product-analytics/analytics-events';
 import { enforceRateLimit } from '@/lib/repository';
-import { env } from '@/lib/env';
-import { HttpError, apiError, noStoreJson } from '@/lib/http';
+import { HttpError, apiError, isSameOrigin, noStoreJson } from '@/lib/http';
 
 const inputSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('preference'), enabled: z.boolean() }).strict(),
@@ -22,7 +21,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    if (request.headers.get('origin') !== new URL(env().ADPORT_CLOUD_BASE_URL).origin) throw new HttpError('Invalid origin.', 403);
+    if (!isSameOrigin(request)) throw new HttpError('Invalid origin.', 403);
     const input = inputSchema.parse(await request.json());
     const principal = await sessionPrincipal(input.action === 'billing' ? input.projectId : undefined).catch(() => { throw new HttpError('Sign in to manage analytics.', 401); });
     if (!(input.action === 'preference' && !input.enabled) && !await enforceRateLimit(`analytics:${principal.userId}`, 90)) throw new HttpError('Please try again shortly.', 429);
@@ -31,9 +30,7 @@ export async function POST(request: Request) {
       if (input.enabled) captureProductEvent(principal, { event: 'analytics_enabled' });
       return noStoreJson({ enabled: input.enabled });
     }
-    if (input.action === 'billing') {
-      if (analyticsConfig() && await analyticsPreference(principal.userId!) === true) captureProductEvent(principal, input.interaction);
-    } else captureProductEvent(principal, { event: 'dashboard_viewed', page: input.page });
+    captureProductEvent(principal, input.action === 'billing' ? input.interaction : { event: 'dashboard_viewed', page: input.page });
     return noStoreJson({ accepted: true });
   } catch (error) { return apiError(error, error instanceof HttpError ? error.status : 400); }
 }
