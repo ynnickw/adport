@@ -37,13 +37,13 @@ function renderManaged(platform: string, options: Options = {}) {
 }
 
 describe('compact provider connection list', () => {
-  it('reconnects a healthy TikTok connection with native same-tab navigation', () => {
+  it('adds accounts on a healthy TikTok connection with native same-tab navigation', () => {
     const view = renderClient(providerList({ connections: [{ ...connection, provider: 'tiktok' }] }));
     const row = within(view.getByRole('listitem', { name: 'TikTok Ads' }));
     expect(row.getByRole('link', { name: 'View accounts' }).getAttribute('href')).toBe('/dashboard/accounts?select_provider=tiktok');
     fireEvent.click(row.getByRole('button', { name: 'Manage TikTok Ads' }));
     const menu = within(row.getByRole('dialog', { name: 'Manage TikTok Ads' }));
-    const reconnect = menu.getByRole('link', { name: 'Reconnect TikTok Ads' });
+    const reconnect = menu.getByRole('link', { name: 'Add accounts for TikTok Ads' });
     expect(reconnect.getAttribute('href')).toBe('/api/oauth/tiktok/start?organization_id=org&return_to=%2Fdashboard%2Fconnections');
     expect(reconnect.getAttribute('target')).toBeNull();
     const popup = vi.spyOn(window, 'open').mockReturnValue(null);

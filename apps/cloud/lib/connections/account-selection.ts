@@ -32,7 +32,8 @@ const aad = (organizationId: string, id: string) => `account-selection:${organiz
 
 export interface SelectablePage { id: string; name: string; category?: string }
 interface StagedGrant { credential: StoredProviderCredential; scopes: string[]; replacesInventory?: boolean }
-interface Discovery { accounts: Account[]; pages?: SelectablePage[]; grant?: StagedGrant }
+export interface SelectionDraft { accountIds: string[]; pageIds: string[] }
+interface Discovery { draft?: SelectionDraft; initialPageIds?: string[]; accounts: Account[]; pages?: SelectablePage[]; grant?: StagedGrant }
 function discovery(ciphertext: string, organizationId: string, id: string): Discovery {
   const value = decryptSecret<Account[] | Discovery>(ciphertext, aad(organizationId, id));
   // In-flight authorizations created before this release remain readable.
@@ -117,12 +118,21 @@ export async function stageAccountSelection(input: {
       `;
       if (!connections.length) throw new Error('This authorization has been replaced. Re-authorize to choose accounts.');
     }
+    let initialPageIds: string[] = [];
+    if (input.provider === 'meta') {
+      const [previous] = await sql<Array<{ ciphertext: string }>>`
+        select ciphertext from private.provider_credentials where connection_id = ${connectionId}
+          and organization_id = ${input.principal.organizationId} and provider = 'meta'
+      `;
+      if (previous) initialPageIds = decryptSecret<StoredMetaCredential>(previous.ciphertext,
+        `connection:${input.principal.organizationId}:meta`).selectedPageIds ?? [];
+    }
     await sql`
       insert into private.provider_account_selections
         (id, organization_id, connection_id, provider, user_id, ciphertext, return_path, subject_digest)
       values (${input.id}, ${input.principal.organizationId}, ${connectionId}, ${input.provider},
         ${input.principal.userId!}, ${encryptSecret({ accounts, grant, ...(input.provider === 'meta' ? {
-          pages: [...new Map((input.pages ?? []).map(page => [page.id, { id: page.id, name: page.name, category: page.category }])).values()],
+          initialPageIds, pages: [...new Map((input.pages ?? []).map(page => [page.id, { id: page.id, name: page.name, category: page.category }])).values()],
         } : {}) }, aad(input.principal.organizationId, input.id))},
         ${safeReturnPath(input.returnPath)}, ${grant ? credentialSubjectDigest(input.provider, grant.credential) : null})
     `;
@@ -147,10 +157,32 @@ export async function getAccountSelection(principal: TenantPrincipal, id: string
   `;
   const row = rows[0];
   if (!row) return undefined;
-  const { accounts, pages, grant } = discovery(row.ciphertext, principal.organizationId, id);
+  const { accounts, pages, grant, draft, initialPageIds } = discovery(row.ciphertext, principal.organizationId, id);
   if (row.activeConnection && !grant) return undefined;
   return { id: row.id, provider: row.provider, returnPath: safeReturnPath(row.returnPath), accounts, pages,
-    replacesInventory: grant?.replacesInventory };
+    initialPageIds, draft, replacesInventory: grant?.replacesInventory };
+}
+
+/** Remember intent only. Never extend a provider grant or activate access during billing. */
+export async function rememberSelection(principal: TenantPrincipal, id: string, draft: SelectionDraft) {
+  requireManager(principal);
+  await db().begin(async sql => {
+    await requireProjectAdminAccess(principal.userId, principal.organizationId, sql);
+    const [row] = await sql<Array<{ ciphertext: string }>>`
+      select ciphertext from private.provider_account_selections where id = ${id}
+        and organization_id = ${principal.organizationId} and user_id = ${principal.userId!}
+        and expires_at > now() for update
+    `;
+    if (!row) throw new Error('Selection expired. Reconnect to choose accounts again.');
+    const snapshot = discovery(row.ciphertext, principal.organizationId, id);
+    const accounts = new Set(snapshot.accounts.map(a => a.id));
+    const pages = new Set(snapshot.pages?.map(p => p.id));
+    if (draft.accountIds.some(value => !accounts.has(value)) || draft.pageIds.some(value => !pages.has(value))) {
+      throw new Error('Selection changed. Refresh and try again.');
+    }
+    await sql`update private.provider_account_selections set ciphertext =
+      ${encryptSecret({ ...snapshot, draft }, aad(principal.organizationId, id))} where id = ${id}`;
+  });
 }
 
 /** Commit a subset atomically, then destroy the full discovery snapshot. */
@@ -191,6 +223,14 @@ export async function saveAccountSelection(principal: TenantPrincipal, id: strin
       throw new Error('Only accounts returned by this authorization may be added.');
     }
     const selected = accounts.filter(account => selectedIds.has(account.id));
+    // Existing disabled rows stay disabled even when adding more accounts.
+    const existing = grant?.replacesInventory ? [] : await sql<Array<{ accountId: string }>>`
+      select account_id from public.organization_ad_accounts
+      where organization_id = ${principal.organizationId} and provider = ${row.provider} for update
+    `;
+    const previous = new Set(existing.map(account => account.accountId));
+    const newIds = accountIds.filter(value => !previous.has(value));
+    const enable = Boolean(activation && newIds.length);
     if (grant) {
       const credential = row.provider === 'meta' ? { ...grant.credential, selectedPageIds } : grant.credential;
       await sql`insert into private.provider_credentials (connection_id, organization_id, provider, ciphertext, subject_digest)
@@ -230,13 +270,13 @@ export async function saveAccountSelection(principal: TenantPrincipal, id: strin
           status = excluded.status, last_seen_at = now()
       `;
     }
-    if (activation && selected.length) {
+    if (activation && newIds.length) {
       if (usesAdAccountSlot(row.provider)) {
         const [capacity] = await sql<Array<{ used: number; additional: number }>>`
           select count(*) filter (where account.enabled)::int as used,
             count(*) filter (where account.organization_id = ${principal.organizationId}
               and account.provider = ${row.provider} and not account.enabled
-              and account.account_id = any(${accountIds}::text[]))::int as additional
+              and account.account_id = any(${newIds}::text[]))::int as additional
           from public.organization_ad_accounts account
           join public.organizations project on project.id = account.organization_id
           where project.organization_group_id = (select organization_group_id from public.organizations where id = ${principal.organizationId})
@@ -251,7 +291,7 @@ export async function saveAccountSelection(principal: TenantPrincipal, id: strin
         }
       }
       await sql`update public.organization_ad_accounts set enabled = true
-        where organization_id = ${principal.organizationId} and provider = ${row.provider} and account_id = any(${accountIds}::text[])`;
+        where organization_id = ${principal.organizationId} and provider = ${row.provider} and account_id = any(${newIds}::text[])`;
     }
     await sql`
       update public.connections set account_selection_id = null, external_subject = null,
@@ -263,12 +303,12 @@ export async function saveAccountSelection(principal: TenantPrincipal, id: strin
       insert into public.audit_events (organization_id, actor_user_id, event, provider, tool, account_id, summary, details)
       values (${principal.organizationId}, ${principal.userId!}, 'account_access_updated', ${row.provider},
         'account_selection_save', '*', ${`Added ${selected.length} selected ${providerLabel(row.provider)} account(s)`},
-        ${sql.json({ selectedAccountIds: accountIds, enabledSelectedAccounts: Boolean(activation), ...(row.provider === 'meta' ? { selectedPageIds } : {}) } as never)})
+        ${sql.json({ selectedAccountIds: accountIds, enabledAccountIds: enable ? newIds : [], ...(row.provider === 'meta' ? { selectedPageIds } : {}) } as never)})
     `;
     const returnUrl = new URL(safeReturnPath(row.returnPath), 'https://adport.invalid');
     returnUrl.searchParams.delete('connected');
     returnUrl.searchParams.set('accounts_saved', row.provider);
-    if (activation && selected.length) returnUrl.searchParams.set('access_enabled', '1');
-    return { returnPath: `${returnUrl.pathname}${returnUrl.search}${returnUrl.hash}`, count: selected.length };
+    if (enable) returnUrl.searchParams.set('access_enabled', '1');
+    return { returnPath: `${returnUrl.pathname}${returnUrl.search}${returnUrl.hash}`, count: selected.length, provider: row.provider, enabledCount: enable ? newIds.length : 0 };
   });
 }

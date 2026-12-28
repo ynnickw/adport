@@ -12,7 +12,8 @@ import { BrandLockup, ProviderLogo } from '@/components/connections/logos';
 import { SupportLauncher } from '@/components/support/support-widget';
 import { PendingAccountSelections } from '@/components/connections/pending-account-selections';
 import { isCloudProvider, type CloudProvider } from '@/lib/types';
-import { providerLabel, providerResourceName } from '@/lib/connections/providers';
+import { FunnelStep } from '@/components/product-analytics/billing-analytics';
+import { matchesProvider, providerLabel, providerResourceName, usesAdAccountSlot } from '@/lib/connections/providers';
 import { ProviderAccountPicker, type ProviderAccountSelection } from '../account-selection/provider-account-picker';
 import { AccountAccessManager, type AccountAccessItem } from '../dashboard/accounts/account-access-manager';
 import { AssistantConnect } from '@/components/assistants/assistant-connect';
@@ -77,7 +78,8 @@ export function OnboardingFlow({ organizationId, projectName, setupKind, project
   const accountStepAvailable = Boolean(accounts.length || hasPendingSelection);
   const eligibleProviders = providers.filter(provider => provider.available || byProvider.has(provider.id));
   const canConnectPlatform = canManage && eligibleProviders.some(provider => provider.available && byProvider.get(provider.id)?.status !== 'connected');
-  const matchingProviders = eligibleProviders.filter(provider => providerLabel(provider.id).toLowerCase().includes(query.trim().toLowerCase()));
+  const unavailable = query.trim() && providers.some(provider => !provider.available && matchesProvider(provider.id, query));
+  const matchingProviders = eligibleProviders.filter(provider => matchesProvider(provider.id, query));
   useEffect(() => {
     if (shouldFocus.current) { heading.current?.focus(); shouldFocus.current = false; }
   }, [step]);
@@ -136,21 +138,22 @@ export function OnboardingFlow({ organizationId, projectName, setupKind, project
               <WorkspaceNamesForm {...workspace} projectId={organizationId} returnTo={returnTo} />
             </DialogTrigger> : null}
           </div>
-          {step === 'connect' ? <p>Start with one platform to see what changed in the last 7 days. You’ll choose which accounts to share. Connecting won’t change your campaigns.</p>
+          {step === 'connect' ? <p>Choose a platform to see the last 7 days. Connecting won’t change your campaigns. Analytics sources use no ad-account slots.</p>
             : step === 'accounts' && !selectingAccounts ? <p>Choose what your assistant can access in this project.</p> : null}
         </div>
         {error ? <Notice tone="error">{error}</Notice> : null}
         {oauthError && step !== 'agent' ? <Notice tone="error">{oauthError}</Notice> : null}
         <div className="setup-flow-content">
           {step === 'connect' ? <>
+            <FunnelStep interaction={{ event: 'provider_chooser_opened', surface: 'onboarding' }} />
             {eligibleProviders.length > 5 || !accountStepAvailable ? <ListToolbar
               filters={!accountStepAvailable ? <Button type="button" className="button secondary small" disabled={busy} pending={action === 'next'} pendingLabel="Continuing…" onClick={() => void advance('agent')}>Connect assistant first</Button> : null}>
               {eligibleProviders.length > 5 ? <SearchField aria-label="Find a platform" placeholder="Find a platform…" value={query} onChange={event => setQuery(event.target.value)} /> : null}
             </ListToolbar> : null}
-            {query.trim() && !matchingProviders.length ? <section className="card"><Empty title="No matching platforms" copy="Try another platform name."><Button type="button" className="button secondary small" onClick={() => setQuery('')}>Clear search</Button></Empty></section> :
+            {query.trim() && !matchingProviders.length ? <section className="card"><Empty title={unavailable ? 'Platform unavailable' : 'No matching platforms'} copy={unavailable ? 'New connections are unavailable for this project. Contact support for help.' : 'Try another platform name.'}><Button type="button" className="button secondary small" onClick={() => setQuery('')}>Clear search</Button></Empty></section> :
               <ProviderConnections variant="onboarding" organizationId={organizationId} projectName={projectName} canManage={canManage} connections={connections} oauthProviders={matchingProviders} returnTo={onboardingPath} />}
           </> : null}
-          {step === 'accounts' ? pendingSelection ? <ProviderAccountPicker organizationId={organizationId} selectionId={pendingSelection.id} provider={pendingSelection.provider} accounts={pendingSelection.accounts} pages={pendingSelection.pages} initialSelectedIds={selectionInventory.map(account => account.accountId)} initialEnabledIds={selectionInventory.filter(account => account.enabled).map(account => account.accountId)} maxActiveAccounts={maxActiveAccounts} organizationActiveCount={organizationActiveCount} backHref={onboardingPath + '&step=connect'} nextPath={onboardingPath} showProgress={false} /> : <>
+          {step === 'accounts' ? pendingSelection ? <ProviderAccountPicker organizationId={organizationId} selectionId={pendingSelection.id} provider={pendingSelection.provider} accounts={pendingSelection.accounts} key={pendingSelection.id} draft={pendingSelection.draft} initialPageIds={pendingSelection.initialPageIds} pages={pendingSelection.pages} initialSelectedIds={selectionInventory.map(account => account.accountId)} initialEnabledIds={selectionInventory.filter(account => account.enabled).map(account => account.accountId)} maxActiveAccounts={maxActiveAccounts} organizationActiveCount={organizationActiveCount} backHref={onboardingPath + '&step=connect'} nextPath={onboardingPath} showProgress={false} /> : <>
             <PendingAccountSelections connections={connections} canManage={canManage} setupReturnTo={returnTo} setupResume={resuming} />
             {providerFilter ? <Button type="button" className="link-button" onClick={() => setProviderFilter(undefined)}>View all platforms’ accounts</Button> : null}
             {accounts.length || providerFilter ? <AccountAccessManager key={organizationId} organizationId={organizationId} accounts={accountRows} canManage={canManage} maxActiveAccounts={maxActiveAccounts} providerFilter={providerFilter} organizationActiveCount={organizationActiveCount} setupReturnTo={returnTo} /> : !hasPendingSelection ? <div className="card"><Empty title="No accounts added yet" copy="Go back to connect a platform, or connect your assistant now and add data later." /></div> : null}
@@ -165,7 +168,7 @@ export function OnboardingFlow({ organizationId, projectName, setupKind, project
               onClick={() => void advance(step === 'accounts' ? 'connect' : accountStepAvailable ? 'accounts' : 'connect', {}, 'back')}>
               {step !== 'accounts' ? 'Back' : connected && canConnectPlatform ? 'Connect another platform' : 'Back to platforms'}
             </Button> : null}
-            {step === 'agent' ? setupReady ? <Button type="button" className="button" disabled={busy} pending={action === 'next'} pendingLabel="Finishing setup…" onClick={() => void advance('complete', { complete: true })}>Finish setup</Button>
+            {step === 'agent' ? setupReady ? <Button type="button" className="button" disabled={busy} pending={action === 'next'} pendingLabel="Finishing setup…" onClick={() => void advance('complete', { complete: true })}>{returnTo === '/dashboard' && accounts.some(account => account.enabled && usesAdAccountSlot(account.provider)) ? 'Analyze the last 7 days' : 'Finish setup'}</Button>
               : <Button type="button" className={assistantConnected ? 'button' : 'button secondary'} disabled={busy} pending={action === 'exit'} pendingLabel="Opening dashboard…" onClick={skip}>{assistantConnected ? 'Continue to dashboard' : 'Skip assistant setup'}</Button>
               : <Button type="button" className="button" disabled={busy} pending={action === 'next'} pendingLabel="Continuing…"
                 onClick={() => void advance(step === 'connect' ? 'accounts' : 'agent')}>{step === 'connect' ? 'Continue to accounts' : hasEnabledAccounts ? 'Continue to assistant' : 'Continue without enabling'}</Button>}

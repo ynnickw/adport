@@ -11,10 +11,10 @@ const regions = [
 ];
 
 /** PostHog Cloud regions are separate authorization servers, so the region is chosen before consent. */
-export function PostHogConnectButton({ organizationId, connected, returnTo }: { organizationId: string; connected: boolean; returnTo?: string }) {
+export function PostHogConnectButton({ organizationId, actionLabel, connected, returnTo }: { organizationId: string; actionLabel?: string; connected: boolean; returnTo?: string }) {
   const [open, setOpen] = useState(false);
   const [region, setRegion] = useState('us');
-  const action = connected ? 'Reconnect' : 'Connect';
+  const action = actionLabel ?? (connected ? 'Reconnect' : 'Connect');
   const query = new URLSearchParams({ organization_id: organizationId, posthog_region: region });
   if (returnTo) query.set('return_to', returnTo);
   return <><Button className="button secondary" type="button" onClick={() => setOpen(true)} aria-label={`${action} PostHog`}>{action}</Button>

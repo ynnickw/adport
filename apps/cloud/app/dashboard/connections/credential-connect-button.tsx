@@ -17,9 +17,9 @@ const gravityPermissions = [
   { value: 'spend', label: 'Read, edit and change spend' },
 ];
 
-export function CredentialConnectButton({ connected, ...connection }: ConnectionProps & { connected: boolean }) {
+export function CredentialConnectButton({ connected, actionLabel, ...connection }: ConnectionProps & { actionLabel?: string; connected: boolean }) {
   const [open, setOpen] = useState(false);
-  const action = connected ? 'Reconnect' : 'Connect';
+  const action = actionLabel ?? (connected ? 'Reconnect' : 'Connect');
   return <><Button className="button secondary" type="button" onClick={() => setOpen(true)} aria-label={`${action} ${providerLabel(connection.provider)}`}>{action}</Button>
     {open ? <KeyDialog {...connection} onClose={() => setOpen(false)} /> : null}</>;
 }

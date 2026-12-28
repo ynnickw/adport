@@ -1,3 +1,4 @@
+import { assistantAccess } from '@/lib/connections/assistant-access';
 import { dashboardPage } from '../load';
 import { PiArrowLeft } from 'react-icons/pi';
 import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
@@ -50,10 +51,13 @@ async function AccountsPage({ searchParams }: { searchParams: Promise<{ connecte
   if (selection) return <main className="page">
     <div className="selection-back-row"><Link className="selection-back" href="/dashboard/accounts"><PiArrowLeft aria-hidden="true" />Accounts</Link><SupportLauncher className="support-inline" /></div>
     <DashboardPageHeader title={`Add ${providerLabel(selection.provider)} accounts`} note={`Project: ${tenant.organizationName}`} />
-    <ProviderAccountPicker organizationId={tenant.organizationId} selectionId={selection.id} provider={selection.provider}
+    <ProviderAccountPicker key={selection.id} draft={selection.draft} initialPageIds={selection.initialPageIds} organizationId={tenant.organizationId} selectionId={selection.id} provider={selection.provider}
       accounts={selection.accounts} pages={selection.pages} backHref="/dashboard/accounts" nextPath={'/dashboard/accounts?select_provider=' + selection.provider}
       initialSelectedIds={inventory.filter(account => account.provider === selection.provider).map(account => account.accountId)} initialEnabledIds={inventory.filter(account => account.provider === selection.provider && account.enabled).map(account => account.accountId)} maxActiveAccounts={entitlement.plan.maxActiveAccounts} organizationActiveCount={usage.enabledAccounts} />
   </main>;
+  const activated = params.access_enabled === '1' && params.accounts_saved === providerFilter && providerFilter &&
+    adAccounts.some(account => account.provider === providerFilter && account.enabled);
+  const assistants = activated ? await assistantAccess(tenant.organizationId, tenant.userId) : undefined;
   const hasAccounts = adAccounts.some(account => !providerFilter || account.provider === providerFilter);
   const addAccounts = canManage ? <AddProviderDialog projectId={tenant.organizationId} projectName={tenant.organizationName}
     providers={platformOptions(tenant.organizationId, 'advertising')} connections={connections.filter(connection => usesAdAccountSlot(connection.provider)).map(connectionView)} category="advertising" /> : undefined;
@@ -63,21 +67,28 @@ async function AccountsPage({ searchParams }: { searchParams: Promise<{ connecte
       {providerFilter ? <Link className="button secondary small" href="/dashboard/accounts" style={{ marginBottom: '1rem' }}>View all providers’ accounts</Link> : null}
       <SuccessToast message={params.connected ? `${providerLabel(params.connected)} connected.` : undefined} />
       {params.selection_id || params.selection_unavailable ? <div className="error-callout" role="alert">This account selection is no longer available. It may have expired, been saved, or belong to another admin. {canManage ? <Link href="/dashboard/connections">Reconnect the platform to choose accounts again.</Link> : 'Ask a project owner or admin to restart the connection.'}</div> : null}
-      <SuccessToast message={params.accounts_saved ? params.access_enabled === '1' ? 'Accounts enabled for assistants.' : 'Selection saved without enabling new accounts.' : undefined} />
+      {activated && providerFilter ? <section className="card selection-success">
+        <div><h2>{providerLabel(providerFilter)} connected</h2><p>{adAccounts.filter(account => account.provider === providerFilter && account.enabled).map(account => account.name).slice(0, 3).join(' · ')}</p></div>
+        <div className="selection-options">
+          <Link className={assistants?.[providerFilter] ? 'button' : 'button secondary'} href="/dashboard">Analyze the last 7 days</Link>
+          {!assistants?.[providerFilter] ? <Link className="button" href="/dashboard/agents">Connect your assistant</Link> : null}
+          <a className="link-button" href="#account-access">Manage access</a>
+        </div>
+      </section> : <SuccessToast message={params.accounts_saved ? 'Selection saved.' : undefined} />}
       {params.error ? <div className="error-callout" role="alert">{params.error}</div> : null}
       <PendingAccountSelections connections={pendingConnections} canManage={['owner', 'admin'].includes(tenant.role)} />
       {!hasAccounts && pendingConnections.length ? null : !hasAccounts ? <section className="card">
         <div className="empty"><h2>{providerFilter ? `No ${providerLabel(providerFilter)} accounts added` : 'No ad accounts yet'}</h2>
           <p>{canManage ? 'Choose a platform to add accounts to this project.' : 'Ask a project owner or admin to add accounts.'}</p>{addAccounts}</div>
       </section> : (
-        <AccountAccessManager key={tenant.organizationId}
+        <div id="account-access"><AccountAccessManager key={tenant.organizationId}
           organizationId={tenant.organizationId}
           accounts={adAccounts.map(account => ({ ...account, connectionStatus: connections.find(connection => connection.provider === account.provider)?.status ?? 'revoked', accountSelectionId: connections.find(connection => connection.provider === account.provider)?.accountSelectionId, accountSelectionUnavailable: connections.find(connection => connection.provider === account.provider)?.accountSelectionUnavailable }))}
           canManage={['owner', 'admin'].includes(tenant.role)}
           maxActiveAccounts={entitlement.plan.maxActiveAccounts}
           organizationActiveCount={usage.enabledAccounts}
           providerFilter={providerFilter}
-        />
+        /></div>
       )}
       {(['tiktok', 'reddit'] as const).map(provider => canManage && providerFilter === provider ? <Disclosure key={tenant.organizationId + ':' + provider} label={`${providerLabel(provider)} catalog access`} className="account-catalog-disclosure"><CatalogAccessManager provider={provider} organizationId={tenant.organizationId} projectName={tenant.organizationName}
         accounts={inventory.filter(account => account.provider === provider).map(account => ({ accountId: account.accountId, name: account.name, ready: account.enabled && connections.some(connection => connection.provider === provider && connection.status === 'connected' && !connection.accountSelectionId) }))} /></Disclosure> : null)}

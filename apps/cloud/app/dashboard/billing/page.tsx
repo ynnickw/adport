@@ -5,6 +5,7 @@ import { billingConfigured, billingPlanConfigured } from '@/lib/billing/billing'
 import { isSelfManaged } from '@/lib/deployment';
 import { billingStatus } from '@/lib/billing/billing-status';
 import { BillingForm } from './billing-form';
+import { SelectionReturn } from '@/components/billing/selection-return';
 import { CheckoutStatus } from './checkout-status';
 import { DashboardPageHeader, formatDate } from '@/components/ui/ui';
 import { PlanUsage } from '@/components/billing/plan-usage';
@@ -124,6 +125,7 @@ async function BillingPage({ searchParams }: { searchParams: Promise<{ checkout?
       {showPlans ? <Link className="button secondary" href="/dashboard/billing#usage">Back to usage</Link>
         : <Link className="button secondary" href={queryPath(interval) + '#plans'}>Compare plans</Link>}
     </>} />
+    <SelectionReturn projectId={tenant.organizationId} pending={checkoutPending} checkout={query.checkout} />
     {query.checkout === 'complete' || query.checkout === 'canceled' ? <CheckoutStatus status={query.checkout === 'canceled' ? 'canceled' : subscriptionReady ? 'ready' : 'pending'} planName={entitlement.plan.name} /> : null}
     <section className={showPlans ? "settings-section plan-summary" : "settings-section"} aria-labelledby="current-plan">
       {!showPlans && <div className="settings-section-head"><h2 id="current-plan">Current plan</h2></div>}

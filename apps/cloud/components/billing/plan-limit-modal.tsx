@@ -1,5 +1,6 @@
 'use client';
 
+import { markSelectionReturn } from './selection-return';
 import { useEffect, useId, useState } from 'react';
 import Link from 'next/link';
 import { Button } from '../ui/controls';
@@ -15,13 +16,19 @@ import { useToast } from '../ui/toast';
 import { PaywallImpression, useBillingAnalytics } from '../product-analytics/billing-analytics';
 import type { UpgradeClickedEvent } from '@/lib/product-analytics/analytics-events';
 
-export function PlanLimitModal({ limit, onClose, source = 'limit_modal' }: { limit?: PlanLimitDetails; onClose: () => void; source?: 'limit_modal' | 'compare_modal' }) {
-  return limit ? <UpgradePaywall key={`${limit.kind}:${limit.recommendedPlan}:${limit.message}`} limit={limit} onClose={onClose} source={source} /> : null;
+interface Selection { id: string; projectId: string; added: number; saveLater: () => void }
+
+export function PlanLimitModal({ limit, onClose, selection, source = 'limit_modal' }: { limit?: PlanLimitDetails; selection?: Selection; onClose: () => void; source?: 'limit_modal' | 'compare_modal' }) {
+  return limit ? <UpgradePaywall key={`${limit.kind}:${limit.recommendedPlan}:${limit.message}`} selection={selection} limit={limit} onClose={onClose} source={source} /> : null;
 }
 
-function UpgradePaywall({ limit, onClose, source }: { limit: PlanLimitDetails; onClose: () => void; source: 'limit_modal' | 'compare_modal' }) {
+function UpgradePaywall({ limit, selection, onClose, source }: { limit: PlanLimitDetails; selection?: Selection; onClose: () => void; source: 'limit_modal' | 'compare_modal' }) {
   const context = useUpgradeContext();
   const id = useId();
+  const [compare, setCompare] = useState(false);
+  function remember() {
+    if (selection) markSelectionReturn(selection.projectId, selection.id);
+  }
   const [interval, setInterval] = useState<'monthly' | 'annual'>('monthly');
   const [copyFailedFor, setCopyFailedFor] = useState<PaidPlanId>();
   const toast = useToast();
@@ -38,6 +45,7 @@ function UpgradePaywall({ limit, onClose, source }: { limit: PlanLimitDetails; o
       <p>{limit.message}</p>
       {canManage ? <a className="button" href="mailto:yannick@adport.dev?subject=Annual%20plan%20limits">Contact Adport about your limits</a>
         : <p>Ask an organization owner to request more capacity from Adport.</p>}
+      {selection ? <Button type="button" className="button secondary" onClick={selection.saveLater}>Save for later</Button> : null}
     </Dialog>;
   }
   async function copy(plan: PaidPlanId) {
@@ -59,17 +67,35 @@ function UpgradePaywall({ limit, onClose, source }: { limit: PlanLimitDetails; o
     if (context.planId === plan) actions[plan] = <span className="pricing-action pricing-action-current">Current plan</span>;
     else if (!coversRequest) actions[plan] = <span className="pricing-action pricing-action-current">Doesn’t cover this request</span>;
     else if (!canManage) actions[plan] = <Button className={className} type="button" onClick={() => void copy(plan)}>Copy {catalog[plan].name} plan link</Button>;
-    else if (billing?.hasSubscription) actions[plan] = billing.portalAvailable && billing.available[plan][interval] ? <BillingForm key={interval} action={changeProjectSubscriptionForm.bind(null, context.projectId ?? limit.projectId, plan, interval)} label={planChangeLabel(context.planId, plan, interval)} pendingLabel="Opening plan change…" className={className} analytics={isPlanUpgrade(context.planId, plan) ? upgradeInteraction(plan, 'change_plan') : undefined} /> : <span className="pricing-action pricing-action-current">Billing unavailable</span>;
+    else if (billing?.hasSubscription) actions[plan] = billing.portalAvailable && billing.available[plan][interval] ? <BillingForm returnToSelection={Boolean(selection)} key={interval} action={changeProjectSubscriptionForm.bind(null, context.projectId ?? limit.projectId, plan, interval)} label={planChangeLabel(context.planId, plan, interval)} pendingLabel="Opening plan change…" className={className} analytics={isPlanUpgrade(context.planId, plan) ? upgradeInteraction(plan, 'change_plan') : undefined} /> : <span className="pricing-action pricing-action-current">Billing unavailable</span>;
     else if (billing?.available[plan][interval]) {
       checkout = true;
-      actions[plan] = <BillingForm key={interval} action={startProjectSubscriptionForm.bind(null, context.projectId ?? limit.projectId, plan, interval)} label={context.planId !== 'free' ? planChangeLabel(context.planId, plan, interval) : `Subscribe to ${catalog[plan].name}`} pendingLabel="Opening checkout…" className={className} analytics={isPlanUpgrade(context.planId, plan) ? upgradeInteraction(plan, 'checkout') : undefined} />;
+      actions[plan] = <BillingForm key={interval} action={startProjectSubscriptionForm.bind(null, context.projectId ?? limit.projectId, plan, interval)} label={selection && !compare ? `Upgrade to ${catalog[plan].name}` : context.planId !== 'free' ? planChangeLabel(context.planId, plan, interval) : `Subscribe to ${catalog[plan].name}`} pendingLabel="Opening checkout…" className={className} analytics={isPlanUpgrade(context.planId, plan) ? upgradeInteraction(plan, 'checkout') : undefined} />;
     } else actions[plan] = <span className="pricing-action pricing-action-current">Checkout unavailable</span>;
     notes[plan] = coversRequest && canManage && context.planId !== plan && billing?.available[plan][interval] && billing.hasSubscription && billing.portalAvailable
       ? 'Review changes in the billing portal' : null;
   }
+  if (selection && !compare) {
+    const plan = catalog[limit.recommendedPlan];
+    return <Dialog title={`Add ${selection.added} more account${selection.added === 1 ? '' : 's'}`} onClose={onClose} className="selection-upgrade pricing-surface" portal>
+      <PaywallImpression limit_kind={limit.kind} recommended_plan={limit.recommendedPlan} source={source} />
+      <p>{limit.message}</p>
+      <section className="selection-offer" onSubmitCapture={remember}>
+        <div><strong>{plan.name}</strong>{plan.monthlyPriceEur !== null ? <span>€{plan.monthlyPriceEur} / month</span> : null}</div>
+        <p>{plan.maxActiveAccounts === null ? 'Custom account limits' : `Up to ${plan.maxActiveAccounts} active accounts across all projects`}</p>
+        {limit.recommendedPlan !== 'enterprise' ? actions[limit.recommendedPlan] : canManage ? <a href="mailto:yannick@adport.dev?subject=Adport%20custom%20plan" className="button">Talk to us</a> : null}
+        {!canManage ? <p>Share the plan with your organization owner. Your choices are saved until authorization expires.</p> : null}
+        {copyFailedFor ? <Link href={path(copyFailedFor)}>Open plan details to share</Link> : null}
+        <Button type="button" className="link-button" onClick={() => setCompare(true)}>Compare plans and annual pricing</Button>
+      </section>
+      <div className="selection-options"><Button className="button secondary" type="button" onClick={onClose}>Choose fewer accounts</Button>
+        <Button className="link-button" type="button" onClick={selection.saveLater}>Save for later</Button></div>
+      <p className="inline-note">You’ll review access after billing. Save for later keeps new accounts disabled.</p>
+    </Dialog>;
+  }
   return <Dialog title={PLAN_LIMIT_TITLES[limit.kind]} onClose={onClose} className="pricing-paywall pricing-surface" portal>
-    <PaywallImpression limit_kind={limit.kind} recommended_plan={limit.recommendedPlan} source={source} />
-    <div className="paywall-scroll">
+    {!selection ? <PaywallImpression limit_kind={limit.kind} recommended_plan={limit.recommendedPlan} source={source} /> : null}
+    <div className="paywall-scroll" onSubmitCapture={remember}>
       <PricingComparison variant="paywall" checkout={checkout} monitoring={limit.kind === 'alerts' || limit.kind === 'scheduled_reports'} showHeading={false} currentPlanId={context.planId} requestedPlan={limit.recommendedPlan} interval={interval}
         onIntervalChange={value => { setInterval(value); setCopyFailedFor(undefined); }} actions={actions} notes={notes} canManageBilling={canManage} idPrefix={`paywall-${id}`}
         onEnterpriseContact={() => { if (isPlanUpgrade(context.planId, 'enterprise')) track(upgradeInteraction('enterprise', 'contact')); }}
