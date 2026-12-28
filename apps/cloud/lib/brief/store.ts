@@ -7,12 +7,12 @@ import { getDashboardEntitlement } from '../billing/usage';
 import { canWriteOnPlan } from '../billing/plans';
 import { isAdPlatform, providerLabel } from '../connections/providers';
 import { emailReady } from '../email/send';
-import { formatMetric, isMoney, METRIC_LABELS } from '../monitoring/options';
+import { formatTarget, isMoney, METRIC_LABELS } from '../monitoring/options';
 import { availableAccounts, emailsOf, projectMembers, requireAccount, requireEditor, requireTimeZone, type AvailableAccount, type PlatformScope } from '../monitoring/store';
 import { lockProjectOrganization } from '../organizations/member-capacity';
 import { requireProjectAdminAccess } from '../repository';
 import type { TenantPrincipal } from '../types';
-import { budgetPace, dailyTarget, longDate, money } from './options';
+import { budgetPace, dailyTarget, longDate } from './options';
 
 type Sql = postgres.Sql | postgres.TransactionSql;
 type Goal = BriefView['goals'][number];
@@ -47,16 +47,18 @@ const readBudgets = (projectId: string, sql: Sql) => sql<BudgetRow[]>`select id,
 const inScope = (provider: string | null, scope: PlatformScope) => !scope || provider === null || scope.includes(provider);
 const planned = (row: BudgetRow): PlannedAmount => ({ provider: row.provider, ad_account_id: row.accountId, currency: row.currency, amount: row.amount });
 
-async function readNotes(projectId: string, limit: number, search: string | undefined, sql: Sql): Promise<{ notes: BriefNoteView[]; total: number }> {
+/** `total` counts the matches of a search, `any` tells whether the project has notes at all. */
+async function readNotes(projectId: string, limit: number, search: string | undefined, sql: Sql): Promise<{ notes: BriefNoteView[]; total: number; any: boolean }> {
   const filter = search ? sql`and note.body ilike ${`%${search.replace(/[\\%_]/g, '\\$&')}%`}` : sql``;
   const rows = await sql<Array<BriefNoteView & { total: number }>>`
     select note.id, note.noted_on::text as date, note.body as text, member.email as author, count(*) over ()::int as total
     from private.brief_notes note left join private.organization_member_directory(${projectId}) member on member.user_id = note.created_by
     where note.organization_id = ${projectId} ${filter} order by note.noted_on desc, note.created_at desc limit ${limit}`;
-  return { notes: rows.map(({ total: _total, ...note }) => note), total: rows[0]?.total ?? 0 };
+  const any = rows.length > 0 || search !== undefined && (await sql`select 1 from private.brief_notes where organization_id = ${projectId} limit 1`).length > 0;
+  return { notes: rows.map(({ total: _total, ...note }) => note), total: rows[0]?.total ?? 0, any };
 }
 
-export const briefUrl = (projectId: string) => new URL('/dashboard/brief?' + new URLSearchParams({ projectId }), env().ADPORT_CLOUD_BASE_URL).href;
+const briefUrl = (projectId: string) => new URL('/dashboard/brief?' + new URLSearchParams({ projectId }), env().ADPORT_CLOUD_BASE_URL).href;
 
 function budgetView(row: BudgetRow, timeZone: string, now: Date, scope: PlatformScope): BriefBudgetView {
   const progress = monthProgress(now, timeZone), blank = { status_detail: null, spent: null, projected: null, daily_average: null, daily_target: null, checked_at: null };
@@ -73,11 +75,11 @@ function budgetView(row: BudgetRow, timeZone: string, now: Date, scope: Platform
 
 export async function readBrief(projectId: string, scope: PlatformScope = null, options: { search?: string; notes?: number; now?: Date } = {}): Promise<BriefView> {
   const sql = db(), now = options.now ?? new Date();
-  const [row, budgets, { notes, total }, members] = await Promise.all([readRow(projectId, sql), readBudgets(projectId, sql),
+  const [row, budgets, { notes, total, any: hasNotes }, members] = await Promise.all([readRow(projectId, sql), readBudgets(projectId, sql),
     readNotes(projectId, options.notes ?? NOTES_SHOWN, options.search, sql), projectMembers(projectId)]);
   const today = monthProgress(now, row.timeZone).today;
   return {
-    configured: Boolean(row.about || row.guidance || row.goals.length || budgets.length || row.blockedWords.length || row.campaignNamePattern || row.freezes.length || total),
+    configured: Boolean(row.about || row.guidance || row.goals.length || budgets.length || row.blockedWords.length || row.campaignNamePattern || row.freezes.length || hasNotes),
     revision: row.revision, time_zone: row.timeZone, today, about: row.about || null, guidance: row.guidance || null,
     goals: row.goals.filter(goal => inScope(goal.provider, scope)),
     budgets: budgets.filter(budget => inScope(budget.provider, scope)).map(budget => budgetView(budget, row.timeZone, now, scope)),
@@ -120,10 +122,12 @@ export function targetLabel(item: { provider: string | null; ad_account_id: stri
   if (!item.provider) return 'All platforms';
   if (!item.ad_account_id) return providerLabel(item.provider);
   const account = accounts.find(candidate => candidate.provider === item.provider && candidate.accountId === item.ad_account_id);
-  return `${providerLabel(item.provider)}, ${account?.name ?? item.ad_account_id}`;
+  const label = `${providerLabel(item.provider)}, ${account?.name ?? item.ad_account_id}`;
+  const sameName = accounts.some(other => other !== account && other.provider === item.provider && other.name === account?.name);
+  return sameName ? `${label} (${item.ad_account_id})` : label;
 }
-export const describeGoal = (goal: Goal, accounts: AvailableAccount[]) =>
-  `${METRIC_LABELS[goal.metric]} ${goal.target === 'at_most' ? 'at most' : 'at least'} ${formatMetric(goal.metric, goal.value, goal.currency)}, ${targetLabel(goal, accounts)}`;
+const describeGoal = (goal: Goal, accounts: AvailableAccount[]) =>
+  `${METRIC_LABELS[goal.metric]} ${goal.target === 'at_most' ? 'at most' : 'at least'} ${formatTarget(goal.metric, goal.value, goal.currency)}, ${targetLabel(goal, accounts)}`;
 const describeFreeze = (freeze: BriefFreeze) => `${freeze.start === freeze.end ? longDate(freeze.start) : `${longDate(freeze.start)} to ${longDate(freeze.end)}`}: ${freeze.reason}`;
 
 /** "+ added" and "- removed" lines, so a reviewer sees what a replaced list really changes. */
@@ -153,6 +157,10 @@ export async function resolveBrief(principal: TenantPrincipal, input: BriefSaveI
       return { metric: goal.metric, target: goal.target, value: goal.value, currency: isMoney(goal.metric) ? goal.currency! : null, ...target };
     });
     requireUnique(resolved.map(id), 'Two goals set the same metric, direction and account.');
+    const kept = (goal: Goal) => resolved.some(item => id(item) === id(goal) && item.value === goal.value && item.currency === goal.currency);
+    if (scope && visible.some(goal => !goal.provider && !kept(goal))) {
+      throw invalid('This connection is limited to some platforms, so it cannot change or remove goals for the whole project. Send them unchanged, or edit them in the dashboard.');
+    }
     goals = [...hidden, ...resolved];
     if (goals.length > BRIEF_LIMITS.goals) throw invalid(`A project can hold ${BRIEF_LIMITS.goals} goals.`);
     changes.push(...listChanges('goal', row.goals, goals, goal => describeGoal(goal, accounts)));
@@ -191,20 +199,21 @@ export async function resolveRules(principal: TenantPrincipal, input: BriefRules
     const id = (budget: { provider?: string | null; ad_account_id?: string | null; currency: string }) => `${scopeKey(budget)} ${budget.currency}`;
     budgets = input.budgets.map(budget => {
       const same = current.find(item => id(item) === id(budget));
-      if (same) {
-        if (scope && !same.provider && same.amount !== budget.amount) throw invalid('This connection is limited to some platforms, so it cannot change the budget for the whole project.');
-        return { ...same, amount: budget.amount };
-      }
+      if (same) return { ...same, amount: budget.amount };
       const { target, account } = resolveTarget(budget, accounts, scope);
       if (account?.currency && /^[A-Z]{3}$/.test(account.currency) && account.currency !== budget.currency) throw invalid(`${account.name} reports in ${account.currency}, so its budget must use ${account.currency}.`);
       return { ...target, currency: budget.currency, amount: budget.amount };
     });
+    const kept = (budget: PlannedAmount) => budgets.some(item => id(item) === id(budget) && item.amount === budget.amount);
+    if (scope && current.some(budget => !budget.provider && !kept(budget))) {
+      throw invalid('This connection is limited to some platforms, so it cannot change or remove the budget for the whole project. Send it unchanged, or edit it in the dashboard.');
+    }
     requireUnique(budgets.map(id), 'Two budgets cover the same platform or account in the same currency.');
-    const label = (budget: PlannedAmount) => `${targetLabel(budget, accounts)}: ${money(budget.amount, budget.currency)}`;
+    const label = (budget: PlannedAmount) => `${targetLabel(budget, accounts)}: ${formatTarget('spend', budget.amount, budget.currency)}`;
     for (const budget of budgets) {
       const before = current.find(item => id(item) === id(budget));
       if (!before) changes.push(`Add monthly budget for ${label(budget)}`);
-      else if (before.amount !== budget.amount) changes.push(`Change monthly budget for ${targetLabel(budget, accounts)}: ${money(before.amount, budget.currency)} → ${money(budget.amount, budget.currency)}`);
+      else if (before.amount !== budget.amount) changes.push(`Change monthly budget for ${targetLabel(budget, accounts)}: ${formatTarget('spend', before.amount, budget.currency)} → ${formatTarget('spend', budget.amount, budget.currency)}`);
     }
     for (const budget of current) if (!budgets.some(item => id(item) === id(budget))) changes.push(`Remove monthly budget for ${label(budget)}`);
   }

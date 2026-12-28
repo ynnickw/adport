@@ -152,7 +152,7 @@ function pendingForRecipient(sql: Sql, token: string, recipient: Recipient) {
     and canceled_at is null and accepted_at is null and expires_at > now()`;
 }
 
-export interface InvitationPreview {
+interface InvitationPreview {
   organizationGroupId: string;
   organizationName: string;
   projectName: string | null;

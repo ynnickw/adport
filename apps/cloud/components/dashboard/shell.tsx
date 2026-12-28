@@ -6,7 +6,7 @@ import { SupportLauncher, SupportWidget } from '@/components/support/support-wid
 import { ProfileAvatar } from '@/components/organizations/profile-identity';
 import { resolveDeployment } from '@/lib/deployment';
 
-export interface ShellTenant {
+interface ShellTenant {
   organizationName: string;
   userName: string;
   avatarUrl: string | null;

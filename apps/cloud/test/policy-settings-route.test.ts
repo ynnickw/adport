@@ -55,7 +55,7 @@ describe('policy settings save boundary', () => {
   });
 
   it('rejects an attempt to turn off the preview gate before saving', async () => {
-    expect((await PATCH(request({ organizationId, policy: { ...DEFAULT_POLICY, require_validation: false } }))).status).toBe(403);
+    expect((await PATCH(request({ organizationId, policy: { ...DEFAULT_POLICY, require_validation: false } }))).status).toBe(400);
     expect(mocks.query).not.toHaveBeenCalled();
   });
 

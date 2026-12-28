@@ -31,11 +31,15 @@ describe('email-link sign in', () => {
     await requestEmailLink({}, request('member@example.test', 'https://evil.example'));
     expect(mocks.otp.mock.calls[0]![0].options.emailRedirectTo).toBe('https://app.adport.dev/auth/callback?return_to=%2Fdashboard');
   });
-  it('reports provider and network failures without leaking details', async () => {
-    mocks.otp.mockResolvedValueOnce({ error: { code: 'unexpected_failure', message: 'private detail' } });
+  it('reports provider and network failures and logs only their code', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    mocks.otp.mockResolvedValueOnce({ error: Object.assign(new Error('private detail'), { code: 'unexpected_failure' }) });
     expect(await requestEmailLink({}, request())).toEqual({ error: 'The sign-in email could not be sent. Wait a minute and try again.' });
     mocks.otp.mockRejectedValueOnce(new Error('private detail'));
     expect(await requestEmailLink({}, request())).toEqual({ error: 'The sign-in email could not be sent. Check your connection and try again.' });
+    expect(log.mock.calls.map(([line]) => JSON.parse(line as string))).toEqual(['unexpected_failure', 'internal_error']
+      .map(reason => ({ level: 'error', area: 'login.email_link', reason })));
+    log.mockRestore();
   });
   it('exchanges an email code and returns to the invitation', async () => {
     mocks.exchange.mockResolvedValue({ error: null });
@@ -50,5 +54,10 @@ describe('email-link sign in', () => {
     expect(target.pathname).toBe('/login');
     expect(target.searchParams.get('error')).toBe('link');
     expect(target.searchParams.get('return_to')).toBe('/auth/invite?project_id=fixture');
+  });
+  it.each([['otp_expired', 'link'], ['user_denied', 'unfinished']])('explains a sign-in that came back with %s instead of a code', async (code, notice) => {
+    const response = await callback(new Request(`https://app.adport.dev/auth/callback?return_to=%2Fdashboard%2Fchanges&error=access_denied&error_code=${code}&error_description=ignored`));
+    expect(response.headers.get('location')).toBe(`https://app.adport.dev/login?error=${notice}&return_to=%2Fdashboard%2Fchanges`);
+    expect(mocks.exchange).not.toHaveBeenCalled();
   });
 });

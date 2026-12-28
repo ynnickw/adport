@@ -11,7 +11,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { LoadingStatus, Notice } from '@/components/ui/feedback';
 import { Select } from '@/components/ui/select';
 import { Field, Provider } from '@/components/ui/ui';
-import { dependsOnConversions, describeCondition, describeSchedule, FREQUENCY_LABELS, isMoney, isRatio, METRIC_LABELS, supportsToday, WEEKDAYS, WINDOW_LABELS } from '@/lib/monitoring/options';
+import { alertName, dependsOnConversions, describeCondition, describeSchedule, FREQUENCY_LABELS, isMoney, isRatio, METRIC_LABELS, namedTarget, reportName, supportsToday, WEEKDAYS, WINDOW_LABELS } from '@/lib/monitoring/options';
 import { alertRange, isTimeZone, nextRun, reportPeriod } from '@/lib/monitoring/timing';
 import { SetupDialog } from './monitoring-setup';
 import type { AlertItem, ScheduleItem } from './monitoring-manager';
@@ -45,7 +45,8 @@ export function AlertDialog({ alert, preset, projectId, accounts, members, userE
   const [scope, setScope] = useState<'account' | 'campaign'>(campaign ? 'campaign' : 'account');
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [campaigns, setCampaigns] = useState<{ account: string; items?: Array<{ id: string; name: string }>; truncated?: boolean; error?: string }>();
-  const [name, setName] = useState(alert?.name ?? '');
+  const chosenName = alert && namedTarget(alert.name, alert) === undefined ? alert.name : undefined;
+  const [name, setName] = useState(chosenName ?? '');
   const [metric, setMetric] = useState<MetricName>(alert?.metric ?? preset ?? 'spend');
   const [condition, setCondition] = useState<'above' | 'below'>(alert?.condition ?? (preset === 'roas' ? 'below' : 'above'));
   const [threshold, setThreshold] = useState(alert ? String(alert.threshold) : '');
@@ -88,7 +89,7 @@ export function AlertDialog({ alert, preset, projectId, accounts, members, userE
   const amount = Number(threshold);
   const invalidZero = condition === 'below' && threshold !== '' && amount === 0;
   const validAmount = threshold.trim() !== '' && Number.isFinite(amount) && amount >= 0 && amount <= 1e12 && !invalidZero;
-  const defaultName = validAmount ? `${scope === 'campaign' && campaign ? campaign.name : selected?.name ?? ''}: ${describeCondition({ metric, condition, threshold: amount, currency })}`.slice(0, 120) : 'Automatically named after the condition';
+  const defaultName = validAmount ? alertName(scope === 'campaign' && campaign ? campaign.name : selected?.name ?? '', { metric, condition, threshold: amount, currency }) : 'Automatically named after the condition';
   const valid = validZone && validDelay && validMinimum && validAmount && recipients.length > 0 && (scope === 'account' || campaign !== null);
   const target = scope === 'campaign' ? campaign : null;
   const draft: AlertSaveInput = {
@@ -121,7 +122,9 @@ export function AlertDialog({ alert, preset, projectId, accounts, members, userE
         </div>
         {scope === 'campaign' ? <Field label="Campaign" help="Campaigns with activity in the last 30 days." htmlFor={`${id}-campaign`}>
           {campaignOptions.length ? <Select id={`${id}-campaign`} aria-label="Campaign" options={campaign ? campaignOptions : [{ value: '', label: 'Choose a campaign' }, ...campaignOptions]} value={campaign?.id ?? ''} onValueChange={value => setCampaign(loaded?.items?.find(item => item.id === value) ?? campaign)} />
-            : loaded?.error ? null : loaded?.items ? <p className="field-hint">No campaign had activity in the last 30 days.</p> : <LoadingStatus>Loading campaigns…</LoadingStatus>}
+            : loaded?.error ? null : loaded?.items ? <p className="field-hint">No campaign had activity in the last 30 days.</p>
+            : !selected ? <p className="field-hint" role="status">This ad account is unavailable. Enable the account or reconnect its platform to choose a campaign.</p>
+            : <LoadingStatus>Loading campaigns…</LoadingStatus>}
           {loaded?.error ? <Notice tone="error" className="monitoring-load-error">
             {loaded.error}
             <Button type="button" className="button secondary small" onClick={() => setLoadAttempt(attempt => attempt + 1)}>Retry</Button>
@@ -143,7 +146,7 @@ export function AlertDialog({ alert, preset, projectId, accounts, members, userE
           {delayed ? <Field label="Conversion delay (days)" help="Conversions are often reported days later. Skipping the latest complete days avoids judging unfinished results." htmlFor={`${id}-delay`}><Input id={`${id}-delay`} type="number" inputMode="numeric" min="0" max="14" step="1" required value={delay} onChange={event => setDelay(event.target.value)} /></Field> : null}
           {isRatio(metric) ? <Field label={`Minimum spend${currency ? ` (${currency})` : ''}`} help="Optional. The alert waits until this much was spent in the window." htmlFor={`${id}-minimum`}><Input id={`${id}-minimum`} type="number" inputMode="decimal" min="0" step="any" placeholder="None" value={minimum} onChange={event => setMinimum(event.target.value)} /></Field> : null}
         </div> : null}
-        <Field label="Name (optional)" htmlFor={`${id}-name`}><Input id={`${id}-name`} maxLength={120} placeholder={alert?.name ?? defaultName} value={name} onChange={event => setName(event.target.value)} /></Field>
+        <Field label="Name (optional)" htmlFor={`${id}-name`}><Input id={`${id}-name`} maxLength={120} placeholder={chosenName ?? defaultName} value={name} onChange={event => setName(event.target.value)} /></Field>
         <Recipients members={members} value={recipients} onChange={setRecipients} />
         <div className="monitoring-preview" aria-live="polite"><PiBellRinging aria-hidden="true" /><div>
           <strong>{!validZone ? 'Choose a valid time zone' : range ? `If checked now · ${dates(range)}` : 'Evaluation window'}</strong>
@@ -163,7 +166,8 @@ export function ReportDialog({ schedule, projectId, accounts, members, userEmail
   const [assistant, setAssistant] = useState(false);
   const saved = schedule?.provider && schedule.ad_account_id ? accountKey(schedule.provider, schedule.ad_account_id) : 'all';
   const [account, setAccount] = useState(saved);
-  const [name, setName] = useState(schedule?.name ?? '');
+  const chosenName = schedule && schedule.name !== reportName(schedule.frequency) ? schedule.name : undefined;
+  const [name, setName] = useState(chosenName ?? '');
   const [frequency, setFrequency] = useState<ReportFrequency>(schedule?.frequency ?? 'weekly');
   const [weekday, setWeekday] = useState(String(schedule?.weekday ?? 1)), [monthDay, setMonthDay] = useState(String(schedule?.day_of_month ?? 1));
   const [hour, setHour] = useState(String(schedule?.hour ?? 8));
@@ -211,7 +215,7 @@ export function ReportDialog({ schedule, projectId, accounts, members, userEmail
           <Field label="Time" help="Reports are built at the start of the hour and usually arrive a few minutes later." htmlFor={`${id}-hour`}><Select id={`${id}-hour`} aria-label="Time" options={Array.from({ length: 24 }, (_, index) => ({ value: String(index), label: `${String(index).padStart(2, '0')}:00` }))} value={hour} onValueChange={setHour} /></Field>
           <Field label="Time zone" htmlFor={`${id}-zone`}><TimeZoneInput id={`${id}-zone`} value={timeZone} onChange={setTimeZone} /></Field>
         </div>
-        <Field label="Name (optional)" htmlFor={`${id}-name`}><Input id={`${id}-name`} maxLength={120} placeholder={schedule?.name ?? `${FREQUENCY_LABELS[frequency]} performance report`} value={name} onChange={event => setName(event.target.value)} /></Field>
+        <Field label="Name (optional)" htmlFor={`${id}-name`}><Input id={`${id}-name`} maxLength={120} placeholder={chosenName ?? reportName(frequency)} value={name} onChange={event => setName(event.target.value)} /></Field>
         <Recipients members={members} value={recipients} onChange={setRecipients} />
         <div className="monitoring-preview" aria-live="polite"><PiCalendarDots aria-hidden="true" /><div>
           <strong>{!validZone ? 'Choose a valid time zone' : schedule && !schedule.enabled ? 'Schedule paused' : `Next report · ${nextLabel}`}</strong>

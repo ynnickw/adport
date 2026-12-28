@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { env, googleEnv } from '@/lib/env';
 import { buildGoogleAuthUrl, exchangeGoogleCode as exchangeCode, GOOGLE_ADS_SCOPE, GOOGLE_DATA_MANAGER_SCOPE } from '@adport/provider-google';
 
-export type GoogleOAuthProvider = 'google' | 'gtm' | 'ga4' | 'gsc';
+type GoogleOAuthProvider = 'google' | 'gtm' | 'ga4' | 'gsc';
 export function googleConfigured(provider: GoogleOAuthProvider = 'google'): boolean {
   const value = env();
   if ((provider === 'ga4' || provider === 'gsc') && (value.GOOGLE_ANALYTICS_CLIENT_ID || value.GOOGLE_ANALYTICS_CLIENT_SECRET)) {
@@ -26,7 +26,7 @@ export function createPkce(): { verifier: string; challenge: string } {
   return { verifier, challenge };
 }
 
-export function googleRedirectUri(provider: GoogleOAuthProvider = 'google'): string {
+function googleRedirectUri(provider: GoogleOAuthProvider = 'google'): string {
   return new URL(`/api/oauth/${provider}/callback`, env().ADPORT_CLOUD_BASE_URL).toString();
 }
 
@@ -53,6 +53,7 @@ export async function revokeGoogleToken(refreshToken: string): Promise<void> {
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ token: refreshToken }),
     cache: 'no-store',
+    signal: AbortSignal.timeout(12_000),
   });
   if (!response.ok && response.status !== 400) throw new Error(`Google token revocation failed (${response.status}).`);
 }

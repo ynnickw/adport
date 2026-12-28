@@ -5,13 +5,14 @@ import { redirect } from 'next/navigation';
 import { sessionPrincipal } from '@/lib/auth/principal';
 import { stripeClient } from '@/lib/billing/billing';
 import { VatHold } from '@/lib/billing/business-checkout';
+import { planChangeHold } from '@/lib/billing/billing-status';
 import { subscriptionCheckoutUrl } from '@/lib/billing/billing-checkout';
 import { parsePlanId } from '@/lib/billing/plan-ids';
 import { getOrganizationEntitlement, type BillingInterval, type PlanId } from '@/lib/billing/plans';
 import { env } from '@/lib/env';
 import { isSelfManaged } from '@/lib/deployment';
 import { requireOrganizationAdmin } from '@/lib/organizations/workspaces';
-import { currentBillingDetails, endComplimentaryPlan, subscriptionPlanChangeUrl } from '@/lib/billing/billing-plan-changes';
+import { currentBillingDetails, endComplimentaryPlan, PlanChangeHold, subscriptionPlanChangeUrl } from '@/lib/billing/billing-plan-changes';
 import { revalidatePath } from 'next/cache';
 
 function requireOwner(role: string | undefined): void {
@@ -33,9 +34,19 @@ async function requireBillingOwner(projectId?: string) {
 
 export interface BillingActionState { error?: string; }
 
-export async function currentProjectBillingInterval(projectId: string | undefined): Promise<BillingInterval | null> {
+function logFailure(action: string, error: unknown): void {
+  console.error(`${action} failed:`, error instanceof Error ? error.message : 'unknown error');
+}
+
+export interface ProjectBilling { interval: BillingInterval | null; hold: string | null; }
+
+export async function currentProjectBilling(projectId: string | undefined): Promise<ProjectBilling> {
   const { entitlement, billingOrganizationId } = await requireBillingOwner(projectId);
-  return (await currentBillingDetails(entitlement, billingOrganizationId)).interval;
+  const details = await currentBillingDetails(entitlement, billingOrganizationId).catch(error => {
+    logFailure('Billing details', error);
+    return null;
+  });
+  return { interval: details?.interval ?? null, hold: planChangeHold(entitlement.status, Boolean(details?.scheduled)) };
 }
 
 export async function changeProjectSubscriptionForm(projectId: string | undefined, plan: PlanId, interval: BillingInterval, _state: BillingActionState, form: FormData): Promise<BillingActionState> {
@@ -50,8 +61,9 @@ export async function changeProjectSubscriptionForm(projectId: string | undefine
       return {};
     }
     url = await subscriptionPlanChangeUrl(entitlement, billingOrganizationId, plan as 'free' | 'pro' | 'growth' | 'business', interval, form.get('return_to_selection') === '1');
-  } catch {
-    return { error: 'Your plan change could not be opened. Refresh billing and try again, or contact support.' };
+  } catch (error) {
+    logFailure('Plan change', error);
+    return { error: error instanceof PlanChangeHold ? error.message : 'Your plan change could not be opened. Refresh billing and try again, or contact support.' };
   }
   redirect(url);
 }
@@ -70,7 +82,9 @@ export async function startProjectSubscriptionForm(projectId: string | undefined
   let url: string;
   try { url = await checkoutUrl(plan, interval, projectId); }
   catch (error) {
-    return { error: error instanceof VatHold ? error.message : 'Checkout could not be opened. Please try again or contact support.' };
+    if (error instanceof VatHold) return { error: error.message };
+    logFailure('Checkout', error);
+    return { error: 'Checkout could not be opened. Please try again or contact support.' };
   }
   redirect(url);
 }
@@ -89,6 +103,9 @@ async function billingPortalUrl(projectId?: string): Promise<string> {
 export async function openProjectBillingPortalForm(projectId: string | undefined, _state: BillingActionState, _form: FormData): Promise<BillingActionState> {
   let url: string;
   try { url = await billingPortalUrl(projectId); }
-  catch { return { error: 'Billing could not be opened. Please try again or contact support.' }; }
+  catch (error) {
+    logFailure('Billing portal', error);
+    return { error: 'Billing could not be opened. Please try again or contact support.' };
+  }
   redirect(url);
 }

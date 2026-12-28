@@ -3,21 +3,22 @@ import { GoogleAdsRestClient } from '@adport/provider-google';
 import { readReport } from '@/lib/runtime/reads';
 import { annualCheckout, annualReceipt } from '@/lib/billing/annual-checkout';
 import { createHash, randomUUID } from 'node:crypto';
-import type Stripe from 'stripe';
+import Stripe from 'stripe';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
-const stripe = vi.hoisted(() => ({ list: vi.fn(), retrieveSubscription: vi.fn(), create: vi.fn(), retrieve: vi.fn(), expire: vi.fn(), customer: vi.fn(), getCustomer: vi.fn(), capture: vi.fn() }));
-vi.mock('stripe', () => ({ default: class {
+const stripe = vi.hoisted(() => ({ list: vi.fn(), retrieveSubscription: vi.fn(), create: vi.fn(), retrieve: vi.fn(), expire: vi.fn(), open: vi.fn(), customer: vi.fn(), getCustomer: vi.fn(), capture: vi.fn() }));
+vi.mock('stripe', async original => { const { default: { errors } } = await original<typeof import('stripe')>(); return { default: class {
+  static errors = errors;
   subscriptions = { list: stripe.list, retrieve: stripe.retrieveSubscription };
   customers = { create: stripe.customer, retrieve: stripe.getCustomer };
   taxIds = { list: async () => ({ data: [{ id: 'txi_seller', type: 'eu_vat', value: 'DE123456789' }] }) };
-  checkout = { sessions: { create: stripe.create, retrieve: stripe.retrieve, expire: stripe.expire } };
-} }));
+  checkout = { sessions: { create: stripe.create, retrieve: stripe.retrieve, expire: stripe.expire, list: stripe.open } };
+} }; });
 vi.mock('@/lib/product-analytics/product-analytics', () => ({ captureProductEvent: stripe.capture }));
 
 import { db, closeDbForTests } from '@/lib/db';
 import { admin, createTestUser, describeDatabase } from './fixtures/supabase';
-import { processStripeEvent, reconcileSubscription, resetBillingForTests } from '@/lib/billing/billing';
+import { processStripeEvent, reconcileBillingSubscriptions, reconcileSubscription, resetBillingForTests } from '@/lib/billing/billing';
 import { subscriptionCheckoutUrl } from '@/lib/billing/billing-checkout';
 import { getOrganizationEntitlement, applyPlanToPrincipal } from '@/lib/billing/plans';
 import { resolveMembership } from '@/lib/repository';
@@ -82,6 +83,7 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
       keys.set(options.idempotencyKey, id); sessions.set(id, session); return structuredClone(session);
     });
     stripe.retrieve.mockImplementation(async id => structuredClone(sessions.get(id)));
+    stripe.open.mockImplementation(async function* () { yield* [...sessions.values()].filter(session => session.status === 'open'); });
     stripe.expire.mockImplementation(async id => {
       const session = sessions.get(id)!;
       if (session.status !== 'open') throw new Error('Session payment already completed');
@@ -374,6 +376,36 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     await expect(subscriptionCheckoutUrl(organization, owner, 'pro', 'monthly')).rejects.toThrow('Response lost');
     await subscriptionCheckoutUrl(organization, owner, 'pro', 'monthly');
     expect(sessions.size).toBe(1); expect(stripe.create.mock.calls[0]).toEqual(stripe.create.mock.calls[1]);
+  });
+  it('replaces an attempt that Stripe refuses for good and closes a session it may have left open', async () => {
+    await freeCustomer();
+    const create = stripe.create.getMockImplementation()!;
+    const failed = new Stripe.errors.StripeAPIError({ type: 'api_error', message: 'Stripe failed' });
+    stripe.create.mockImplementationOnce(async (...args) => { await create(...args); throw failed; }).mockRejectedValueOnce(failed);
+    await expect(subscriptionCheckoutUrl(organization, owner, 'pro', 'monthly')).rejects.toThrow('Stripe failed');
+    await subscriptionCheckoutUrl(organization, owner, 'business', 'monthly');
+    expect([...sessions.values()].map(session => session.status)).toEqual(['expired', 'open']);
+    const [attempt] = await db()<Array<{ sessionId: string }>>`select session_id from private.billing_checkout_attempts where organization_id = ${organization}`;
+    expect(attempt?.sessionId).toBe([...sessions.keys()][1]);
+  });
+  it('finds a first subscription whose events never arrived', async () => {
+    await freeCustomer(); await subscriptionCheckoutUrl(organization, owner, 'business', 'monthly');
+    const reconcile = async () => {
+      // Puts this organization first in the batch.
+      await db()`update public.organization_subscriptions set last_reconciliation_attempt_at = null where organization_id = ${organization}`;
+      stripe.list.mockClear();
+      await reconcileBillingSubscriptions();
+      return stripe.list.mock.calls.some(([parameters]) => parameters.customer === customer);
+    };
+    expect(await reconcile()).toBe(true);
+    expect((await getOrganizationEntitlement(organization)).plan.id).toBe('free');
+    current = [snapshot()];
+    expect(await reconcile()).toBe(true);
+    expect(await getOrganizationEntitlement(organization)).toMatchObject({ plan: { id: 'business' }, providerSubscriptionId: subscriptionId });
+    await freeCustomer();
+    await db()`update public.organization_subscriptions set provider_customer_id = ${customer} where organization_id = ${organization}`;
+    await db()`update private.billing_checkout_attempts set created_at = now() - interval '8 days' where organization_id = ${organization}`;
+    expect(await reconcile()).toBe(false);
   });
   it('replaces an expired attempt safely after the Stripe idempotency retention window', async () => {
     await freeCustomer();

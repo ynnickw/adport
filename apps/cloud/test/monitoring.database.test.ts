@@ -19,10 +19,11 @@ import { readUnsubscribe, unsubscribeUrl } from '@/lib/monitoring/links';
 import { sendDueEmails } from '@/lib/monitoring/outbox';
 import { runMonitoring } from '@/lib/monitoring/run';
 import { ProjectMonitoring } from '@/lib/monitoring/service';
-import { deleteAlert, leaveMonitoring, listAlerts, listSchedules, monitoringDashboard, saveAlert, saveSchedule } from '@/lib/monitoring/store';
+import { deleteAlert, deleteSchedule, leaveMonitoring, listAlerts, listSchedules, monitoringDashboard, saveAlert, saveSchedule } from '@/lib/monitoring/store';
 import { updateWorkspaceLogo } from '@/lib/organizations/workspace-logos.server';
 import { createProject, saveOrganizationMember } from '@/lib/organizations/workspaces';
 import { resolveMembership } from '@/lib/repository';
+import { retrySupportMessages } from '@/lib/support/support';
 import { connectProvider } from './connect-provider';
 
 describeDatabase('alerts and scheduled reports', () => {
@@ -69,6 +70,7 @@ describeDatabase('alerts and scheduled reports', () => {
     }
   });
   beforeEach(async () => {
+    vi.useRealTimers();
     sent = []; mailStatus = 200; runtimePrincipals.length = 0; report.mockReset();
     report.mockImplementation(async () => { throw new Error('Unexpected provider read'); });
     await db()`delete from private.alert_rules where organization_id in (${project}, ${other})`;
@@ -76,6 +78,25 @@ describeDatabase('alerts and scheduled reports', () => {
     await db()`delete from private.monitoring_emails where organization_id in (${project}, ${other})`;
     await db()`update public.organization_subscriptions set plan = 'growth', status = 'active' where organization_id = ${company}`;
     await db()`update public.organization_ad_accounts set enabled = true where organization_id in (${project}, ${other})`;
+  });
+
+  it('emails recent support messages again that were not sent', async () => {
+    process.env.SUPPORT_NOTIFICATION_EMAIL = 'inbox@example.test'; resetEnvForTests();
+    const add = (subject: string, status: string, created: string, updated: string, sender = users[1]!) => db()`
+      insert into public.feedback (organization_id, created_by, subject, message, notification_status, created_at, updated_at)
+      values (${project}, ${sender}, ${subject}, 'A useful description.', ${status}, now() - ${created}::interval, now() - ${updated}::interval)`;
+    await add('Failed', 'failed', '1 day', '1 hour');
+    await add('Cut off', 'pending', '1 hour', '1 hour');
+    await add('In progress', 'pending', '1 minute', '1 minute');
+    await add('Delivered', 'sent', '1 day', '1 day');
+    await add('Too old', 'failed', '8 days', '8 days');
+    // The fourth user is not a member of this project any more.
+    await add('Left the project', 'failed', '1 day', '1 hour', users[3]!);
+    await retrySupportMessages();
+    await retrySupportMessages();
+    expect(sent.map(mail => mail.subject).sort()).toEqual(['[Adport support] Cut off', '[Adport support] Failed', '[Adport support] Left the project']);
+    for (const mail of sent) expect(mail.text).toContain(emails[mail.subject.endsWith('Left the project') ? 3 : 1]);
+    delete process.env.SUPPORT_NOTIFICATION_EMAIL; resetEnvForTests();
   });
   afterAll(async () => {
     vi.restoreAllMocks();
@@ -139,8 +160,16 @@ describeDatabase('alerts and scheduled reports', () => {
     const { id } = await newAlert();
     report.mockImplementation(async query => ({ rows: [{ ...row({ spend: 5000 }, query), currency: 'JPY' }] }));
     await check(id);
-    expect(await status(id)).toMatchObject({ status: 'error', triggered_since: null, status_detail: expect.stringContaining('JPY') });
+    expect(await status(id)).toMatchObject({ status: 'error', triggered_since: null, status_detail: expect.stringContaining('Edit the alert to confirm its amounts.') });
     expect(sent).toEqual([]);
+    try {
+      await saveAlert(owner(), { alert_id: id, name: 'Yen limit' });
+      expect(await status(id)).toMatchObject({ currency: 'EUR', status: 'error' });
+      await saveAlert(owner(), { alert_id: id, threshold: 4000 });
+      await check(id);
+      expect(await status(id)).toMatchObject({ currency: 'JPY', status: 'triggered', last_value: 5000 });
+      expect(sent[0]!.text).toContain('¥5,000');
+    } finally { await db()`update public.organization_ad_accounts set currency = 'EUR' where organization_id = ${project} and provider = 'google'`; }
   });
 
   it('stops calling a platform after it rejects the grant and shares one read between equal alerts', async () => {
@@ -153,6 +182,28 @@ describeDatabase('alerts and scheduled reports', () => {
     expect(runtimePrincipals).toEqual([{ organizationId: project, scopes: ['tools:read'] }]);
   });
 
+  /** More accounts than one run reads at the same time. */
+  const withAccounts = async (ids: string[], work: () => Promise<void>) => {
+    await db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, currency, enabled)
+      select organization_id, connection_id, provider, extra, 'shop ' || extra, 'EUR', true from public.organization_ad_accounts, unnest(${ids}::text[]) extra
+      where organization_id = ${project} and account_id = '1111111111'`;
+    try { await work(); } finally { await db()`delete from public.organization_ad_accounts where organization_id = ${project} and account_id = any(${ids}::text[])`; }
+  };
+  const shops = Array.from({ length: 7 }, (_, index) => `444444444${index}`);
+
+  it('keeps checking the other accounts of a platform that denies one of them', async () => {
+    await withAccounts([shops[0]!], async () => {
+      await newAlert(); await newAlert({ ad_account_id: shops[0] });
+      let denied: string | undefined;
+      report.mockImplementation(async query => {
+        denied ??= query.accountIds![0]!;
+        if (query.accountIds![0] === denied) throw new Error('HTTP 403 CUSTOMER_NOT_ENABLED');
+        return { rows: [row({ spend: 5 }, query)] };
+      });
+      expect((await runMonitoring(20_000)).alerts).toMatchObject({ checked: 1, failed: 1 });
+    });
+  });
+
   it('sends one grouped notice after checks failed for a day', async () => {
     const first = await newAlert({ name: 'First' }), second = await newAlert({ name: 'Second', threshold: 200 });
     report.mockRejectedValue(new Error('HTTP 401 expired'));
@@ -163,6 +214,22 @@ describeDatabase('alerts and scheduled reports', () => {
     await check(first.id); await check(second.id);
     expect(sent.map(mail => mail.subject)).toEqual(['Alerts cannot check Google Ads']);
     expect(sent[0]!.text).toContain('First'); expect(sent[0]!.text).toContain('Second');
+  });
+
+  it('starts a new interruption after an alert was waiting for its account', async () => {
+    const { id } = await newAlert();
+    report.mockRejectedValue(new Error('HTTP 503'));
+    await check(id);
+    await db()`update private.alert_rules set failing_since = now() - interval '5 days', failure_notified_at = now() - interval '4 days' where id = ${id}`;
+    await db()`update public.organization_ad_accounts set enabled = false where organization_id = ${project} and provider = 'google'`;
+    await check(id);
+    expect((await status(id)).status).toBe('account_unavailable');
+    await db()`update public.organization_ad_accounts set enabled = true where organization_id = ${project}`;
+    await check(id);
+    expect(sent).toEqual([]);
+    await db()`update private.alert_rules set failing_since = failing_since - interval '25 hours' where id = ${id}`;
+    await check(id);
+    expect(sent.map(mail => mail.subject)).toEqual(['Alerts cannot check Google Ads']);
   });
 
   it.skipIf(process.env.ADPORT_CAPACITY !== '1')('drains uneven projects and recovers expired leases under the hourly budget', async () => {
@@ -199,6 +266,22 @@ describeDatabase('alerts and scheduled reports', () => {
     await runMonitoring(3_000);
     expect(sent).toEqual([]);
     expect(await status(id)).toMatchObject({ threshold: 1000, triggered_since: null });
+  });
+
+  it('keeps an automatic name in step with the condition and never replaces a chosen one', async () => {
+    const { id } = await newAlert({ name: undefined }), names = async () => (await listAlerts(project)).items.map(item => item.name);
+    expect(await names()).toEqual(['google account: Spend above €100.00']);
+    await saveAlert(owner(), { alert_id: id, threshold: 200 });
+    expect(await names()).toEqual(['google account: Spend above €200.00']);
+    await saveAlert(owner(), { alert_id: id, campaign_id: 'c1', campaign_name: 'Brand', condition: 'below' });
+    expect(await names()).toEqual(['Brand: Spend below €200.00']);
+    await saveAlert(owner(), { alert_id: id, name: 'Brand limit' }); await saveAlert(owner(), { alert_id: id, threshold: 300 });
+    expect(await names()).toEqual(['Brand limit']);
+    const report = await saveSchedule(owner(), { frequency: 'weekly', time_zone: 'UTC' });
+    await saveSchedule(owner(), { schedule_id: report.id, frequency: 'monthly' });
+    expect((await listSchedules(project)).items[0]!.name).toBe('Monthly performance report');
+    await saveSchedule(owner(), { schedule_id: report.id, name: 'Board numbers' }); await saveSchedule(owner(), { schedule_id: report.id, frequency: 'daily' });
+    expect((await listSchedules(project)).items[0]!.name).toBe('Board numbers');
   });
 
   it('closes the incident quietly when it is edited or paused', async () => {
@@ -278,7 +361,7 @@ describeDatabase('alerts and scheduled reports', () => {
   });
 
   it('blocks browser roles from every table', async () => {
-    for (const table of ['alert_rules', 'alert_incidents', 'report_schedules', 'monitoring_emails', 'email_notices']) {
+    for (const table of ['alert_rules', 'alert_incidents', 'report_schedules', 'report_readings', 'monitoring_emails', 'email_notices']) {
       const [state] = await db()<Array<{ rls: boolean; anon: boolean; authenticated: boolean }>>`select relrowsecurity as rls,
         has_table_privilege('anon', c.oid, 'select, insert, update, delete') as anon, has_table_privilege('authenticated', c.oid, 'select, insert, update, delete') as authenticated
         from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'private' and c.relname = ${table}`;
@@ -357,6 +440,11 @@ describeDatabase('alerts and scheduled reports', () => {
     expect(await status(id)).toMatchObject({ enabled: true, recipients: [emails[0]] });
     await leaveMonitoring('alert', id, users[0]!); await leaveMonitoring('alert', id, users[0]!);
     expect(await status(id)).toMatchObject({ enabled: false, recipients: [] });
+    const paused = await newAlert({ name: 'On hold', enabled: false, recipients: [emails[0]!, emails[2]!] });
+    await leaveMonitoring('alert', paused.id, users[2]!);
+    const history = await db()<Array<{ summary: string }>>`select summary from public.audit_events where organization_id = ${project} and tool = 'alert_unsubscribe' order by id`;
+    expect(history.map(event => event.summary)).toEqual(['Stopped emails for "Spend limit"',
+      'Stopped emails for "Spend limit" and paused it, because it has no recipients left', 'Stopped emails for "On hold"']);
   });
 
   describe('scheduled reports', () => {
@@ -391,6 +479,69 @@ describeDatabase('alerts and scheduled reports', () => {
       expect(sent[0]!.subject).toContain('(incomplete)');
       expect(sent[0]!.text).toContain('Incomplete: 1 of 2 accounts could be read');
       expect((await listSchedules(project)).items[0]).toMatchObject({ status: 'partial' });
+    });
+
+    it('leaves out only the accounts that are denied or too large', async () => {
+      await withAccounts(shops, async () => {
+        const { id } = await newReport(); await occurrence(id, '2026-03-09T08:00:00Z');
+        report.mockImplementation(async query => {
+          if (query.provider === 'meta') throw new Error('HTTP 403 permission denied');
+          return { rows: [row({ spend: 10, conversions: 1, clicks: 1 }, query)], truncated: query.accountIds![0] === '1111111111' };
+        });
+        await runMonitoring(20_000);
+        expect(sent[0]!.text).toContain('Incomplete: 7 of 9 accounts could be read');
+        expect(sent[0]!.text.match(/too many campaigns/g)).toHaveLength(1);
+      });
+    });
+
+    it('continues a report that ran out of time with the accounts it has not read', async () => {
+      await withAccounts(shops, async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        const start = Date.now(), { id } = await newReport(); await occurrence(id, '2026-03-09T08:00:00Z');
+        const read = new Set<string>();
+        // The first answers take so long that no time is left for the other accounts.
+        report.mockImplementation(async query => {
+          read.add(query.accountIds![0]!); vi.setSystemTime(start + 100_000);
+          return { rows: [row({ spend: 10, conversions: 1, clicks: 1 }, query)] };
+        });
+        await runMonitoring();
+        const first = [...read];
+        expect(first.length).toBeGreaterThan(0); expect(first.length).toBeLessThan(9);
+        expect(sent).toEqual([]);
+        vi.useRealTimers(); read.clear();
+        report.mockImplementation(async query => { read.add(query.accountIds![0]!); return { rows: [row({ spend: 10, conversions: 1, clicks: 1 }, query)] }; });
+        await db()`update private.report_schedules set retry_at = now() where id = ${id}`;
+        await runMonitoring(20_000);
+        expect([...read].sort()).toEqual(['1111111111', 'act_222', ...shops].filter(account => !first.includes(account)).sort());
+        expect(sent[0]!.subject).not.toContain('incomplete');
+        expect(sent[0]!.text).toContain('Spend: €90.00 → €90.00');
+        expect(await db()`select 1 from private.report_readings where report_schedule_id = ${id}`).toHaveLength(0);
+      });
+    });
+
+    it('says which results of a readable account are missing, also after a retry', async () => {
+      const { id } = await newReport(); await occurrence(id, '2026-03-09T08:00:00Z');
+      const answers = (other: () => Report) => report.mockImplementation(async query => query.provider === 'google' ? other() : { rows: [row({ spend: 10 }, query)], errors: [{ missing: 'Deleted campaigns are missing.' }] });
+      answers(() => { throw new Error('HTTP 503'); });
+      await runMonitoring(20_000);
+      expect(sent).toEqual([]);
+      answers(() => ({ rows: [] }));
+      report.mockClear();
+      await db()`update private.report_schedules set retry_at = now() where id = ${id}`;
+      await runMonitoring(20_000);
+      expect(report.mock.calls.map(([query]) => query.provider)).not.toContain('meta');
+      expect(sent[0]!.text).toContain('Some results are missing');
+      expect(sent[0]!.text.match(/Deleted campaigns are missing\./g)).toHaveLength(1);
+      expect((await listSchedules(project)).items[0]).toMatchObject({ status: 'sent' });
+    });
+
+    it('drops an unfinished report that was deleted while it was read', async () => {
+      const { id } = await newReport(); await occurrence(id, '2026-03-09T08:00:00Z');
+      report.mockImplementation(async query => {
+        if (query.provider === 'meta') { await deleteSchedule(owner(), id); throw new Error('HTTP 503'); }
+        return { rows: [row({ spend: 10 }, query)] };
+      });
+      expect(await runMonitoring(20_000)).toMatchObject({ errors: 0, reports: { sent: 0 } });
     });
 
     it('retries a temporary failure for the same period, then sends what it has', async () => {

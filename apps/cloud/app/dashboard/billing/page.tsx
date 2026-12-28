@@ -3,7 +3,7 @@ import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigati
 import { parsePlanId } from '@/lib/billing/plan-ids';
 import { billingConfigured, billingPlanConfigured } from '@/lib/billing/billing';
 import { isSelfManaged } from '@/lib/deployment';
-import { billingStatus } from '@/lib/billing/billing-status';
+import { billingStatus, planChangeHold } from '@/lib/billing/billing-status';
 import { BillingForm } from './billing-form';
 import { SelectionReturn } from '@/components/billing/selection-return';
 import { CheckoutStatus } from './checkout-status';
@@ -14,12 +14,13 @@ import { DashboardPricing } from '@/components/billing/dashboard-pricing';
 import { getDashboardEntitlement, getOrganizationUsage } from '@/lib/billing/usage';
 import { listOrganizationProjects } from '@/lib/organizations/workspaces';
 import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
-import { PLANS, subscriptionEnded, type BillingInterval } from '@/lib/billing/plans';
+import { PLANS, subscriptionEnded, subscriptionHasAccess, type BillingInterval } from '@/lib/billing/plans';
 import { isPlanUpgrade, PLAN_LIMIT_TITLES, recommendUpgradePlan, type PlanLimitKind } from '@/lib/billing/plan-limit';
 import type { UpgradeClickedEvent } from '@/lib/product-analytics/analytics-events';
 import { changeProjectSubscriptionForm, openProjectBillingPortalForm, startProjectSubscriptionForm } from './actions';
 import { selectProjectAction } from '../projects/actions';
 import { Button } from '@/components/ui/controls';
+import { Notice } from '@/components/ui/feedback';
 import { currentBillingDetails } from '@/lib/billing/billing-plan-changes';
 import { planChangeLabel } from '@/lib/billing/plan-change';
 
@@ -70,11 +71,15 @@ async function BillingPage({ searchParams }: { searchParams: Promise<{ checkout?
   const canManage = tenant.organizationRole === 'owner';
   const hasSubscription = Boolean(entitlement.providerSubscriptionId && !subscriptionEnded(entitlement.status));
   const lifecycle = billingStatus(entitlement);
-  const subscriptionReady = hasSubscription && ['active', 'trialing', 'past_due'].includes(entitlement.status);
+  const subscriptionReady = hasSubscription && subscriptionHasAccess(entitlement.status);
   const checkoutPending = query.checkout === 'complete' && !subscriptionReady;
   const complimentary = entitlement.plan.id !== 'free' && !entitlement.providerSubscriptionId;
-  const details = canManage && configured && hasSubscription
-    ? await currentBillingDetails(entitlement, tenant.organizationGroupId).catch(() => null) : null;
+  const readsDetails = canManage && configured && hasSubscription;
+  const details = readsDetails ? await currentBillingDetails(entitlement, tenant.organizationGroupId).catch(error => {
+    console.error('Billing details could not be loaded:', error instanceof Error ? error.message : 'unknown error');
+    return null;
+  }) : null;
+  const detailsUnavailable = readsDetails && !details;
   const subscriptionInterval = details?.interval;
   const interval: BillingInterval = query.billing === 'annual' ? 'annual' : query.billing === 'monthly' ? 'monthly' : subscriptionInterval ?? 'monthly';
   const intent = query.intent && Object.hasOwn(PLAN_LIMIT_TITLES, query.intent) ? query.intent as PlanLimitKind : undefined;
@@ -86,6 +91,7 @@ async function BillingPage({ searchParams }: { searchParams: Promise<{ checkout?
   const resumeSetup = !tenant.onboardingCompletedAt && canManageOrganization
     && (query.checkout === 'complete' || query.checkout === 'canceled' || Boolean(requestedPlan));
   const projectUsage = canManageOrganization ? (await listOrganizationProjects(tenant.userId, tenant.organizationGroupId)).filter(project => !project.archivedAt) : undefined;
+  const changeHold = hasSubscription ? planChangeHold(entitlement.status, Boolean(details?.scheduled)) : null;
   const actions: Record<BillingInterval, Partial<Record<PaidPlanId, React.ReactNode>>> = { monthly: {}, annual: {} };
   const notes: Record<BillingInterval, Partial<Record<PaidPlanId, React.ReactNode>>> = { monthly: {}, annual: {} };
   const checkout = { monthly: false, annual: false };
@@ -99,15 +105,16 @@ async function BillingPage({ searchParams }: { searchParams: Promise<{ checkout?
       const changeLabel = planChangeLabel(entitlement.plan.id, id, optionInterval);
       const analytics: UpgradeClickedEvent | undefined = isPlanUpgrade(entitlement.plan.id, id) ? { event: 'upgrade_clicked', limit_kind: intent, target_plan: id, source: 'billing_page', interval: optionInterval, action: hasSubscription ? 'change_plan' : 'checkout' } : undefined;
       if (scheduled) actions[optionInterval][id] = <span className="pricing-action pricing-action-current">Change scheduled</span>;
-      else if (selected) actions[optionInterval][id] = <span className="pricing-action pricing-action-current">Current plan</span>;
+      else if (selected) actions[optionInterval][id] = <span className="pricing-action pricing-action-current">{detailsUnavailable ? 'Billing cycle unknown' : 'Current plan'}</span>;
       else if (!canManage) actions[optionInterval][id] = <span className="pricing-action pricing-action-current">Owner approval needed</span>;
+      else if (changeHold) actions[optionInterval][id] = <span className="pricing-action pricing-action-current">Unavailable for now</span>;
       else if (hasSubscription && ready) actions[optionInterval][id] = <BillingForm action={changeProjectSubscriptionForm.bind(null, tenant.organizationId, id, optionInterval)} label={changeLabel} pendingLabel="Opening plan change…" className={className} analytics={analytics} />;
       else if (!hasSubscription && ready && !checkoutPending) {
         checkout[optionInterval] = true;
         actions[optionInterval][id] = <BillingForm action={startProjectSubscriptionForm.bind(null, tenant.organizationId, id, optionInterval)} label={complimentary ? changeLabel : requestedPlan === id ? `Continue with ${PLANS[id].name}` : `Subscribe to ${PLANS[id].name}`} pendingLabel="Opening checkout…" className={className} analytics={analytics} />;
       } else actions[optionInterval][id] = <span className="pricing-action pricing-action-current">{checkoutPending ? 'Confirming your plan…' : 'Checkout unavailable'}</span>;
       notes[optionInterval][id] = scheduled ? `Starts ${formatDate(details!.scheduled!.startsAt)}` : selected ? complimentary ? 'Complimentary access' : subscriptionInterval ? `Billed ${subscriptionInterval === 'annual' ? 'yearly' : 'monthly'}` : 'Your current plan'
-        : !canManage ? 'Your organization owner can change plans.' : hasSubscription ? 'Review the price and effective date in Stripe.' : complimentary ? 'Review the price in Stripe before subscribing.' : null;
+        : !canManage ? 'Your organization owner can change plans.' : changeHold ? changeHold : hasSubscription ? 'Review the price and effective date in Stripe.' : complimentary ? 'Review the price in Stripe before subscribing.' : null;
     }
   }
   let freeAction: React.ReactNode;
@@ -139,7 +146,8 @@ async function BillingPage({ searchParams }: { searchParams: Promise<{ checkout?
         {entitlement.providerCustomerId && canManage && configured ? <BillingForm action={openProjectBillingPortalForm.bind(null, tenant.organizationId)} label="Manage billing" pendingLabel="Opening billing…" className="button secondary" /> : null}
       </div>
     </section>
-    {details?.scheduled ? <p className="inline-note" role="status">{details.scheduled.name}{details.scheduled.interval ? `, billed ${details.scheduled.interval === 'annual' ? 'yearly' : 'monthly'},` : ''} starts {formatDate(details.scheduled.startsAt)}. Your {entitlement.plan.name} access stays active until then. You can review the scheduled change in Manage billing.</p> : null}
+    {details?.scheduled ? <p className="inline-note" role="status">{details.scheduled.name}{details.scheduled.interval ? `, billed ${details.scheduled.interval === 'annual' ? 'yearly' : 'monthly'},` : ''} starts {formatDate(details.scheduled.startsAt)}. Your {entitlement.plan.name} access stays active until then. To choose a different plan, remove the scheduled change in Manage billing first.</p> : null}
+    {detailsUnavailable ? <Notice tone="error">Your billing cycle and scheduled plan changes could not be loaded. Reload this page before you change your plan.</Notice> : null}
     {!canManage ? <p className="upgrade-owner-note">Only your organization owner can change plans. Share the plan details with them to request an upgrade.</p> : null}
     {showPlans ? pricing : null}
     <PlanUsage plan={entitlement.plan} usage={usage} organizationName={tenant.organizationGroupName} canManage={canManageOrganization} projectUsage={projectUsage} currentProjectId={tenant.organizationId} />

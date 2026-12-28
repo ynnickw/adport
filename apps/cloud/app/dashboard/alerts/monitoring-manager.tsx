@@ -17,7 +17,7 @@ import { useToast } from '@/components/ui/toast';
 import { Empty } from '@/components/ui/ui';
 import { useConfirm } from '@/components/ui/use-confirm';
 import { planLimitFromResponse, type PlanLimitDetails } from '@/lib/billing/plan-limit';
-import { formatMetric, metricShortName, WEEKDAYS, WINDOW_LABELS } from '@/lib/monitoring/options';
+import { formatMetric, formatTarget, metricShortName, WEEKDAYS, WINDOW_LABELS } from '@/lib/monitoring/options';
 import { dateAndTime } from '@/lib/monitoring/timing';
 import { AlertDialog, ReportDialog } from './monitoring-dialogs';
 
@@ -146,7 +146,7 @@ export function MonitoringManager({ projectId, userId, userEmail, canEdit, alert
           const range = alert.evaluated_range;
           return <tr key={alert.id} ref={alert.id === linkedAlert?.id ? linkedRow : undefined}>
             <DataCell label="Alert">{identity(alert, edit)}</DataCell>
-            <DataCell label="Condition">{metricShortName(alert.metric)} {alert.condition} {formatMetric(alert.metric, alert.threshold, alert.currency)}
+            <DataCell label="Condition">{metricShortName(alert.metric)} {alert.condition} {formatTarget(alert.metric, alert.threshold, alert.currency)}
               <div className="cell-sub">{WINDOW_LABELS[alert.window]}</div></DataCell>
             <DataCell label="Last value">{alert.last_checked_at ? <>
               <div className="monitoring-value"><strong>{formatMetric(alert.metric, alert.last_value, alert.currency)}</strong>

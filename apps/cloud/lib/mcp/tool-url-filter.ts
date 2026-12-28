@@ -3,7 +3,7 @@ import { CLOUD_PROVIDERS } from '../types';
 import { HttpError } from '../http';
 
 // Server-only: HttpError pulls in @adport/core, so keep this out of the
-// client-shared mcp-tool-selection module.
+// client-shared tool-selection module.
 const PROFILE_RANK: Record<ToolProfile, number> = { reporting: 0, standard: 1, full: 2 };
 
 function parseCsvFilter<T extends string>(raw: string | null, allowed: readonly T[], label: string): T[] | undefined {
@@ -18,7 +18,8 @@ function parseCsvFilter<T extends string>(raw: string | null, allowed: readonly 
 }
 
 /** Narrow a granted ToolSelection via MCP query params without ever escalating access. */
-export function narrowToolSelectionFromUrl(base: ToolSelection, url: URL): ToolSelection {
+export function narrowToolSelectionFromUrl(granted: ToolSelection, url: URL): ToolSelection {
+  let base = granted;
   // Directory URLs cannot contain query parameters. Apply the same cap even
   // when a caller supplies additional filters on the directory route.
   if (url.pathname === '/mcp/claude') {
@@ -65,5 +66,7 @@ export function narrowToolSelectionFromUrl(base: ToolSelection, url: URL): ToolS
     categories = undefined;
   }
 
-  return categories ? { profile, providers, categories } : { profile, providers };
+  // Another profile has tools of its own, so only those of the grant stay. The platforms are already narrowed.
+  const limited = profile !== granted.profile && (granted.profile !== 'full' || Boolean(granted.categories?.length));
+  return { profile, providers, ...(categories ? { categories } : {}), ...(limited ? { within: { ...granted, providers: null } } : {}) };
 }

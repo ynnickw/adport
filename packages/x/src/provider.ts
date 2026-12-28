@@ -85,7 +85,8 @@ export class XAdsProvider extends XAdsEntities implements AdProvider {
       let entities = await this.reportEntities(accountId, query.level);
       if (query.level === 'account' && new Set(entities.map(e => e.currency)).size > 1) throw new AdportError('PROVIDER_ERROR', 'x: cannot aggregate campaigns with different currencies into one account total');
       const truncated = query.level !== 'account' && entities.length > room;
-      if (query.level !== 'account') entities = entities.slice(0, room);
+      // Deleted items come last, so a limit keeps the others.
+      if (query.level !== 'account') entities = [...entities.filter(e => e.status !== 'DELETED'), ...entities.filter(e => e.status === 'DELETED')].slice(0, room);
       const totals = new Map<string, Metrics>();
       const entityKey = (entity: Entity) => `${entity.type}:${entity.id}`;
       for (const type of new Set(entities.map(e => e.type))) {
@@ -123,10 +124,10 @@ export class XAdsProvider extends XAdsEntities implements AdProvider {
     });
   }
   private async reportEntities(accountId: string, level: NormalizedQuery['level']): Promise<Entity[]> {
-    if (level === 'account' || level === 'campaign') return (await this.listCampaigns(accountId)).filter(c => c.entity_status !== 'DRAFT').map(c => ({ id: c.id, name: c.name, currency: c.currency, status: c.entity_status, type: 'CAMPAIGN' }));
+    if (level === 'account' || level === 'campaign') return (await this.listCampaigns(accountId)).filter(c => c.entity_status !== 'DRAFT').map(c => ({ id: c.id, name: c.name, currency: c.currency, status: state(c), type: 'CAMPAIGN' }));
     const allLines = await this.listLineItems(accountId);
     const lines = allLines.filter(l => l.entity_status !== 'DRAFT');
-    if (level === 'ad_group') return lines.map(l => ({ id: l.id, name: l.name ?? l.id, currency: l.currency, status: l.entity_status, type: 'LINE_ITEM' }));
+    if (level === 'ad_group') return lines.map(l => ({ id: l.id, name: l.name ?? l.id, currency: l.currency, status: state(l), type: 'LINE_ITEM' }));
     const lookup = new Map(allLines.map(l => [l.id, l]));
     const tweets = await this.listPromotedTweets(accountId), media = await this.listMediaCreatives(accountId);
     const promoted = lines.some(l => l.product_type === 'PROMOTED_ACCOUNT') ? await this.listPromotedAccounts(accountId) : [];
@@ -137,10 +138,12 @@ export class XAdsProvider extends XAdsEntities implements AdProvider {
     ].flatMap(t => {
       const parent = lookup.get(t.line_item_id);
       if (!parent) throw new AdportError('PROVIDER_ERROR', 'x: ad references an unknown line item');
-      return parent.entity_status === 'DRAFT' ? [] : [{ id: t.id, name: t.name, status: t.entity_status, currency: parent.currency, type: t.type }];
+      return parent.entity_status === 'DRAFT' ? [] : [{ id: t.id, name: t.name, status: state(t), currency: parent.currency, type: t.type }];
     });
   }
 }
+/** X keeps the last status of a deleted item. */
+const state = (item: { deleted: boolean; entity_status: string }) => item.deleted ? 'DELETED' : item.entity_status;
 function add(previous: Metrics | undefined, next: Metrics): Metrics {
   if (!previous) return { ...next };
   const sum: Metrics = {};

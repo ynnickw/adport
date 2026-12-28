@@ -126,6 +126,16 @@ describe('X normalized reporting', () => {
     expect(calls.filter(c => c.url.pathname.includes('/stats/'))).toHaveLength(6);
     const result = await provider.report({ ...query, limit: 2 }); expect(result.rows).toHaveLength(2); expect(result.truncated).toBe(true);
   });
+  it('leaves out deleted campaigns without results and puts the others last', async () => {
+    recent(); const campaigns = [{ ...campaign, id: 'idle', deleted: true }, { ...campaign, id: 'spent', deleted: true }, campaign];
+    const { provider } = setup(({ url }) => {
+      if (url.pathname.endsWith('/campaigns')) return { data: campaigns };
+      if (!url.pathname.includes('/stats/')) return undefined;
+      const data = stats(params(url));
+      return { ...data, data: data.data.map(row => row.id === 'idle' ? { ...row, id_data: [{ segment: null, metrics: { billed_charge_local_micro: [0], impressions: [0], url_clicks: [0] } }] } : row) };
+    });
+    expect((await provider.report(query)).rows.map(({ entity }) => [entity.id, entity.status])).toEqual([['c1', 'PAUSED'], ['spent', 'DELETED']]);
+  });
   it('preserves known null-as-zero and omits a metric missing from any placement', async () => {
     recent(); const { provider } = setup(({ url }) => {
       if (!url.pathname.includes('/stats/')) return undefined;

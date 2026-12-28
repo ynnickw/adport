@@ -2,7 +2,7 @@ import { captureProductEvent } from '@/lib/product-analytics/product-analytics';
 import { z } from 'zod';
 import { sessionPrincipal } from '@/lib/auth/principal';
 import { rememberSelection, saveAccountSelection } from '@/lib/connections/account-selection';
-import { apiError, noStoreJson } from '@/lib/http';
+import { apiError, noStoreJson, readInput } from '@/lib/http';
 import { getOrganizationEntitlement } from '@/lib/billing/plans';
 
 const schema = z.object({
@@ -16,7 +16,7 @@ const schema = z.object({
 
 export async function POST(request: Request) {
   try {
-    const input = schema.parse(await request.json());
+    const input = await readInput(request, schema);
     const principal = await sessionPrincipal(input.organizationId);
     if (input.draft) {
       await rememberSelection(principal, input.selectionId, { accountIds: input.accountIds, pageIds: input.pageIds ?? [] });
@@ -33,6 +33,6 @@ export async function POST(request: Request) {
     }
     return noStoreJson(result);
   } catch (error) {
-    return apiError(error, 403);
+    return apiError(error);
   }
 }

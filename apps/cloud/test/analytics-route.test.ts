@@ -5,6 +5,7 @@ vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.principal }));
 vi.mock('@/lib/repository', () => ({ enforceRateLimit: mocks.limit }));
 vi.mock('@/lib/product-analytics/product-analytics', () => ({ analyticsConfig: () => ({}), analyticsPreference: mocks.preference, setAnalyticsPreference: mocks.set, captureProductEvent: mocks.capture }));
 import { GET, POST } from '@/app/api/analytics/route';
+import { HttpError } from '@/lib/http';
 
 describe('analytics preferences endpoint', () => {
   beforeEach(() => {
@@ -14,7 +15,7 @@ describe('analytics preferences endpoint', () => {
   const request = (body: unknown, origin = 'https://app.adport.test') => new Request('https://app.adport.test/api/analytics', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
   it('requires a session to read or change preferences', async () => {
-    mocks.principal.mockRejectedValue(new Error('Authentication required'));
+    mocks.principal.mockRejectedValue(new HttpError('Sign in to continue.', 401));
     expect((await GET()).status).toBe(401);
     expect((await POST(request({ action: 'preference', enabled: true }))).status).toBe(401);
     expect(mocks.set).not.toHaveBeenCalled();
@@ -41,8 +42,8 @@ describe('analytics preferences endpoint', () => {
     expect((await POST(request(billing))).status).toBe(200);
     expect(mocks.principal).toHaveBeenLastCalledWith(projectId);
     expect(mocks.capture).toHaveBeenCalledExactlyOnceWith({ userId: 'real-session-user', organizationId: 'authorized-project' }, interaction);
-    mocks.principal.mockRejectedValueOnce(new Error('No access to project'));
-    expect((await POST(request(billing))).status).toBe(401);
+    mocks.principal.mockRejectedValueOnce(new HttpError('You do not have access to this project.', 403));
+    expect((await POST(request(billing))).status).toBe(403);
     expect(mocks.capture).toHaveBeenCalledTimes(1);
   });
 

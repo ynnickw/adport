@@ -4,8 +4,8 @@ import { PostgresResourceSecretStore } from '@/lib/connections/resource-credenti
 import { decryptSecret, encryptSecret } from '@/lib/crypto';
 import { resetEnvForTests } from '@/lib/env';
 
-const mocks = vi.hoisted(() => ({ sql: vi.fn() }));
-vi.mock('@/lib/db', () => ({ db: () => mocks.sql }));
+const mocks = vi.hoisted(() => ({ sql: vi.fn(), begin: vi.fn() }));
+vi.mock('@/lib/db', () => ({ db: () => Object.assign(mocks.sql, { begin: mocks.begin }) }));
 const scope = { provider: 'spotify', accountId: 'account', businessId: 'business', resourceId: 'integration', credentialId: 'token' };
 const principal = { organizationId: 'project-a', role: 'owner' as const, scopes: ['tools:read', 'tools:write'] };
 const store = () => new PostgresResourceSecretStore(principal, 'spotify', new Set(['account']));
@@ -25,6 +25,15 @@ describe('hosted resource credential vault', () => {
     expect(() => decryptSecret(ciphertext, `resource-credential:v1:project-a:${resourceSecretKey({ ...scope, resourceId: 'other' })}`)).toThrow();
   });
   it('does not replace an existing credential', async () => { mocks.sql.mockResolvedValue([]);expect(await store().putIfAbsent(scope, 'replacement')).toBe(false); });
+  it('replaces a credential in one transaction and undoes it when the new one cannot be stored', async () => {
+    const sql = vi.fn().mockResolvedValueOnce([{ resourceKey: resourceSecretKey(scope) }]).mockResolvedValueOnce([{ resourceKey: resourceSecretKey(scope) }]);
+    mocks.begin.mockImplementation((run: (sql: unknown) => Promise<unknown>) => run(sql));
+    await store().replace(scope, 'new-secret');
+    expect(sql.mock.calls.map(([query]) => query.join('?').trim().split(' ')[0])).toEqual(['delete', 'insert']);
+    expect(mocks.sql).not.toHaveBeenCalled();
+    sql.mockResolvedValue([]);
+    await expect(store().replace(scope, 'new-secret')).rejects.toThrow(/stored this resource credential first/);
+  });
   it('reads and deletes using both project and resource scope', async () => {
     mocks.sql.mockResolvedValueOnce([{ ciphertext: encryptSecret({ secret: 'native-secret' }, aad) }]).mockResolvedValueOnce([{ resourceKey: resourceSecretKey(scope) }]);
     expect(await store().get(scope)).toBe('native-secret');expect(await store().delete(scope)).toBe(true);

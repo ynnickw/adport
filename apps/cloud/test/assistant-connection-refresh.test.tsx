@@ -65,6 +65,17 @@ it('keeps the last status and offers Retry only after a failed check', async () 
   expect(screen.getByText('In use')).toBeTruthy();
 });
 
+it('keeps unsaved access choices when the assistant renews its token', async () => {
+  const renewed = { ...active, createdAt: new Date(time + 3600000).toISOString() };
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json({ oauthGrants: [renewed] })));
+  render(<AssistantConnections organizationId="project" currentUserId="owner" initialGrants={[active]} initialCheckedAt={time} />);
+  fireEvent.click(screen.getByRole('button', { name: /Manage access/ }));
+  const dialog = screen.getByRole('dialog');
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(screen.getByRole('dialog')).toBe(dialog);
+});
+
 it('disconnects after a confirmation and only offers what the person may end', async () => {
   vi.useRealTimers();
   const fetch = vi.fn()

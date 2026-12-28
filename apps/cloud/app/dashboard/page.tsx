@@ -49,6 +49,12 @@ async function OverviewPage({ searchParams }: { searchParams?: Promise<Record<st
       </div>
     </main>
   );
+  const memberCopy = 'Ask a project owner or admin to make accounts available.';
+  const setup = !connections.some(connection => usesAdAccountSlot(connection.provider))
+    ? { title: 'Connect an ad platform', copy: 'Add your ad accounts to see campaign performance here.', memberCopy: 'Ask a project owner or admin to connect an ad platform.', href: '/dashboard/connections', action: 'Connect a platform' }
+    : accounts.hasInventory
+      ? { title: 'Enable account access to get started', copy: 'Your platforms are connected. Choose which accounts Adport can use.', memberCopy, href: '/dashboard/accounts', action: 'Open accounts' }
+      : { title: 'Choose your ad accounts', copy: 'The connection is ready. Add the accounts you want to use in this project.', memberCopy, href: '/dashboard/connections', action: 'Choose accounts' };
   const nextSteps = <>
     {pending || broken.length ? (
       <section className="attention" aria-label="Needs your attention">
@@ -70,8 +76,8 @@ async function OverviewPage({ searchParams }: { searchParams?: Promise<Record<st
     ) : null}
     <PendingAccountSelections connections={connections} canManage={canManage} />
     {!hasAccounts && !selectionPending ? <section className="setup-next-step row-link">
-      <div><strong>{accounts.hasInventory ? 'Enable account access to get started' : 'Choose your ad accounts'}</strong><p>{canManage ? accounts.hasInventory ? 'Your platforms are connected. Choose which accounts Adport can use.' : 'The connection is ready. Add the accounts you want to use in this project.' : 'Ask a project owner or admin to make accounts available.'}</p></div>
-      <RowAction className="button secondary small" href={accounts.hasInventory ? '/dashboard/accounts' : '/dashboard/connections'}>{accounts.hasInventory ? 'Open accounts' : 'Choose accounts'}</RowAction>
+      <div><strong>{setup.title}</strong><p>{canManage ? setup.copy : setup.memberCopy}</p></div>
+      <RowAction className="button secondary small" href={setup.href}>{setup.action}</RowAction>
     </section> : null}
     {hasAccounts ? <Suspense fallback={null}><AssistantSummary tenant={tenant} providers={accounts.providers} canManage={canManage} /></Suspense> : null}
     <Suspense fallback={null}><FindingSummary projectId={tenant.organizationId} /></Suspense>

@@ -117,6 +117,20 @@ describe('MCP OAuth protocol helpers', () => {
     expect(() => validateAuthorizationRequest(params, client)).toThrow(/unsupported/);
   });
 
+  it('lets a native app listen on another loopback port and keeps every other part exact', () => {
+    const registered = ['http://127.0.0.1:33418/', 'http://[::1]/callback?app=1', 'http://localhost:33418/', 'https://vscode.dev/redirect'];
+    const authorize = (redirect_uri: string) => validateAuthorizationRequest(new URLSearchParams({
+      response_type: 'code', client_id: client.clientId, redirect_uri, code_challenge: 'A'.repeat(43), code_challenge_method: 'S256', resource: mcpResourceUrl(),
+    }), { ...client, redirectUris: registered });
+    for (const uri of [...registered, 'http://127.0.0.1:51234/', 'http://127.0.0.1/', 'http://[::1]:51234/callback?app=1']) {
+      expect(authorize(uri).redirectUri).toBe(uri);
+    }
+    for (const uri of ['http://127.0.0.1:51234/other', 'http://127.0.0.1:51234/?next=1', 'https://127.0.0.1:33418/', 'http://[::1]:33418/',
+      'http://localhost:51234/', 'https://vscode.dev:8443/redirect']) {
+      expect(() => authorize(uri), uri).toThrow(/not registered/);
+    }
+  });
+
   it('implements the RFC 7636 S256 verifier vector', () => {
     expect(pkceChallenge('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk')).toBe('E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM');
   });

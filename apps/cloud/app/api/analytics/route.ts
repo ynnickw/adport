@@ -4,7 +4,7 @@ import { analyticsConfig, analyticsPreference, captureProductEvent, setAnalytics
 import { ANALYTICS_PAGES } from '@/lib/product-analytics/analytics-pages';
 import { billingInteractionSchema } from '@/lib/product-analytics/analytics-events';
 import { enforceRateLimit } from '@/lib/repository';
-import { HttpError, apiError, isSameOrigin, noStoreJson } from '@/lib/http';
+import { HttpError, apiError, isSameOrigin, noStoreJson, readInput } from '@/lib/http';
 
 const inputSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('preference'), enabled: z.boolean() }).strict(),
@@ -16,14 +16,14 @@ export async function GET() {
   try {
     const principal = await sessionPrincipal();
     return noStoreJson({ configured: Boolean(analyticsConfig()), enabled: await analyticsPreference(principal.userId!) });
-  } catch { return noStoreJson({ error: 'Sign in to manage analytics.' }, 401); }
+  } catch (error) { return apiError(error); }
 }
 
 export async function POST(request: Request) {
   try {
     if (!isSameOrigin(request)) throw new HttpError('Invalid origin.', 403);
-    const input = inputSchema.parse(await request.json());
-    const principal = await sessionPrincipal(input.action === 'billing' ? input.projectId : undefined).catch(() => { throw new HttpError('Sign in to manage analytics.', 401); });
+    const input = await readInput(request, inputSchema);
+    const principal = await sessionPrincipal(input.action === 'billing' ? input.projectId : undefined);
     if (!(input.action === 'preference' && !input.enabled) && !await enforceRateLimit(`analytics:${principal.userId}`, 90)) throw new HttpError('Please try again shortly.', 429);
     if (input.action === 'preference') {
       await setAnalyticsPreference(principal.userId!, input.enabled);
@@ -32,5 +32,5 @@ export async function POST(request: Request) {
     }
     captureProductEvent(principal, input.action === 'billing' ? input.interaction : { event: 'dashboard_viewed', page: input.page });
     return noStoreJson({ accepted: true });
-  } catch (error) { return apiError(error, error instanceof HttpError ? error.status : 400); }
+  } catch (error) { return apiError(error); }
 }

@@ -35,13 +35,16 @@ export function TimeZoneInput({ id, value, onChange }: { id: string; value: stri
     <datalist id={list}>{zones.map(zone => <option key={zone} value={zone} />)}</datalist></>;
 }
 
+/** The limit of the alert, report and budget schemas. */
+const MAX_RECIPIENTS = 20;
+
 export function Recipients({ members, value, onChange, label = 'Send to', empty = 'Choose at least one recipient' }: { members: string[]; value: string[]; onChange: (value: string[]) => void; label?: string; empty?: string }) {
   const summary = value.length === 0 ? empty : value.length === 1 ? value[0] : `${value.length} recipients`;
   return <Disclosure className="monitoring-recipients" label={<><PiEnvelopeSimple aria-hidden="true" /> {label} <strong>{summary}</strong></>}>
     <fieldset><legend className="sr-only">Project members</legend>
-      {members.map(email => <label key={email}><Checkbox checked={value.includes(email)} onChange={event => onChange(event.target.checked ? [...value, email] : value.filter(item => item !== email))} /><span>{email}</span></label>)}
+      {members.map(email => <label key={email}><Checkbox checked={value.includes(email)} disabled={value.length >= MAX_RECIPIENTS && !value.includes(email)} onChange={event => onChange(event.target.checked ? [...value, email] : value.filter(item => item !== email))} /><span>{email}</span></label>)}
     </fieldset>
-    <p className="field-hint">Only current project members can receive emails.</p>
+    <p className="field-hint">{members.length > MAX_RECIPIENTS ? `Choose up to ${MAX_RECIPIENTS} recipients. ` : ''}Only current project members can receive emails.</p>
   </Disclosure>;
 }
 

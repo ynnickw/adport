@@ -42,7 +42,11 @@ export function useLibraryFiles(projectId: string, initial: Page, filters: Filte
       setLoading(true);
       void load(selected, undefined, controller.signal).then(result => {
         if (version !== generation.current) return; shownKey.current = key; remember(key, result); setPage(result);
-      }).catch(reason => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Files could not be loaded.'); })
+      }).catch(reason => {
+        if (controller.signal.aborted) return;
+        shownKey.current = key; setPage({ assets: [], truncated: false });
+        setError(reason instanceof Error ? reason.message : 'Files could not be loaded.');
+      })
         .finally(() => { if (version === generation.current) setLoading(false); });
     }, selected.query ? 220 : 0);
     return () => { clearTimeout(timer); controller.abort(); };

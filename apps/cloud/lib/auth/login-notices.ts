@@ -7,6 +7,7 @@ const LOGIN_ERRORS = {
   provider: 'Unsupported sign-in provider',
   social: 'Unable to start social sign-in',
   link: 'Authentication link is invalid or expired',
+  unfinished: 'Sign-in did not finish. Please try again.',
 };
 
 export type LoginErrorCode = keyof typeof LOGIN_ERRORS;
@@ -21,7 +22,7 @@ export function signUpErrorCode(code: string | undefined): LoginErrorCode {
 
 export function loginErrorText(code: string | undefined): string | undefined {
   if (!code) return undefined;
-  return Object.hasOwn(LOGIN_ERRORS, code) ? LOGIN_ERRORS[code as LoginErrorCode] : 'Sign-in did not finish. Please try again.';
+  return Object.hasOwn(LOGIN_ERRORS, code) ? LOGIN_ERRORS[code as LoginErrorCode] : LOGIN_ERRORS.unfinished;
 }
 
 export function loginMessageText(code: string | undefined): string | undefined {

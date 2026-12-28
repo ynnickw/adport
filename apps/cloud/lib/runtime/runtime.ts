@@ -53,12 +53,12 @@ import { PostgresRedditCatalogAccessStore } from '../connections/platforms/reddi
 import { PostgresTikTokCatalogAccessStore } from '../connections/platforms/tiktok-catalog-access';
 import { rejectUnavailableGtm } from '../connections/platforms/gtm-connection-recovery';
 
-export interface TenantRuntimeOptions {
+interface TenantRuntimeOptions {
   surface?: 'dashboard' | 'mcp' | 'api';
   catalog?: ToolSelection;
   /** Set only after the approval action verifies the project browser session. */
   dashboardOperationId?: string;
-  /** Only the routed discovery runtime uses the union of accessible projects. */
+  /** Every project that the connection can reach. The list of tools covers them all. */
   discoveryProjectIds?: readonly string[];
 }
 
@@ -104,6 +104,7 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
   ]);
   const { credentials, enabledAccountIds, inventory } = state;
   const modules: ProviderModule[] = [];
+  const discoveryProjects = options.discoveryProjectIds ?? [principal.organizationId];
   const scopeProvider = <T extends ProviderModule['provider']>(provider: T): ProviderModule['provider'] =>
     enforceAccountScope ? new AccountScopedProvider(provider, enabledAccountIds[provider.id as keyof typeof enabledAccountIds] ?? new Set(),
       inventory.filter(account => account.provider === provider.id).map(account => ({
@@ -222,7 +223,9 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
     const provider = 'grantId' in grant ? new GravityProvider(new GravityMcpTransport(accessToken('gravity', grant,
       refreshToken => refreshGravity(refreshToken, grant.scopes))), grant.scopes, media) : new GravityProvider(new GravityClient(grant), undefined, media);
     const canEdit = !('grantId' in grant) || grant.scopes.includes('write');
-    modules.push({ provider: scopeProvider(provider), tools: gravityTools(provider).filter(tool => canEdit || tool.annotations.readOnly) });
+    // For several projects the tools stay listed, because another project may allow changes. The provider refuses them here.
+    const listChanges = canEdit || discoveryProjects.length > 1;
+    modules.push({ provider: scopeProvider(provider), tools: gravityTools(provider).filter(tool => listChanges || tool.annotations.readOnly) });
   }
   if (credentials.openai) {
     const provider = new OpenAIAdsProvider(new OpenAIAdsClient(credentials.openai), media,
@@ -266,7 +269,6 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
     projectRuleReviewer(startedBy => projectRules(principal.organizationId, { visible: options.catalog?.providers ?? null, startedBy })));
   const authorizeAccounts = createAccountScopeAuthorizer(enabledAccountIds);
   const connected = new Set(modules.map(module => module.provider.id));
-  const discoveryProjects = options.discoveryProjectIds ?? [principal.organizationId];
   const runtime = await createContext({
     providerModules: modules,
     ...(options.surface === 'mcp' ? hostedRegistryOptions(discoveryProjects) : { capabilityProviders: CLOUD_PROVIDERS }),

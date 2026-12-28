@@ -2,16 +2,22 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ToolSelection } from '@adport/core';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { expect, it, vi } from 'vitest';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/client/validators/ajv';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { POST } from '@/app/mcp/route';
 import { CLOUD_PROVIDERS } from '@/lib/types';
 import { createTenantRuntime, hostedToolCatalogCounts } from '@/lib/runtime/runtime';
+import { routeMcpProjects } from '@/lib/mcp/projects';
 import { catalogToolCount } from '@/lib/mcp/tool-selection';
 import mcpPackage from '../../../packages/mcp/package.json';
+// @ts-expect-error The maintainer scripts are plain JavaScript.
+import { cases, evaluate, fixtureResult } from '../../../scripts/connectors/tool-benchmark-fixture.mjs';
 
 const projectId = '11111111-1111-4111-8111-111111111111';
+const secondProjectId = '22222222-2222-4222-8222-222222222222';
 const oauth = vi.hoisted(() => ({ client: vi.fn() }));
 const catalog = vi.hoisted(() => ({ selection: vi.fn() }));
+const credentials = vi.hoisted(() => ({ load: (_organizationId: string): unknown => ({}) }));
 
 const publishedWidgetAliases = {
   meta_create_campaign: 'ui://adport/summary-card-v30.html',
@@ -29,9 +35,10 @@ vi.mock('@/lib/auth/principal', () => ({ apiPrincipal: async () => ({
   clientId: 'test-client',
   scopes: ['tools:read', 'tools:write'],
 }) }));
-vi.mock('@/lib/mcp/oauth-repository', () => ({ getMcpOAuthClient: oauth.client }));
+vi.mock('@/lib/mcp/oauth-repository', () => ({ getMcpOAuthClient: oauth.client, listMcpProjects: async () => [projectId, secondProjectId].map(id => ({ id, name: id, providers: ['gravity'] })) }));
+vi.mock('@/lib/billing/plans', async original => ({ ...await original<typeof import('@/lib/billing/plans')>(), applyPlanToPrincipal: async (principal: unknown) => principal }));
 vi.mock('@/lib/assistants/tool-catalog', () => ({ loadToolSelection: catalog.selection }));
-vi.mock('@/lib/repository', async () => (await import('./fixtures/runtime-repository')).runtimeRepository([], async () => ({})));
+vi.mock('@/lib/repository', async () => (await import('./fixtures/runtime-repository')).runtimeRepository([{ provider: 'gravity', accountId: 'enabled', name: 'Enabled' }], async organizationId => credentials.load(organizationId)));
 
 async function listCatalog(selection: ToolSelection, modern: boolean, inspectResources = false, path = '/mcp') {
   catalog.selection.mockResolvedValue(selection);
@@ -99,6 +106,24 @@ it('returns only platforms supported by the hosted runtime in capability discove
   const runtime = await createTenantRuntime({ organizationId: projectId, scopes: ['tools:read'] }, { surface: 'mcp' });
   const result = await runtime.registry.call('capabilities_list', { limit: 1 }, runtime.ctx);
   expect(result).toMatchObject({ platforms: CLOUD_PROVIDERS.map(id => ({ id })) });
+});
+
+it('offers Gravity changes for every project of a connection when only the first one is read-only', async () => {
+  const load = vi.spyOn(credentials, 'load').mockImplementation(id => ({ gravity: { grantId: 'grant', connectionId: 'connection', accessToken: 'test', refreshToken: 'test',
+    expiresAt: Date.now() / 1000 + 3600, scopes: id === projectId ? ['read'] : ['read', 'write', 'spend'] } }));
+  onTestFinished(() => load.mockRestore());
+  const principal = { organizationId: projectId, userId: 'test-user', scopes: ['tools:read', 'tools:write'], oauthProjectIds: [projectId, secondProjectId] };
+  const runtime = routeMcpProjects(await createTenantRuntime(principal, { surface: 'mcp', discoveryProjectIds: principal.oauthProjectIds }), principal);
+  const change = (project_id: string, account_id: string) => [
+    runtime.registry.call('campaign_set_status', { project_id, provider: 'gravity', account_id, campaign_id: 'c', status: 'paused' }, runtime.ctx),
+    runtime.registry.call('gravity_create_pixel', { project_id, account_id, url: 'https://example.test' }, runtime.ctx),
+  ];
+  await Promise.all([
+    ...change(secondProjectId, 'other').map(call => expect(call).rejects.toThrow('Account other is not active')),
+    ...change(projectId, 'enabled').map(call => expect(call).rejects.toThrow('Reconnect Gravity with the write permission')),
+  ]);
+  const single = await createTenantRuntime({ ...principal, oauthProjectIds: undefined }, { surface: 'mcp' });
+  expect(single.registry.list().map(tool => tool.name)).not.toContain('gravity_create_pixel');
 });
 
 it('counts the advertised Standard catalog and keeps the native campaign tools in Full', async () => {
@@ -227,6 +252,39 @@ it('keeps the full hosted tools/list response within its wire budget on both tra
     vi.unstubAllGlobals();
   }
 }, 60_000);
+
+it.each([
+  { profile: 'standard', providers: ['google', 'meta'] },
+  { profile: 'full', providers: null },
+] as const)('answers the tool search benchmark the way the $profile catalog describes', async selection => {
+  const catalog = await listCatalog(selection, false);
+  const names = catalog.tools.map(tool => tool.name);
+  const project = fixtureResult(catalog, 'projects_list', {}).projects.find((item: { name: string }) => item.name === 'Northwind').id;
+  const campaign = { project_id: project, provider: 'google', account_id: '1234567890', campaign_id: '987654321' };
+  const calls: Record<string, Record<string, unknown>> = {
+    projects_list: {},
+    accounts_list: { project_id: project },
+    capabilities_list: { project_id: project, query: 'pixel' },
+    report: { project_id: project, provider: 'google', date_range: 'yesterday', level: 'account', metrics: ['spend', 'clicks'] },
+    campaigns_list: { project_id: project, provider: 'google', account_id: '1234567890' },
+    campaign_set_status: { ...campaign, status: 'paused' },
+    campaign_set_budget: { ...campaign, daily_budget: 45 },
+    meta_list_pixels: { project_id: project, account_id: 'act_246810' },
+  };
+  const validators = new AjvJsonSchemaValidator();
+  for (const [name, args] of Object.entries(calls)) {
+    const tool = catalog.tools.find(item => item.name === name);
+    if (!tool) { expect(cases.find((test: { tool?: string }) => test.tool === name)?.hiddenArgs, name).toBeDefined(); continue; }
+    expect(validators.getValidator(tool.inputSchema as never)(args), name).toMatchObject({ valid: true });
+    expect(validators.getValidator(tool.outputSchema as never)(fixtureResult(catalog, name, args)), name).toMatchObject({ valid: true });
+  }
+  for (const test of cases) {
+    if (!test.tool) continue;
+    const name = names.includes(test.tool) ? test.tool : 'capabilities_list';
+    expect(evaluate(test, catalog, [{ name: 'projects_list', args: {} }, { name, args: calls[name] }], ''), test.id)
+      .toMatchObject({ selected: true, argsCorrect: true, scopeCorrect: true });
+  }
+});
 
 it('keeps the expanded publisher catalog below the metadata limit with GTM and Search Console available', async () => {
   const { tools, resourcesByUri } = await listCatalog({ profile: 'full', providers: null }, true, true);

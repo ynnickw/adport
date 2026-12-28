@@ -138,6 +138,26 @@ it('keeps deletion behind a confirmation and only pauses the chosen alert', asyn
   expect(body()).toEqual({ action: 'save_alert', alert: { alert_id: 'a1', enabled: false } });
 });
 
+it('renames an automatically named item with its condition and keeps a chosen name', async () => {
+  const named = { ...alert, name: 'Main account: Cost per conversion (CPA) above €40.00' };
+  render(<MonitoringManager {...props} alerts={[named]} schedules={[{ ...schedule, name: 'Weekly performance report' }]} linked={{ kind: 'alert', id: 'a1' }} />);
+  const name = () => screen.getByLabelText('Name (optional)') as HTMLInputElement;
+  fireEvent.change(screen.getByLabelText('Threshold (EUR)'), { target: { value: '50' } });
+  expect(name().value).toBe('');
+  expect(name().placeholder).toBe('Main account: Cost per conversion (CPA) above €50.00');
+  fireEvent.click(screen.getByRole('button', { name: 'Save alert' }));
+  await waitFor(() => expect(refresh).toHaveBeenCalled());
+  expect(body().alert).toMatchObject({ alert_id: 'a1', threshold: 50 });
+  expect(body().alert).not.toHaveProperty('name');
+  cleanup();
+  render(<MonitoringManager {...props} schedules={[{ ...schedule, name: 'Weekly performance report' }]} linked={{ kind: 'report', id: 's1' }} />);
+  fireEvent.click(screen.getByRole('radio', { name: 'Monthly' }));
+  expect([name().value, name().placeholder]).toEqual(['', 'Monthly performance report']);
+  cleanup();
+  render(<MonitoringManager {...props} linked={{ kind: 'alert', id: 'a1' }} />);
+  expect(name().value).toBe('Brand CPA');
+});
+
 it('retries a failed campaign lookup without clearing the alert draft', async () => {
   fetchMock.mockResolvedValueOnce(Response.json({ error: 'Read failed.' }, { status: 502 }))
     .mockResolvedValueOnce(Response.json({ campaigns: [{ id: 'a', name: 'Brand' }] }));
@@ -153,6 +173,15 @@ it('retries a failed campaign lookup without clearing the alert draft', async ()
   expect(threshold.value).toBe('100');
   expect(body(1)).toEqual(body(0));
   expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it('explains an unavailable ad account instead of loading its campaigns forever', () => {
+  render(<MonitoringManager {...props} accounts={[{ provider: 'google', accountId: '999', name: 'Other account', currency: 'EUR' }]} linked={{ kind: 'alert', id: 'a1' }} />);
+  fireEvent.click(screen.getByRole('combobox', { name: /^Applies to:/ }));
+  fireEvent.click(screen.getByRole('option', { name: 'One campaign' }));
+  expect(screen.getByText(/This ad account is unavailable/)).toBeTruthy();
+  expect(screen.queryByText('Loading campaigns…')).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
 });
 
 it('hands an unsaved draft to MCP without guessing a missing threshold or submitting it', async () => {

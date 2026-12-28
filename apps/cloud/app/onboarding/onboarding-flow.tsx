@@ -91,7 +91,7 @@ export function OnboardingFlow({ organizationId, projectName, setupKind, project
     try {
       const response = await fetch('/api/onboarding', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ currentStep: next, selectedAgent: agent, setupKind, ...options }),
+        body: JSON.stringify({ organizationId, currentStep: next, selectedAgent: agent, setupKind, ...options }),
       });
       const result = await response.json().catch(() => ({})) as { error?: string };
       if (!response.ok) setError(result.error ?? 'Setup could not be saved. Please try again.');
@@ -158,7 +158,7 @@ export function OnboardingFlow({ organizationId, projectName, setupKind, project
             {accounts.length || providerFilter ? <AccountAccessManager key={organizationId} organizationId={organizationId} accounts={accountRows} canManage maxActiveAccounts={maxActiveAccounts} providerFilter={providerFilter} organizationActiveCount={organizationActiveCount} setupReturnTo={returnTo} /> : !hasPendingSelection ? <div className="card"><Empty title="No accounts added yet" copy="Go back to connect a platform, or connect your assistant now and add data later." /></div> : null}
           </> : null}
           {step === 'agent' ? <>
-            <AssistantConnect baseUrl={baseUrl} projectName={projectName} initialAgent={agent} initialStatus={assistantStatus} listings={listings} onSelectionChange={setAgent} onStatusChange={setAssistantStatus} canManageAccounts
+            <AssistantConnect organizationId={organizationId} baseUrl={baseUrl} projectName={projectName} initialAgent={agent} initialStatus={assistantStatus} listings={listings} onSelectionChange={setAgent} onStatusChange={setAssistantStatus} canManageAccounts
               accountAction={<Button type="button" className="link-button" disabled={busy} onClick={() => void advance(accountStepAvailable ? 'accounts' : 'connect', {}, 'back')}>Enable an account</Button>} />
           </> : null}
           </div>

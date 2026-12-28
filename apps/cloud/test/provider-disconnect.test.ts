@@ -62,6 +62,7 @@ describe('disconnecting one of several projects', () => {
     const revokes = revocable.includes(provider);
     expect(await response.json()).toEqual({ disconnected: true, providerRevocationRequired: !revokes, sharedLogin: false });
     expect(mocks.fetch.mock.calls.length > 0).toBe(revokes);
+    for (const [, init] of mocks.fetch.mock.calls) expect(init.signal).toBeInstanceOf(AbortSignal);
     expect(mocks.remove).toHaveBeenCalledOnce();
   });
 
@@ -78,7 +79,11 @@ describe('disconnecting one of several projects', () => {
   it('keeps the credential for a retry when the platform does not confirm', async () => {
     otherConnections([]);
     mocks.fetch.mockImplementation(async () => new Response('', { status: 503 }));
-    for (const provider of revocable) expect((await disconnect(provider)).status, provider).toBe(403);
+    for (const provider of revocable) {
+      const response = await disconnect(provider);
+      expect(response.status, provider).toBe(502);
+      expect((await response.json()).error).toContain('did not confirm that access was revoked');
+    }
     expect(mocks.remove).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,5 @@
 import 'server-only';
+import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { verifiedUser } from '@/lib/auth/saml';
 import { authenticateApiKey, enforceRateLimit, resolveMembership } from '../repository';
@@ -14,10 +15,11 @@ export async function sessionPrincipal(requestedOrganizationId?: string): Promis
   const supabase = await createClient();
   const { data, error } = await verifiedUser(supabase);
   if (error || !data.user) throw new HttpError('Authentication required.', 401);
-  const selected = requestedOrganizationId ?? (await cookies()).get(PROJECT_COOKIE)?.value;
-  const membership = await resolveMembership(data.user.id, selected).catch(error => {
-    if (requestedOrganizationId || !selected) throw error;
-    return resolveMembership(data.user.id);
+  const cookie = requestedOrganizationId ? undefined : z.string().uuid().safeParse((await cookies()).get(PROJECT_COOKIE)?.value).data;
+  const membership = await resolveMembership(data.user.id, requestedOrganizationId ?? cookie).catch(error => {
+    // The cookie can name a project that the user has left. Any other failure must not change the project.
+    if (cookie && error instanceof HttpError && error.status === 403) return resolveMembership(data.user.id);
+    throw error;
   });
   return applyPlanToPrincipal({
     organizationId: membership.organizationId,

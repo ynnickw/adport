@@ -1,16 +1,15 @@
 import 'server-only';
 import { db } from '@/lib/db';
+import { HttpError } from '@/lib/http';
 import type { TenantPrincipal } from '../types';
 import { getAssistantConnectionStatus } from '../assistants/assistant-connection';
 
 export const ONBOARDING_STEPS = ['welcome', 'connect', 'accounts', 'agent', 'complete'] as const;
 export const AGENT_IDS = ['chatgpt', 'codex', 'claude-code', 'claude', 'cursor', 'mcp'] as const;
-/** Earlier releases offered VS Code; that choice now reads as the generic MCP client setup. */
-const LEGACY_AGENT_IDS: Record<string, OnboardingAgent> = { vscode: 'mcp' };
-export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
-export type OnboardingAgent = (typeof AGENT_IDS)[number];
+type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
+type OnboardingAgent = (typeof AGENT_IDS)[number];
 
-export interface OnboardingState {
+interface OnboardingState {
   currentStep: OnboardingStep;
   selectedAgent: OnboardingAgent | null;
   completedAt: Date | null;
@@ -24,12 +23,11 @@ export async function getOnboardingState(organizationId: string): Promise<Onboar
     where organization_id = ${organizationId}
     limit 1
   `;
-  const state = rows[0] ?? { currentStep: 'welcome', selectedAgent: null, completedAt: null, skippedAt: null };
-  return { ...state, selectedAgent: state.selectedAgent ? LEGACY_AGENT_IDS[state.selectedAgent] ?? state.selectedAgent : null };
+  return rows[0] ?? { currentStep: 'welcome', selectedAgent: null, completedAt: null, skippedAt: null };
 }
 
 function requireOnboardingAdmin(principal: TenantPrincipal): void {
-  if (!['owner', 'admin'].includes(principal.role ?? '')) throw new Error('Owner or admin access is required.');
+  if (!['owner', 'admin'].includes(principal.role ?? '')) throw new HttpError('Owner or admin access is required.', 403);
 }
 
 export async function updateOnboardingState(
@@ -38,9 +36,9 @@ export async function updateOnboardingState(
 ): Promise<void> {
   requireOnboardingAdmin(principal);
   if (input.currentStep === 'complete' || input.complete) {
-    if (input.currentStep !== 'complete' || !input.complete || input.skip) throw new Error('Use Set up later to leave unfinished setup.');
+    if (input.currentStep !== 'complete' || !input.complete || input.skip) throw new HttpError('Use Set up later to leave unfinished setup.', 400);
     const status = await getAssistantConnectionStatus(principal, input.selectedAgent);
-    if (!status.hasAccounts || !status.verified) throw new Error('Enable an account and run a read in your assistant before finishing setup. You can also set up later.');
+    if (!status.hasAccounts || !status.verified) throw new HttpError('Enable an account and run a read in your assistant before finishing setup. You can also set up later.', 409);
   }
   await db()`
     insert into public.organization_onboarding (organization_id, current_step, selected_agent, completed_at, skipped_at)

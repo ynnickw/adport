@@ -30,7 +30,7 @@ it('labels incomplete reports and preserves missing metrics in the table and tex
   const message = reportMessage({
     name: 'Weekly', timeZone: 'UTC', projectName: 'Example', frequency: 'weekly', links, ongoing: [{ provider: 'tiktok', name: '<b>Spend</b>' }],
     periods: { before: { start: '2026-12-07', end: '2026-12-13' }, after: range },
-    accounts: [{ provider: 'meta', accountId: '1', name: 'Shop <US>' }, { provider: 'google', accountId: '2', name: 'DE', error: 'Reconnect' }],
+    accounts: [{ provider: 'meta', accountId: '1', name: 'Shop <US>', missing: ['Meta did not return the results of deleted campaigns in account 1.'] }, { provider: 'google', accountId: '2', name: 'DE', error: 'Reconnect' }],
     groups: [{ provider: 'meta', account: '1', currency: 'USD', flags: [],
       previous: { spend: 400, conversions: null, cpa: null, clicks: 0 }, current: { spend: 500, conversions: null, cpa: null, clicks: 12 } }],
   });
@@ -41,7 +41,7 @@ it('labels incomplete reports and preserves missing metrics in the table and tex
   expect(message.html).toContain('<!--logo:provider-tiktok-->TikTok Ads · &lt;b&gt;Spend&lt;/b&gt;');
   expect(message.html).toContain('Shop &lt;US&gt;');
   for (const content of [message.html, message.text]) {
-    for (const value of ['Incomplete', 'Reconnect', '$500.00', '$400.00', '+25%', 'N/A', links.unsubscribe]) expect(content).toContain(value);
+    for (const value of ['Incomplete', 'Reconnect', 'Some results are missing', 'deleted campaigns in account 1', '$500.00', '$400.00', '+25%', 'N/A', links.unsubscribe]) expect(content).toContain(value);
     expect(content).not.toContain('Infinity');
   }
 });

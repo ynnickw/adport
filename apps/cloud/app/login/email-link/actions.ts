@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { env } from '@/lib/env';
 import { safeReturnPath } from '@/lib/auth/return-path';
+import { logFailure } from '@/lib/http';
 
 export interface EmailLinkState { sent?: boolean; error?: string; }
 
@@ -21,10 +22,12 @@ export async function requestEmailLink(_state: EmailLinkState, form: FormData): 
     // confirmation, without creating an account or revealing whether one exists.
     // Auth limits how often it sends an email only for addresses with an account.
     if (error && !['otp_disabled', 'user_not_found', 'signup_disabled', 'over_email_send_rate_limit'].includes(error.code ?? '')) {
+      logFailure('login.email_link', error);
       return { error: 'The sign-in email could not be sent. Wait a minute and try again.' };
     }
     return { sent: true };
-  } catch {
+  } catch (error) {
+    logFailure('login.email_link', error);
     return { error: 'The sign-in email could not be sent. Check your connection and try again.' };
   }
 }

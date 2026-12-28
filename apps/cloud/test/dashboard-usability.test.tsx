@@ -5,6 +5,7 @@ import { parseCampaignRange } from '@/app/dashboard/reports/range';
 import { FindingsTable } from '@/app/dashboard/findings/findings-table';
 import { AccountAccessManager } from '@/app/dashboard/accounts/account-access-manager';
 import { DEFAULT_POLICY } from '@adport/core';
+import DashboardError from '@/app/dashboard/error';
 import { ApprovalQueue } from '@/app/dashboard/approvals/approval-queue';
 import { ToastProvider } from '@/components/ui/toast';
 import { PendingAccountSelections } from '@/components/connections/pending-account-selections';
@@ -21,6 +22,15 @@ it('uses a stable report default and carries supported Overview ranges through',
     { range: 'all_time' },
     { range: 'custom', from: '2025-03-02', to: '2025-03-01' },
   ]) expect(parseCampaignRange(params)).toMatchObject({ range: 'last_30_days', warning: expect.stringContaining('isn’t valid') });
+});
+
+it('gives a support reference for a failed page instead of the internal message', () => {
+  const retry = vi.fn();
+  render(<DashboardError error={Object.assign(new Error('Minified React error #441'), { digest: '491145550' })} retry={retry} />);
+  expect(screen.getByRole('alert').textContent).toContain('491145550');
+  expect(screen.queryByText(/Minified/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(retry).toHaveBeenCalledOnce();
 });
 
 it('separates unusable grants from working access and does not expose role-gated actions', () => {

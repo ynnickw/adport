@@ -16,7 +16,7 @@ export function runtimeRepository(
       inventory,
     }),
     PostgresAuditStore: class {},
-    PostgresPendingStore: class {},
+    PostgresPendingStore: class { async sweep() {} },
     PostgresFindingsStore: class {},
   };
 }

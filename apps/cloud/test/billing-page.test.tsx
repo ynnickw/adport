@@ -67,6 +67,22 @@ describe('plan management in the dashboard', () => {
     const html = await render();
     expect(html).toContain('Change scheduled'); expect(html).toContain('Your Growth access stays active until then');
     expect(html).not.toContain('Downgrade to Pro');
+    expect(html).not.toContain('Upgrade to Business'); expect(html).toContain('Remove the scheduled change in Manage billing first.');
+  });
+  it.each(['unpaid', 'paused', 'incomplete'])('points to Manage billing instead of offering plans while the subscription is %s', async status => {
+    mocks.entitlement.mockResolvedValue({ ...base, plan: PLANS.free, status });
+    const html = await render();
+    expect(html).toContain('Resolve your subscription in Manage billing first.');
+    expect(mocks.forms.mock.calls.map(([props]) => props.label)).toEqual(['Manage billing']);
+  });
+  it('says that billing details are missing instead of showing a normal state when Stripe fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.details.mockRejectedValue(new Error('Stripe down'));
+    const html = await render();
+    expect(html).toContain('Your billing cycle and scheduled plan changes could not be loaded.');
+    expect(html).toContain('Billing cycle unknown'); expect(html).not.toContain('pricing-action-current">Current plan');
+    expect(html).toContain('Manage billing');
+    expect(console.error).toHaveBeenCalledExactlyOnceWith('Billing details could not be loaded:', 'Stripe down');
   });
   it('labels complimentary access and starts a chosen paid plan', async () => {
     mocks.entitlement.mockResolvedValue({ ...base, billingProvider: null, providerCustomerId: null, providerSubscriptionId: null });

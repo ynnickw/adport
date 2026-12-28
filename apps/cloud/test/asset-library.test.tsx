@@ -149,6 +149,24 @@ describe('simple agent-first creative library', () => {
     expect(screen.queryByRole('button', { name: 'Preview Late.mp4' })).toBeNull(); expect(screen.getByRole('button', { name: 'Preview Audio.mp3' })).toBeTruthy();
   });
 
+  it('offers a retry after a failed filter request', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'Internal server error.' }, { status: 500 })).mockResolvedValueOnce(Response.json({ assets: [source(2, { name: 'Clip.mp4', content_type: 'video/mp4' })], truncated: false }));
+    render(<AssetLibrary {...props} />); chooseFileType('Videos');
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await screen.findByRole('button', { name: 'Preview Clip.mp4' });
+    expect(screen.queryByText('Internal server error.')).toBeNull(); expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('removes a refused file from the queue but keeps an interrupted upload for verification', async () => {
+    mocks.upload.mockRejectedValueOnce(new Error('Choose a supported file up to 50 MB.')).mockImplementationOnce(async input => { input.progress('Uploading', 25, asset.id); throw new Error('Upload was interrupted.'); });
+    render(<AssetLibrary {...props} />);
+    fireEvent.drop(screen.getByRole('region', { name: 'Creative files' }), { dataTransfer: { types: ['Files'], files: ['notes.txt', 'second.png'].map(name => new File(['data'], name)) } });
+    await screen.findByText(/Upload was interrupted/);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove notes.txt from queue' }));
+    expect(screen.queryByText('notes.txt')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove second.png from queue' })).toBeNull(); expect(screen.getByRole('button', { name: 'Verify upload' })).toBeTruthy();
+  });
+
   it('refreshes the already loaded page range without replacing existing video nodes or sources', async () => {
     const all = Array.from({ length: 49 }, (_, index) => source(index + 1, { content_type: 'video/mp4' }));
     vi.mocked(fetch).mockResolvedValueOnce(Response.json({ assets: [all[48]], truncated: false })).mockResolvedValueOnce(Response.json({ assets: all.slice(0, 48).map(asset => ({ ...asset, preview_url: 'https://qa.supabase.co/renewed' })), truncated: true, next_cursor: all[47]!.id })).mockResolvedValueOnce(Response.json({ assets: [all[48]], truncated: false }));
@@ -208,6 +226,29 @@ describe('stable media source', () => {
     expect(view.container.querySelector('video')).toBe(player); expect(player.src).toBe(original.preview_url);
     fireEvent.error(player); await waitFor(() => expect(view.container.querySelector('video')?.src).toBe('https://qa.supabase.co/fresh'));
     expect(mocks.action).not.toHaveBeenCalled();
+  });
+
+  it('requests a failed grid image again when a renewed URL is known', () => {
+    const original = source(1), view = render(<AssetPreview asset={original} projectId={projectId} />);
+    const image = screen.getByAltText(original.name);
+    view.rerender(<AssetPreview asset={{ ...original, preview_url: 'https://qa.supabase.co/fresh' }} projectId={projectId} />);
+    expect(screen.getByAltText(original.name)).toBe(image);
+    fireEvent.error(image);
+    expect(screen.getByAltText(original.name)).not.toBe(image);
+  });
+
+  it('asks for no HEIC thumbnail, and offers no retry once a fresh link fails too', async () => {
+    const photo = source(1, { name: 'Photo.heic', content_type: 'image/heic' }), card = render(<AssetPreview asset={photo} projectId={projectId} />);
+    expect(card.container.querySelector('img')).toBeNull();
+    card.unmount();
+    render(<AssetPreview asset={photo} projectId={projectId} expanded />);
+    expect(mocks.action).not.toHaveBeenCalled();
+    mocks.action.mockResolvedValueOnce({ asset: { ...photo, preview_url: 'https://qa.supabase.co/renewed' } });
+    fireEvent.error(screen.getByAltText(photo.name));
+    await waitFor(() => expect(screen.getByAltText(photo.name)).toHaveProperty('src', 'https://qa.supabase.co/renewed'));
+    fireEvent.error(screen.getByAltText(photo.name));
+    expect(screen.getByText('This browser cannot show HEIC photos')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Retry preview' })).toBeNull(); expect(mocks.action).toHaveBeenCalledOnce();
   });
 
   it('recovers an expired preview once without reloading the library', async () => {

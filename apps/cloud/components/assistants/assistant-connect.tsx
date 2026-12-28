@@ -17,8 +17,8 @@ import { AssistantPrompt } from './assistant-prompt';
 
 const EMPTY_STATUS: AssistantConnectionStatus = { authorized: false, verified: false, hasAccounts: false, clientName: null };
 
-export function AssistantConnect({ baseUrl, projectName, initialAgent = 'chatgpt', initialStatus, listings = {}, onSelectionChange, onStatusChange, accountAction, canManageAccounts = true }: {
-  baseUrl: string; projectName: string; initialAgent?: string; listings?: AssistantListings;
+export function AssistantConnect({ organizationId, baseUrl, projectName, initialAgent = 'chatgpt', initialStatus, listings = {}, onSelectionChange, onStatusChange, accountAction, canManageAccounts = true }: {
+  organizationId: string; baseUrl: string; projectName: string; initialAgent?: string; listings?: AssistantListings;
   initialStatus?: AssistantConnectionStatus;
   onSelectionChange?: (id: string) => void; onStatusChange?: (status: AssistantConnectionStatus) => void;
   accountAction?: React.ReactNode; canManageAccounts?: boolean;
@@ -65,7 +65,7 @@ export function AssistantConnect({ baseUrl, projectName, initialAgent = 'chatgpt
       if (pending || document.hidden) return;
       pending = true;
       try {
-        const response = await fetch('/api/onboarding?' + new URLSearchParams({ agent }), { signal: dashboardReadSignal(controller.signal), cache: 'no-store' });
+        const response = await fetch('/api/onboarding?' + new URLSearchParams({ organization_id: organizationId, agent }), { signal: dashboardReadSignal(controller.signal), cache: 'no-store' });
         if (!response.ok) throw new Error();
         const next = await response.json() as AssistantConnectionStatus;
         if (!controller.signal.aborted) { setStatus(next); setChecked(true); onStatusChange?.(next); setError(undefined); }
@@ -78,7 +78,7 @@ export function AssistantConnect({ baseUrl, projectName, initialAgent = 'chatgpt
     window.addEventListener('focus', focus);
     document.addEventListener('visibilitychange', focus);
     return () => { controller.abort(); window.clearInterval(interval); window.removeEventListener('focus', focus); document.removeEventListener('visibilitychange', focus); };
-  }, [agent, onStatusChange]);
+  }, [organizationId, agent, onStatusChange]);
 
   const manualInstruction = selected.id === 'chatgpt' ? 'In Plugins, add a custom MCP server named Adport. Paste the URL and choose OAuth.'
     : selected.id === 'claude' ? 'In Customize → Connectors, add a custom connector named Adport and paste the URL.'
@@ -123,10 +123,10 @@ export function AssistantConnect({ baseUrl, projectName, initialAgent = 'chatgpt
   </section>;
 }
 
-export function ConnectAssistantButton({ baseUrl, projectName, listings, canManageAccounts }: {
-  baseUrl: string; projectName: string; listings?: AssistantListings; canManageAccounts: boolean;
+export function ConnectAssistantButton({ organizationId, baseUrl, projectName, listings, canManageAccounts }: {
+  organizationId: string; baseUrl: string; projectName: string; listings?: AssistantListings; canManageAccounts: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const router = useRouter();
-  return <><Button type="button" className="button" onClick={() => setOpen(true)}>Connect assistant</Button>{open ? <Dialog title="Connect an assistant" className="connect-assistant-dialog" onClose={() => { setOpen(false); router.refresh(); }}><AssistantConnect baseUrl={baseUrl} projectName={projectName} listings={listings} canManageAccounts={canManageAccounts} /></Dialog> : null}</>;
+  return <><Button type="button" className="button" onClick={() => setOpen(true)}>Connect assistant</Button>{open ? <Dialog title="Connect an assistant" className="connect-assistant-dialog" onClose={() => { setOpen(false); router.refresh(); }}><AssistantConnect organizationId={organizationId} baseUrl={baseUrl} projectName={projectName} listings={listings} canManageAccounts={canManageAccounts} /></Dialog> : null}</>;
 }

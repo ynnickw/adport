@@ -94,4 +94,18 @@ describe('consented paywall tracking', () => {
     view.rerender(<ProductAnalytics projectId={projectId}><PaywallImpression limit_kind="members" recommended_plan="growth" source="billing_page" /></ProductAnalytics>);
     expect(billingEvents()).toHaveLength(1);
   });
+
+  it('asks for the settings again when the first request failed, and never reports a failure as disabled analytics', async () => {
+    preference = false;
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 500 })).mockResolvedValueOnce(new Response(null, { status: 401 }));
+    render(<ProductAnalytics projectId={projectId} />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    act(() => window.dispatchEvent(new Event(ANALYTICS_PREFERENCES_EVENT)));
+    expect((await screen.findByRole('alert')).textContent).toContain('could not be loaded');
+    expect(screen.queryByText('Product analytics is currently disabled.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    act(() => window.dispatchEvent(new Event(ANALYTICS_PREFERENCES_EVENT)));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Allow analytics' })).toHaveProperty('disabled', false));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });

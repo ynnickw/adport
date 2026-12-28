@@ -42,7 +42,7 @@ describeDatabase('MCP OAuth persistence and token lifecycle', () => {
     await closeDbForTests();
   });
 
-  it('enforces PKCE and one-time codes, tolerates concurrent refresh rotation, and revokes access tokens', async () => {
+  function authorize() {
     const authorization: AuthorizationRequest = {
       clientId,
       clientName: 'Database OAuth test',
@@ -52,7 +52,11 @@ describeDatabase('MCP OAuth persistence and token lifecycle', () => {
       resource: mcpResourceUrl(),
       state: 'test-state',
     };
-    const code = await createMcpAuthorizationCode({ organizationId, userId, role: 'owner', scopes: ['tools:read'] }, authorization);
+    return createMcpAuthorizationCode({ organizationId, userId, role: 'owner', scopes: ['tools:read'] }, authorization);
+  }
+
+  it('enforces PKCE and one-time codes, tolerates concurrent refresh rotation, and revokes access tokens', async () => {
+    const code = await authorize();
     await expect(exchangeMcpAuthorizationCode({
       clientId, code, codeVerifier: 'x'.repeat(64), redirectUri, resource: mcpResourceUrl(),
     })).rejects.toThrow(/PKCE/);
@@ -116,13 +120,46 @@ describeDatabase('MCP OAuth persistence and token lifecycle', () => {
     const refresh = (refreshToken: string) => exchangeMcpRefreshToken({ clientId, refreshToken, resource: mcpResourceUrl() });
     await expect(refresh(first.refreshToken)).rejects.toMatchObject({ reason: 'rotated' });
     await expect(refresh('unknown')).rejects.toMatchObject({ reason: 'unknown' });
+    await expect(authenticateMcpOAuthAccessToken(second.accessToken)).resolves.toBeDefined();
     await revokeMcpOAuthToken(clientId, concurrent.refreshToken);
+    await expect(authenticateMcpOAuthAccessToken(second.accessToken)).resolves.toBeUndefined();
     await expect(refresh(concurrent.refreshToken)).rejects.toMatchObject({ reason: 'revoked' });
     await db()`update private.mcp_oauth_refresh_tokens set created_at = now() - interval '2 days', expires_at = now() - interval '1 second'
       where token_hash = ${digestState(second.refreshToken)}`;
     await expect(refresh(second.refreshToken)).rejects.toMatchObject({ reason: 'expired' });
 
-    await revokeMcpOAuthToken(clientId, second.accessToken);
-    await expect(authenticateMcpOAuthAccessToken(second.accessToken)).resolves.toBeUndefined();
+    const signIn = async () => exchangeMcpAuthorizationCode({ clientId, code: await authorize(), codeVerifier: verifier, redirectUri, resource: mcpResourceUrl() });
+    const third = await signIn();
+    await revokeMcpOAuthToken(clientId, third.accessToken);
+    await expect(authenticateMcpOAuthAccessToken(third.accessToken)).resolves.toBeUndefined();
+    const fourth = await signIn();
+    await expect(authenticateMcpOAuthAccessToken(fourth.accessToken)).resolves.toBeDefined();
+  });
+
+  it('deletes used and expired credentials every night, but keeps the last use of an idle connection', async () => {
+    await db()`delete from private.mcp_oauth_refresh_tokens where client_id = ${clientId}`;
+    await db()`delete from private.mcp_oauth_access_tokens where client_id = ${clientId}`;
+    const first = await exchangeMcpAuthorizationCode({
+      clientId, code: await authorize(), codeVerifier: verifier, redirectUri, resource: mcpResourceUrl(),
+    });
+    const second = await exchangeMcpRefreshToken({ clientId, refreshToken: first.refreshToken, resource: mcpResourceUrl() });
+    await authenticateMcpOAuthAccessToken(second.accessToken);
+    const nightAfter = async (days: number) => {
+      await db()`update private.mcp_oauth_authorization_codes set created_at = created_at - make_interval(days => ${days}),
+        expires_at = expires_at - make_interval(days => ${days}) where client_id = ${clientId}`;
+      await db()`update private.mcp_oauth_refresh_tokens set created_at = created_at - make_interval(days => ${days}),
+        expires_at = expires_at - make_interval(days => ${days}), consumed_at = consumed_at - make_interval(days => ${days}) where client_id = ${clientId}`;
+      await db()`update private.mcp_oauth_access_tokens set created_at = created_at - make_interval(days => ${days}),
+        expires_at = expires_at - make_interval(days => ${days}) where client_id = ${clientId}`;
+      await db()`select private.apply_data_retention()`;
+      const [counts] = await db()`select
+        (select count(*)::int from private.mcp_oauth_authorization_codes where client_id = ${clientId}) as codes,
+        (select count(*)::int from private.mcp_oauth_refresh_tokens where client_id = ${clientId}) as refresh,
+        (select count(*)::int from private.mcp_oauth_access_tokens where client_id = ${clientId}) as access`;
+      return { ...counts, grant: (await listMcpOAuthGrants(organizationId, userId)).find(grant => grant.clientId === clientId) };
+    };
+    expect(await nightAfter(2)).toMatchObject({ codes: 0, refresh: 1, access: 2, grant: { status: 'active', lastUsedAt: expect.any(Date) } });
+    expect(await nightAfter(38)).toMatchObject({ refresh: 1, grant: { status: 'expired', lastUsedAt: expect.any(Date) } });
+    expect(await nightAfter(21)).toMatchObject({ refresh: 0, access: 0, grant: undefined });
   });
 });

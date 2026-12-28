@@ -73,6 +73,17 @@ it.skipIf(!sql)('walks the retained log without gaps, including microsecond ties
   expect((await listAuditEventPage(project, 'all')).rows[0]).toMatchObject({ id: '14', steps: [{ event: 'validated' }, { event: 'note', outcome: 'UNCONFIRMED' }, { event: 'applied' }] });
   expect((await listAuditEventPage(project, 'applied')).rows.slice(0, 2).map(row => row.id)).toEqual(['14', '8']);
   expect((await listAuditEventPage(project, 'unconfirmed')).rows.map(row => row.id)).toEqual(['13', '4']);
+  // A change that started long ago and never got a result is unconfirmed. A running or finished one is not.
+  const [cutOff, running, finished, partly] = ['5', '6', '7', '8'].map(digit => `${digit.repeat(8)}-5555-4555-8555-555555555555`) as [string, string, string, string];
+  const started = '{"phase":"apply_started","outcome":"UNCONFIRMED"}';
+  await sql!`insert into public.audit_events (id, organization_id, event, pending_id, details, created_at) values
+    (15, ${project}, 'note', ${cutOff}, ${started}::text::jsonb, now() - interval '11 minutes'),
+    (16, ${project}, 'note', ${running}, ${started}::text::jsonb, now() - interval '9 minutes'),
+    (17, ${project}, 'note', ${finished}, ${started}::text::jsonb, now() - interval '12 minutes'),
+    (18, ${project}, 'applied', ${finished}, null, now() - interval '11 minutes'),
+    (19, ${project}, 'note', ${partly}, ${started}::text::jsonb, now() - interval '13 minutes'),
+    (20, ${project}, 'applied', ${partly}, '{"change":1,"changes":3}', now() - interval '12 minutes')`;
+  expect((await listAuditEventPage(project, 'unconfirmed')).rows.map(row => row.id)).toEqual(['13', '4', '15', '19']);
   const boundary = { direction: 'older' as const, position: { timestamp: '2026-01-01T00:00:00.000000Z', id: '1' } };
   expect((await listAuditEventPage(project, 'all', boundary)).rows).toHaveLength(0);
   expect((await listAuditEventPage(project, 'previews', boundary)).rows[0]?.id).toBe('7');

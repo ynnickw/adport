@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MetricName, ReportRow } from '@adport/core';
 import { alertRange, evaluateAlert, isTimeZone, nextCheck, nextRun, reportPeriod, requiredMetrics, transition, type AlertCondition, type Evaluation, type ScheduleTiming } from '@/lib/monitoring/rules';
-import { formatMetric, supportsToday } from '@/lib/monitoring/options';
+import { describeCondition, formatMetric, supportsToday } from '@/lib/monitoring/options';
 
 const row = (metrics: Partial<Record<MetricName, number>>, entity: Partial<ReportRow['entity']> = {}): ReportRow =>
   ({ provider: 'google', accountId: '123-456-7890', entity: { level: 'account', id: '1234567890', name: 'Account', ...entity }, metrics });
@@ -74,6 +74,15 @@ describe('alert evaluation', () => {
     expect(formatMetric('spend', 12.5, 'EUR')).toBe('€12.50');
     expect(formatMetric('spend', 12.5)).toBe('12.5 (account currency)');
   });
+  it('rounds measured values but shows a threshold exactly as saved', () => {
+    const condition = (metric: MetricName, threshold: number, currency?: string) => describeCondition({ metric, condition: 'above', threshold, currency });
+    expect(condition('cpc', 0.125, 'EUR')).toBe('Cost per click (CPC) above €0.125');
+    expect(condition('cpc', 0.004)).toBe('Cost per click (CPC) above 0.004 (account currency)');
+    expect(condition('conversions', 0.04)).toBe('Conversions above 0.04');
+    expect(condition('roas', 1.125)).toBe('ROAS above 1.125×');
+    expect(condition('spend', 100, 'EUR')).toBe('Spend above €100.00');
+    expect([0.125, 0.0042, 0].map(value => formatMetric('cpc', value, 'EUR'))).toEqual(['€0.13', '€0.0042', '€0.00']);
+  });
 });
 
 describe('incident transitions', () => {
@@ -115,7 +124,18 @@ describe('schedules', () => {
   it('keeps the local hour across daylight saving changes', () => {
     expect(next({}, '2026-03-28T07:00:00Z')).toBe('2026-03-29T06:00:00.000Z');
     expect(next({}, '2026-10-24T06:00:00Z')).toBe('2026-10-25T07:00:00.000Z');
-    expect(new Date(next({ hour: 2 }, '2026-03-28T12:00:00Z')).toISOString().slice(0, 10)).toBe('2026-03-29');
+    expect(next({ hour: 2 }, '2026-03-28T12:00:00Z')).toBe('2026-03-29T01:00:00.000Z');
+  });
+  it.each([
+    ['America/Santiago', '2026-09-05T12:00:00Z', '2026-09-06T04:00:00.000Z', '2026-09-05'],
+    ['America/Havana', '2027-03-13T12:00:00Z', '2027-03-14T05:00:00.000Z', '2027-03-13'],
+    ['Atlantic/Azores', '2027-03-27T12:00:00Z', '2027-03-28T01:00:00.000Z', '2027-03-27'],
+  ])('covers each day once when the clocks skip midnight in %s', (timeZone, after, run, day) => {
+    expect(next({ timeZone, hour: 0 }, after)).toBe(run);
+    expect(reportPeriod('daily', new Date(run), timeZone).after).toEqual({ start: day, end: day });
+  });
+  it('stays on the same day when the clocks skip its last hour', () => {
+    expect(next({ timeZone: 'America/Nuuk', hour: 23 }, '2027-03-27T12:00:00Z')).toBe('2027-03-28T00:00:00.000Z');
   });
   it('finds the next weekday and day of month in the local calendar', () => {
     expect(next({ frequency: 'weekly', weekday: 1 }, '2026-03-10T12:00:00Z')).toBe('2026-03-16T07:00:00.000Z');

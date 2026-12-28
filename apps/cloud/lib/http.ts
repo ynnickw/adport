@@ -1,8 +1,13 @@
 import { NextResponse } from 'next/server';
+import type { z } from 'zod';
 import { AdportError } from '@adport/core';
 import { PlanLimitError } from './billing/plan-limit';
+import { brokenDatabaseRule, transientDatabaseCode } from './database-errors';
 import { env } from './env';
 
+const TEMPORARILY_UNAVAILABLE = 'Adport is temporarily unavailable. Try again in a minute.';
+
+/** A failure that the caller caused or can act on. The message is shown to them. */
 export class HttpError extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
@@ -11,6 +16,7 @@ export class HttpError extends Error {
 }
 
 function errorStatus(error: unknown): number {
+  if (error instanceof PlanLimitError) return error.status;
   if (error instanceof HttpError) return error.status;
   if (error instanceof AdportError) {
     if (error.code === 'POLICY_VIOLATION') return 403;
@@ -19,18 +25,51 @@ function errorStatus(error: unknown): number {
     if (error.code === 'INVALID_INPUT') return 400;
     return 409;
   }
+  if (transientDatabaseCode(error)) return 503;
+  if (brokenDatabaseRule(error)) return 403;
   return 500;
 }
 
-export function apiError(error: unknown, status?: number): NextResponse {
-  const responseStatus = error instanceof PlanLimitError ? error.status : status ?? errorStatus(error);
-  const message = responseStatus >= 500
-    ? 'Internal server error.'
-    : error instanceof Error ? error.message : 'Request failed.';
-  if (responseStatus >= 500) console.error(error);
+function errorText(error: unknown, status: number): string {
+  if (error instanceof HttpError || error instanceof AdportError) return error.message;
+  if (status === 503) return TEMPORARILY_UNAVAILABLE;
+  return status < 500 && error instanceof Error ? error.message : 'Internal server error.';
+}
+
+export function apiError(error: unknown): NextResponse {
+  const status = errorStatus(error);
+  if (status >= 500) console.error(error);
+  const message = errorText(error, status);
   return NextResponse.json(error instanceof PlanLimitError
     ? { error: message, code: error.code, planLimit: { ...error.details, message } }
-    : { error: message }, { status: responseStatus });
+    : { error: message }, { status });
+}
+
+/** Log a failure by its code only. Its text may hold a key, a platform's answer or an email address. */
+export function logFailure(area: string, error: unknown): void {
+  if (errorStatus(error) < 500) return;
+  console.error(JSON.stringify({ level: 'error', area,
+    reason: error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : 'internal_error' }));
+}
+
+/** A fixed answer for routes whose errors may hold a key or a platform's answer. */
+export function fixedError(area: string, error: unknown, message: string, status: number): NextResponse {
+  logFailure(area, error);
+  if (error instanceof HttpError) return noStoreJson({ error: error.message }, error.status);
+  if (transientDatabaseCode(error)) return noStoreJson({ error: TEMPORARILY_UNAVAILABLE }, 503);
+  return noStoreJson({ error: message }, status);
+}
+
+/** Input that does not fit is the caller's mistake, unlike stored data that fails its schema. */
+export function parseInput<T>(schema: z.ZodType<T>, value: unknown, message?: string): T {
+  const input = schema.safeParse(value);
+  if (input.success) return input.data;
+  const { path, message: problem } = input.error.issues[0]!;
+  throw new HttpError(message ?? (path.length ? `${path.join('.')}: ${problem}` : problem), 400);
+}
+
+export async function readInput<T>(request: Request, schema: z.ZodType<T>, message?: string): Promise<T> {
+  return parseInput(schema, await request.json().catch(() => undefined), message);
 }
 
 /** What went wrong with a tool, as MCP reports it. */

@@ -1,12 +1,14 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { oauthAnswer } from '@adport/core';
 import { z } from 'zod';
 import { db } from '@/lib/db';
+import { HttpError } from '@/lib/http';
 import { decryptSecret, encryptSecret } from '@/lib/crypto';
 import type { CloudProvider, HostedOAuthGrant, StoredMicrosoftCredential, StoredProviderCredential } from '../types';
 
-type TokenFetch = (url: string, init: { method: 'POST'; redirect: 'error'; signal: AbortSignal; headers: Record<string, string>; body: URLSearchParams }) => Promise<Pick<Response, 'ok' | 'json'>>;
+type TokenFetch = (url: string, init: { method: 'POST'; redirect: 'error'; signal: AbortSignal; headers: Record<string, string>; body: URLSearchParams }) => Promise<Pick<Response, 'ok' | 'status' | 'json'>>;
 const tokenResponse = z.object({
   token_type: z.string().refine(value => value.toLowerCase() === 'bearer'),
   access_token: z.string().min(1).max(32768), refresh_token: z.string().min(1).max(32768).optional(),
@@ -15,11 +17,10 @@ const tokenResponse = z.object({
   scoped_teams: z.array(z.number().int().positive()).max(1000).optional(),
 });
 
-export async function requestGrantTokens(url: string, body: URLSearchParams, send: TokenFetch, label = 'The provider') {
+export async function requestGrantTokens(url: string, body: URLSearchParams, send: TokenFetch, label: string) {
   const response = await send(url, { method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(12_000),
     headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' } });
-  if (!response.ok) throw new Error(`${label} declined the OAuth token request. Reconnect to renew access.`);
-  const parsed = tokenResponse.safeParse(await response.json().catch(() => undefined));
+  const parsed = tokenResponse.safeParse(await oauthAnswer(label, body.get('grant_type')!, Promise.resolve(response), 'Try again. If this continues, contact support.'));
   if (!parsed.success) throw new Error(`${label} returned an invalid OAuth token response.`);
   const token = parsed.data;
   const refreshToken = token.refresh_token ?? body.get('refresh_token');
@@ -72,7 +73,7 @@ export function hostedAccessToken(organizationId: string, provider: CloudProvide
 export function disconnectHostedConnection(organizationId: string, provider: CloudProvider,
   expected: StoredProviderCredential & { connectionId: string }, revoke?: (grant: StoredProviderCredential) => Promise<boolean>): Promise<boolean> {
   const { connectionId, ...previous } = expected;
-  const changed = () => new Error('The connection changed while it was being disconnected. Please retry.');
+  const changed = () => new HttpError('The connection changed while it was being disconnected. Please retry.', 409);
   return db().begin(async sql => {
     const parent = await sql`select id from public.connections where id = ${connectionId}
       and organization_id = ${organizationId} and provider = ${provider} for update`;

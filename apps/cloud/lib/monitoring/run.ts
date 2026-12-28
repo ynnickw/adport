@@ -3,20 +3,20 @@ import { randomUUID } from 'node:crypto';
 import { canonicalAccountId, type DateRange, type MetricName, type Report, type ReportRow } from '@adport/core';
 import { db } from '@/lib/db';
 import { getOrganizationEntitlement } from '../billing/plans';
-import { checkNextBudgets, type BudgetResult } from '../brief/run';
+import { claimBudgetCheck, type BudgetResult } from '../brief/run';
 import { compareCurrencies, compareAccounts } from '../dashboard/comparison';
 import { manageUrl, unsubscribeUrl } from './links';
 import { alertMessage, failingMessage, reportMessage, type ReportAccountResult } from './messages';
 import { isMoney } from './options';
 import { enqueueEmail, pruneMonitoring, sendDueEmails, type OutboxResult } from './outbox';
-import { classify, CONCURRENCY, findAccount, pool, PROJECT_BUDGET_MS, projectContext, projectReader, ReadFailure, type ProjectContext, type Reader } from './reader';
+import { classify, CONCURRENCY, pool, PROJECT_BUDGET_MS, projectContext, projectReader, ReadFailure, type ProjectContext, type Reader } from './reader';
 import { alertRange, evaluateAlert, nextCheck, nextRun, reportPeriod, requiredMetrics, transition, type Evaluation } from './rules';
-import { overPlanLimit, type AlertRule, type AvailableAccount, type ReportSchedule } from './store';
+import { findAccount, overPlanLimit, type AlertRule, type AvailableAccount, type ReportSchedule } from './store';
 
 const MAX_REPORT_ATTEMPTS = 3;
 const REPORT_METRICS: MetricName[] = ['spend', 'clicks', 'conversions'];
 
-export interface MonitoringResult { alerts: { checked: number; failed: number; deferred: number }; budgets: BudgetResult; reports: { sent: number; retrying: number }; emails: OutboxResult; errors: number }
+interface MonitoringResult { alerts: { checked: number; failed: number; deferred: number }; budgets: BudgetResult; reports: { sent: number; retrying: number }; emails: OutboxResult; errors: number }
 
 /**
  * Claim every due alert of one project, so equal alerts share a read and one
@@ -45,8 +45,9 @@ async function claimAlerts(token: string): Promise<AlertRule[]> {
 }
 
 async function parkAlert(rule: AlertRule, token: string, status: 'plan_limit' | 'account_unavailable' | 'no_recipients', next: Date): Promise<void> {
-  await db()`update private.alert_rules set status = ${status}, status_detail = null, next_check_at = ${next}, claim_token = null, claimed_until = null
-    where id = ${rule.id} and claim_token = ${token}`;
+  // Nothing is checked while it waits, so an earlier interruption ends here.
+  await db()`update private.alert_rules set status = ${status}, status_detail = null, next_check_at = ${next}, claim_token = null, claimed_until = null,
+    failing_since = null, failure_count = 0, failure_notified_at = null where id = ${rule.id} and claim_token = ${token}`;
 }
 
 /** A failed read changes nothing about the incident: it neither triggers nor recovers. */
@@ -61,7 +62,7 @@ async function recordFailure(rule: AlertRule, token: string, detail: string, che
 }
 
 /** Store the outcome, the incident change and its emails in one transaction, so a crash can neither lose nor repeat a notice. */
-export async function recordEvaluation(rule: AlertRule, token: string, evaluation: Evaluation, input: {
+async function recordEvaluation(rule: AlertRule, token: string, evaluation: Evaluation, input: {
   range: DateRange; currency: string | null; project: Pick<ProjectContext, 'name' | 'memberIds' | 'emailReady'>; accountName: string; checkEveryHours: number; now?: Date;
 }): Promise<void> {
   const now = input.now ?? new Date(), { range, currency } = input;
@@ -106,11 +107,14 @@ export async function recordEvaluation(rule: AlertRule, token: string, evaluatio
   });
 }
 
-function rowsCurrency(rule: AlertRule, rows: ReportRow[], account: AvailableAccount): string | null {
+async function rowsCurrency(rule: AlertRule, rows: ReportRow[], account: AvailableAccount): Promise<string | null> {
   const reported = new Set(rows.flatMap(row => row.currency && /^[A-Z]{3}$/.test(row.currency) ? [row.currency] : []));
   if (reported.size > 1) throw new ReadFailure('The platform reported more than one currency. Amounts in different currencies cannot be added.', 'temporary');
   const currency = [...reported][0] ?? (account.currency && /^[A-Z]{3}$/.test(account.currency) ? account.currency : null);
   if ((isMoney(rule.metric) || rule.minimumSpend) && rule.currency && currency && rule.currency !== currency) {
+    // An edited alert takes its currency from the account.
+    await db()`update public.organization_ad_accounts set currency = ${currency}
+      where organization_id = ${rule.organizationId} and provider = ${account.provider} and account_id = ${account.accountId}`;
     throw new ReadFailure(`The account now reports in ${currency}, but this alert is set in ${rule.currency}. Edit the alert to confirm its amounts.`, 'temporary');
   }
   return currency;
@@ -133,7 +137,6 @@ async function checkProject(token: string, rules: AlertRule[], runDeadline: numb
     if (group) group.rules.push(rule); else groups.set(key, { rules: [rule], account, range, metrics, level });
   }
   let reader: Reader | undefined, readerFailure: ReadFailure | undefined;
-  /** After a rejected grant or a rate limit, more calls to that platform would only make it worse. */
   const blocked = new Map<string, ReadFailure>();
   for (const { rules: members, account, range, metrics, level } of groups.values()) {
     if (Date.now() > deadline) {
@@ -148,7 +151,7 @@ async function checkProject(token: string, rules: AlertRule[], runDeadline: numb
         report = await reader(account.provider, { accountId: account.accountId, level, metrics, dateRange: range });
       } catch (error) {
         failure = classify(error, account.provider);
-        if (failure.kind !== 'temporary') blocked.set(account.provider, failure);
+        if (failure.stopsPlatform) blocked.set(account.provider, failure);
       }
     }
     for (const rule of members) {
@@ -157,7 +160,7 @@ async function checkProject(token: string, rules: AlertRule[], runDeadline: numb
         const target = canonicalAccountId(rule.provider, rule.accountId);
         const rows = report.rows.filter(row => canonicalAccountId(row.provider, row.accountId) === target && (rule.campaignId === null || row.entity.id === rule.campaignId));
         if (report.truncated && (rule.campaignId === null || !rows.length)) throw new ReadFailure('The account has more data than one check can read, so the result would be incomplete.', 'temporary');
-        await recordEvaluation(rule, token, evaluateAlert(rule, rows), { range, currency: rowsCurrency(rule, rows, account), project, accountName: account.name, checkEveryHours: plan.alertCheckHours });
+        await recordEvaluation(rule, token, evaluateAlert(rule, rows), { range, currency: await rowsCurrency(rule, rows, account), project, accountName: account.name, checkEveryHours: plan.alertCheckHours });
         result.checked++;
       } catch (error) {
         if (!(error instanceof ReadFailure)) throw error;
@@ -170,7 +173,7 @@ async function checkProject(token: string, rules: AlertRule[], runDeadline: numb
 }
 
 /** One email per platform once checks have failed for a day, not one per alert or per hour. */
-export async function notifyFailing(project: ProjectContext): Promise<void> {
+async function notifyFailing(project: ProjectContext): Promise<void> {
   await db().begin(async sql => {
     const rows = await sql<Array<{ id: string; name: string; provider: string; accountId: string; statusDetail: string | null; recipientIds: string[] }>>`
       select id, name, provider, account_id, status_detail, recipient_ids from private.alert_rules
@@ -192,6 +195,7 @@ export async function notifyFailing(project: ProjectContext): Promise<void> {
 }
 
 type ClaimedSchedule = ReportSchedule & { nextRunAt: Date; attempts: number };
+interface ReportReading { provider: string; accountId: string; rowsBefore: ReportRow[]; rowsAfter: ReportRow[]; missing: string[] }
 
 async function claimSchedule(token: string): Promise<ClaimedSchedule | undefined> {
   const [row] = await db()<ClaimedSchedule[]>`
@@ -228,8 +232,15 @@ async function produceReport(schedule: ClaimedSchedule, token: string, runDeadli
   }
 
   const periods = reportPeriod(schedule.frequency, schedule.nextRunAt, schedule.timeZone);
-  const before: ReportRow[] = [], after: ReportRow[] = [], outcomes: Array<ReportAccountResult & { retry?: boolean }> = [];
-  const blocked = new Map<string, ReadFailure>(), queue = [...accounts];
+  const position = (provider: string, accountId: string) => accounts.findIndex(account => account.provider === provider && account.accountId === accountId);
+  // What an earlier try already read for this occurrence.
+  const stored = await db()<ReportReading[]>`select provider, account_id, rows_before, rows_after, missing from private.report_readings
+    where report_schedule_id = ${schedule.id} and scheduled_for = ${schedule.nextRunAt}`;
+  const readings = stored.filter(reading => position(reading.provider, reading.accountId) >= 0);
+  const outcomes: Array<ReportAccountResult & { retry?: boolean }> = readings.map(({ provider, accountId, missing }) =>
+    ({ provider, accountId, name: accounts[position(provider, accountId)]!.name, missing }));
+  const queue = accounts.filter(account => !readings.some(reading => reading.provider === account.provider && reading.accountId === account.accountId));
+  const blocked = new Map<string, ReadFailure>();
   let reader: Reader | undefined, setupFailure: ReadFailure | undefined;
   try { reader = await projectReader(projectId); } catch (error) { setupFailure = classify(error, accounts[0]!.provider); }
   await Promise.all(Array.from({ length: CONCURRENCY }, async () => {
@@ -242,26 +253,32 @@ async function produceReport(schedule: ClaimedSchedule, token: string, runDeadli
         const query = { accountId, level: 'campaign' as const, metrics: REPORT_METRICS };
         const current = await reader!(provider, { ...query, dateRange: periods.after }), previous = await reader!(provider, { ...query, dateRange: periods.before });
         // A partial campaign list would produce totals that look real but are too low.
-        if (current.truncated || previous.truncated) throw new ReadFailure('This account has too many campaigns for an emailed report. Open Reports instead.', 'access');
+        if (current.truncated || previous.truncated) throw new ReadFailure('This account has too many campaigns for an emailed report. Open Reports instead.', 'account');
         const own = (rows: ReportRow[]) => rows.filter(row => canonicalAccountId(row.provider, row.accountId) === canonicalAccountId(provider, accountId))
           .map(row => ({ ...row, accountId, ...(row.currency || !currency ? {} : { currency }) }));
-        after.push(...own(current.rows)); before.push(...own(previous.rows));
-        outcomes.push({ provider, accountId, name });
+        const missing = [...new Set([...current.errors ?? [], ...previous.errors ?? []].map(gap => gap.missing))];
+        readings.push({ provider, accountId, rowsBefore: own(previous.rows), rowsAfter: own(current.rows), missing });
+        outcomes.push({ provider, accountId, name, missing });
       } catch (error) {
         const failure = classify(error, provider);
-        if (failure.kind !== 'temporary') blocked.set(provider, blocked.get(provider) ?? failure);
-        outcomes.push({ provider, accountId, name, error: failure.message, retry: failure.kind !== 'access' });
+        if (failure.stopsPlatform) blocked.set(provider, blocked.get(provider) ?? failure);
+        outcomes.push({ provider, accountId, name, error: failure.message, retry: failure.kind === 'rate_limit' || failure.kind === 'temporary' });
       }
     }
   }));
   const failures = outcomes.filter(outcome => outcome.error);
   if (failures.some(outcome => outcome.retry) && schedule.attempts + 1 < MAX_REPORT_ATTEMPTS) {
-    await db()`update private.report_schedules set status = 'error', status_detail = ${`${failures.length} of ${outcomes.length} accounts could not be read. Trying again within the hour.`},
-      attempts = attempts + 1, retry_at = ${nextCheck(new Date(), 1)}, claim_token = null, claimed_until = null where id = ${schedule.id} and claim_token = ${token}`;
+    await db().begin(async sql => {
+      const [current] = await sql`update private.report_schedules set status = 'error', status_detail = ${`${failures.length} of ${outcomes.length} accounts could not be read. Trying again within the hour.`},
+        attempts = attempts + 1, retry_at = ${nextCheck(new Date(), 1)}, claim_token = null, claimed_until = null where id = ${schedule.id} and claim_token = ${token} returning id`;
+      if (current && readings.length) await sql`insert into private.report_readings ${sql(readings.map(({ provider, accountId, rowsBefore, rowsAfter, missing }) => ({
+        reportScheduleId: schedule.id, provider, accountId, scheduledFor: schedule.nextRunAt, rowsBefore: sql.json(rowsBefore as never), rowsAfter: sql.json(rowsAfter as never), missing: sql.json(missing) })))}
+        on conflict (report_schedule_id, provider, account_id) do update set scheduled_for = excluded.scheduled_for,
+          rows_before = excluded.rows_before, rows_after = excluded.rows_after, missing = excluded.missing, read_at = now()`;
+    });
     result.retrying++; return;
   }
-  const order = new Map(accounts.map((account, index) => [`${account.provider}:${account.accountId}`, index]));
-  const position = (provider: string, id: string) => order.get(`${provider}:${id}`) ?? 0;
+  const before = readings.flatMap(reading => reading.rowsBefore), after = readings.flatMap(reading => reading.rowsAfter);
   const groups = compareAccounts(before, after).sort((a, b) => position(a.provider, a.account) - position(b.provider, b.account));
   outcomes.sort((a, b) => position(a.provider, a.accountId) - position(b.provider, b.accountId));
   await db().begin(async sql => {
@@ -280,6 +297,7 @@ async function produceReport(schedule: ClaimedSchedule, token: string, runDeadli
     await sql`update private.report_schedules set status = ${failures.length ? 'partial' : 'sent'},
       status_detail = ${failures.length ? `${failures.length} of ${outcomes.length} accounts could not be read.` : null}, last_run_at = now(),
       next_run_at = ${nextRun(schedule, new Date())}, retry_at = null, attempts = 0, claim_token = null, claimed_until = null where id = ${schedule.id}`;
+    await sql`delete from private.report_readings where report_schedule_id = ${schedule.id}`;
   });
   result.sent++;
 }
@@ -295,18 +313,14 @@ export async function runMonitoring(budgetMs = 270_000): Promise<MonitoringResul
   const alertDeadline = start + budgetMs * 0.4, budgetDeadline = start + budgetMs * 0.6, reportDeadline = start + budgetMs * 0.8;
   result.errors += await pool(alertDeadline, async () => {
     const token = randomUUID(), rules = await claimAlerts(token);
-    if (!rules.length) return false;
-    await checkProject(token, rules, alertDeadline, result.alerts);
-    return true;
+    return rules.length ? () => checkProject(token, rules, alertDeadline, result.alerts) : undefined;
   });
   // Alerts are time-sensitive, so they leave before budgets or reports are built.
   await send(start + budgetMs * 0.5);
-  result.errors += await pool(budgetDeadline, () => checkNextBudgets(budgetDeadline, result.budgets));
+  result.errors += await pool(budgetDeadline, () => claimBudgetCheck(budgetDeadline, result.budgets));
   result.errors += await pool(reportDeadline, async () => {
     const token = randomUUID(), schedule = await claimSchedule(token);
-    if (!schedule) return false;
-    await produceReport(schedule, token, reportDeadline, result.reports);
-    return true;
+    return schedule && (() => produceReport(schedule, token, reportDeadline, result.reports));
   });
   await send(start + budgetMs);
   await pruneMonitoring();

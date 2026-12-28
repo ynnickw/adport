@@ -15,7 +15,7 @@ import { useToast } from '@/components/ui/toast';
 import { DashboardPageHeader } from '@/components/ui/ui';
 import { useConfirm } from '@/components/ui/use-confirm';
 import { longDate, money, monthName, PACE_STATUS } from '@/lib/brief/options';
-import { formatMetric, METRIC_LABELS } from '@/lib/monitoring/options';
+import { formatTarget, METRIC_LABELS } from '@/lib/monitoring/options';
 import { dateAndTime } from '@/lib/monitoring/timing';
 import { BackgroundDialog, BudgetsDialog, GoalsDialog, RulesDialog } from './brief-dialogs';
 
@@ -122,7 +122,7 @@ export function BriefManager({ projectId, userEmail, brief, accounts, members, c
       <Card id="goals" icon={<PiTarget aria-hidden="true" />} title="Goals" actions={edit(canEdit, 'goals', 'goals', !goals.length)}>
         {goals.length ? <ul className="brief-list">{goals.map(goal => <li key={`${goal.metric} ${goal.target} ${goal.provider} ${goal.ad_account_id}`}>
           <div className="monitoring-identity">{logo(goal.provider)}<div>
-            <strong>{METRIC_LABELS[goal.metric]} {goal.target === 'at_most' ? 'at most' : 'at least'} {formatMetric(goal.metric, goal.value, goal.currency)}</strong>
+            <strong>{METRIC_LABELS[goal.metric]} {goal.target === 'at_most' ? 'at most' : 'at least'} {formatTarget(goal.metric, goal.value, goal.currency)}</strong>
             <div className="cell-sub">{target(goal)}</div>
           </div></div>
         </li>)}</ul> : <p className="brief-none">Set targets for your assistants, like a cost per conversion below €40.</p>}
@@ -232,7 +232,7 @@ function Notes({ brief, notes, canEdit, busy, mutate, onDelete }: { brief: Brief
       <div><Input type="date" disabled={saving} aria-label="Date of the note" required value={date} onChange={event => setDate(event.target.value)} />
         <Button type="submit" className="button small" pending={saving} pendingLabel="Adding…" disabled={!text.trim() || !date}>Add note</Button></div>
     </form> : null}
-    {notes.length > NOTES_SHOWN ? <div className="brief-note-search"><Input type="search" aria-label="Search notes" placeholder="Search notes" value={search} onChange={event => setSearch(event.target.value)} /></div> : null}
+    {notes.length > NOTES_SHOWN || search ? <div className="brief-note-search"><Input type="search" aria-label="Search notes" placeholder="Search notes" value={search} onChange={event => setSearch(event.target.value)} /></div> : null}
     {shown.length ? <ul className="brief-list brief-notes">{shown.map(note => <li key={note.id}>
       <div><p>{note.text}</p><div className="cell-sub">{longDate(note.date)}{note.author ? ` · ${note.author}` : ''}</div></div>
       {canEdit ? <Button type="button" className="icon-button" aria-label={`Delete note from ${longDate(note.date)}`} disabled={busy === note.id} onClick={event => { event.currentTarget.focus({ preventScroll: true }); void onDelete(note); }}>

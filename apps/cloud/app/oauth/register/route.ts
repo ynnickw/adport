@@ -1,8 +1,7 @@
-import { ZodError } from 'zod';
 import { clientAddress } from '@/lib/http';
 import { enforceRateLimit } from '@/lib/repository';
 import { registerMcpOAuthClient } from '@/lib/mcp/oauth-repository';
-import { clientRegistrationSchema, oauthError, validateRedirectUris } from '@/lib/mcp/oauth';
+import { clientRegistrationSchema, oauthError, oauthFailure, validateRedirectUris } from '@/lib/mcp/oauth';
 
 export async function POST(request: Request) {
   try {
@@ -34,9 +33,6 @@ export async function POST(request: Request) {
       ...(input.scope ? { scope: input.scope } : {}),
     }, { status: 201, headers: { 'cache-control': 'no-store' } });
   } catch (error) {
-    const description = error instanceof ZodError
-      ? error.issues.map((issue) => issue.message).join('; ')
-      : error instanceof Error ? error.message : 'Invalid client metadata.';
-    return oauthError('invalid_client_metadata', description);
+    return oauthFailure(error, 'registration_failed', 'invalid_client_metadata');
   }
 }

@@ -60,7 +60,7 @@ export function splitNotes(notes: string[]): { notes: string[]; technical: strin
 /** One plan sentence in plain words. Each caller decides what happens to the amounts in it. */
 function plainWords(summary: string, amounts: (part: string) => string): string {
   // A name without quotes follows a colon or a dot. Only the words before it are ours to rewrite.
-  const end = summary.search(/: | · /), types = (value: string) => outsideQuotes(value, part => part.replace(/\b[A-Z]{5,}\b/g, token => Object.hasOwn(STATUS, token) ? statusLabel(token).toLowerCase() : word(token)));
+  const end = summary.replace(/"[^"]*"|“[^”]*”/g, name => '_'.repeat(name.length)).search(/: | · /), types = (value: string) => outsideQuotes(value, part => part.replace(/\b[A-Z]{5,}\b/g, token => Object.hasOwn(STATUS, token) ? statusLabel(token).toLowerCase() : word(token)));
   return readableText(outsideQuotes(end < 0 ? types(summary) : types(summary.slice(0, end)) + summary.slice(end), part => amounts(part)
     .replace(/ status (?:\w+|\?) → (\w+)/, (_, next: string) => ` to ${statusLabel(next).toLowerCase()}`).replace(/ → (?=(?:PAUSED|DISABLED?|ENABLED?|ACTIVE)\b)/gi, ' to ')));
 }

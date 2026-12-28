@@ -4,8 +4,8 @@ import { outsideQuotes, readableText, sentence, splitNotes, statusLabel } from '
 
 export type ReadableValue = string | string[];
 export interface ReadableRow { label: string; before?: ReadableValue; after: ReadableValue }
-export interface ReadableGroup { title: string; rows: ReadableRow[]; references: ReadableRow[] }
-export interface ReadableReview {
+interface ReadableGroup { title: string; rows: ReadableRow[]; references: ReadableRow[] }
+interface ReadableReview {
   rows: ReadableRow[];
   /** Several items of one change, such as each ad, with their own rows. */
   groups: ReadableGroup[];
@@ -27,7 +27,7 @@ const NAME_KEYS = ['name', 'ad_name', 'adgroup_name', 'campaign_name', 'text', '
 const nameOf = (value: Row) => { const key = [...NAME_KEYS, ...('match_type' in value ? ['value'] : [])].find(key => typeof value[key] === 'string' && value[key]); return key ? { key, text: String(value[key]) } : undefined; };
 
 /** A field name in words, with the usual spelling of short forms. */
-export function readableLabel(label: string): string {
+function readableLabel(label: string): string {
   const text = label.replace(/^(?:Body|Payload|Updates?|Fields|Promoted object|Targeting(?! optimization)) (?=\S)/i, '').replace(/^Is (?=[a-z])/, '').replace(/^budget optimize on$/i, 'Campaign budget optimization').replace(/^object store url$/i, 'Store page').replace(/^(?:operation|configured|entity|intended) status$/i, 'Status').replace(/\badsquad/gi, 'ad squad').replace(/\badgroup/gi, 'ad group').replace(/\badset/gi, 'ad set')
     .replace(/\s+(?:in )?(?:local )?micros?(?: currency)?$/i, '').replace(/\bsha256\b/i, 'checksum').replace(/^adam id/i, 'App ID').replace(/([a-z])(\d)$/, '$1 $2');
   return text.split(/("[^"]*"|“[^”]*”)/).map((part, index) => index % 2 ? part : part.replace(/[A-Za-z0-9_]+/g, (token, at: number) => {
@@ -72,23 +72,26 @@ function scalar(label: string, value: unknown): string {
     if (/\b(?:time|date|at)$/i.test(label) && value > 1e9) return formatDate(new Date(value > 1e11 ? value : value * 1000));
     return /\bpercent(?:age)?$/i.test(label) ? `${formatNumber(value)}%` : String(value);
   }
-  const text = String(value);
-  if (Object.hasOwn(MEANING, text)) return MEANING[text]!;
-  if (/^(?:true|false)$/i.test(text)) return text.toLowerCase() === 'true' ? 'Yes' : 'No';
-  if (text === 'null' || text === '(none)') return 'None';
+  const text = String(value), isWritten = written.test(label);
+  if (!isWritten) {
+    if (Object.hasOwn(MEANING, text)) return MEANING[text]!;
+    if (/^(?:true|false)$/i.test(text)) return text.toLowerCase() === 'true' ? 'Yes' : 'No';
+    if (text === 'null' || text === '(none)') return 'None';
+  }
   if (statusLike.test(label) && /^[A-Za-z_]+$/.test(text)) return statusLabel(text);
   const hidden = protectedData.exec(text);
   if (hidden) return `Customer data, not shown (${hidden[1]})`;
   if (/^[01]{336}$/.test(text)) { const slots = text.replaceAll('0', '').length; return slots === 336 ? 'All hours' : `${slots / 2} of 168 hours a week`; }
   const age = /^AGE_(?:RANGE_)?(\d+)_(\d+|UP)$/.exec(text);
   if (age) return age[2] === 'UP' || Number(age[2]) > 99 ? `${age[1]}+` : `${age[1]}–${age[2]}`;
-  const date = wallClock(text);
+  const date = isWritten ? undefined : wallClock(text);
   if (date) return date;
   if (/^[A-Z]{2}$/i.test(text) && /\b(?:countr(?:y|ies)|regions?|geos?|(?:geo)?locations?)(?: codes?)?$/i.test(label)) return displayName('region', text.toUpperCase()) ?? text;
   if (/^[a-z]{2}(?:[-_][A-Za-z]{2})?$/.test(text) && /\b(?:languages?|locales?)(?: codes?)?$/i.test(label)) return displayName('language', text.replace('_', '-')) ?? text;
+  if (isWritten) return text;
   if (SHORT.has(text)) return sentence(text);
   if (constant.test(label) && /^(?:[A-Z][a-z]+){2,}$/.test(text) && sentence(text) !== text) return sentence(text.replace(/([a-z])([A-Z])/g, '$1_$2'));
-  if (written.test(label) || !(/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/.test(text) || (constant.test(label) && /^[a-z]+(?:_[a-z]+)+$/.test(text))) || (text.length < 4 && !text.includes('_')) || /\d{4}/.test(text)) return text;
+  if (!(/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/.test(text) || (constant.test(label) && /^[a-z]+(?:_[a-z]+)+$/.test(text))) || (text.length < 4 && !text.includes('_')) || /\d{4}/.test(text)) return text;
   // The value often repeats its own field: "Budget mode: BUDGET_MODE_DAY".
   const words = text.split('_'), name = label.toUpperCase().split(' ').slice(-3);
   while (words.length > 1 && name.includes(words[0]!.toUpperCase()) && !/^\d/.test(words[1]!)) { words.shift(); if (words.length > 1 && /^(?:MODE|TYPE)$/.test(words[0]!)) words.shift(); }
@@ -112,8 +115,8 @@ function display(leaf: Leaf, value: unknown, currency?: string): ReadableValue {
     const amount = Number(value) / 1e6, unit = leaf.currency ?? currency;
     return unit ? formatMoney(amount, unit) : `${new Intl.NumberFormat('en', { maximumFractionDigits: 6 }).format(amount)} (currency unavailable)`;
   }
-  // Older plans report a list, or an old and a new text, as JSON.
-  if (typeof value === 'string' && (/^[[{]/.test(value) || leaf.before !== undefined && /^".*"$/.test(value) && [leaf.before, leaf.after].every(item => /^(?:".*"|null|)$/.test(String(item))))) { try { return display(leaf, JSON.parse(value), currency); } catch { return value; } }
+  // Some plans report a list, or an old and a new value, as JSON.
+  if (typeof value === 'string' && (/^[[{]/.test(value) || leaf.before !== undefined && /^(?:".*"|null|true|false)$/.test(value) && [leaf.before, leaf.after].every(item => /^(?:".*"|null|true|false|-?[\d.]+|)$/.test(String(item))))) { try { return display(leaf, JSON.parse(value), currency); } catch { return value; } }
   if (!Array.isArray(value)) return isObject(value) ? line(leaf.label, value) : scalar(leaf.label, value);
   const items = value.map(item => line(leaf.label, item));
   return !items.length ? 'None' : items.every(item => item.length <= 40) && items.length <= 12 && value.every(item => !isObject(item)) ? items.join(', ') : items;
@@ -167,7 +170,7 @@ const isBid = (label: string) => /^(?!.*\bbudget\b).*\b(?:bid|bidding|cost|cp[ac
 export const sameSetting = (label: string, other: string) => isBid(label) === isBid(other);
 
 /** A line a person can read: no request, no JSON, no checksum. */
-export const isReadable = (value: string) => !raw.test(value) && !/\b[a-f0-9]{32,}\b/i.test(value);
+const isReadable = (value: string) => !raw.test(value) && !/\b[a-f0-9]{32,}\b/i.test(value);
 
 /** The status a created item starts with, as the plan itself will send it. */
 function startingStatus(changes: string[]): string | undefined {

@@ -6,8 +6,8 @@ import { env } from '@/lib/env';
 const TIMEOUT_MS = 10_000;
 
 export interface InlineImage { id: string; data: Uint8Array }
-export interface OutgoingEmail { images?: InlineImage[]; to: string; subject: string; html: string; text: string; replyTo?: string; unsubscribeUrl?: string }
-export type EmailResult = { status: 'sent'; id: string | null } | { status: 'retry' | 'rejected'; detail: string };
+interface OutgoingEmail { images?: InlineImage[]; to: string; subject: string; html: string; text: string; replyTo?: string; unsubscribeUrl?: string }
+type EmailResult = { status: 'sent'; id: string | null } | { status: 'retry' | 'rejected'; detail: string };
 
 let client: { key: string; ses: SESv2Client } | undefined;
 

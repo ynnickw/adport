@@ -2,6 +2,7 @@ import 'server-only';
 import type { Account } from '@adport/core';
 import type postgres from 'postgres';
 import { db } from '@/lib/db';
+import { HttpError } from '@/lib/http';
 import { decryptSecret, encryptSecret } from '@/lib/crypto';
 import { safeReturnPath } from '@/lib/auth/return-path';
 import { credentialSubjectDigest, type CloudProvider, type StoredMetaCredential, type StoredProviderCredential, type TenantPrincipal } from '../types';
@@ -22,15 +23,15 @@ interface SelectionRow {
 
 function requireManager(principal: TenantPrincipal) {
   if (!principal.userId || !['owner', 'admin'].includes(principal.role ?? '')) {
-    throw new Error('Owner or admin access is required.');
+    throw new HttpError('Owner or admin access is required.', 403);
   }
 }
 
 export const selectionAad = (organizationId: string, id: string) => `account-selection:${organizationId}:${id}`;
 
-export interface SelectablePage { id: string; name: string; category?: string }
+interface SelectablePage { id: string; name: string; category?: string }
 interface StagedGrant { credential: StoredProviderCredential; scopes: string[]; replacesInventory?: boolean }
-export interface SelectionDraft { accountIds: string[]; pageIds: string[] }
+interface SelectionDraft { accountIds: string[]; pageIds: string[] }
 interface Discovery { draft?: SelectionDraft; initialPageIds?: string[]; accounts: Account[]; pages?: SelectablePage[]; grant: StagedGrant }
 function discovery(ciphertext: string, organizationId: string, id: string): Discovery {
   return decryptSecret<Discovery>(ciphertext, selectionAad(organizationId, id));
@@ -80,7 +81,7 @@ export async function stageAccountSelection(input: {
     await requireProjectAdminAccess(userId, organizationId, sql);
     const current = await getConnectionRevision(organizationId, input.provider, sql, true);
     if (current?.id !== input.previous?.id || current?.version !== input.previous?.version) {
-      throw new Error('This connection changed during authorization. Re-authorize to choose accounts.');
+      throw new HttpError('This connection changed during authorization. Re-authorize to choose accounts.', 409);
     }
     const connectionId = current?.id ?? (await sql<Array<{ id: string }>>`
       insert into public.connections (organization_id, provider, status, connected_by, account_selection_id)
@@ -154,12 +155,12 @@ export async function rememberSelection(principal: TenantPrincipal, id: string, 
         and organization_id = ${principal.organizationId} and user_id = ${principal.userId!}
         and expires_at > now() for update
     `;
-    if (!row) throw new Error('Selection expired. Reconnect to choose accounts again.');
+    if (!row) throw new HttpError('Selection expired. Reconnect to choose accounts again.', 409);
     const snapshot = discovery(row.ciphertext, principal.organizationId, id);
     const accounts = new Set(snapshot.accounts.map(a => a.id));
     const pages = new Set(snapshot.pages?.map(p => p.id));
     if (draft.accountIds.some(value => !accounts.has(value)) || draft.pageIds.some(value => !pages.has(value))) {
-      throw new Error('Selection changed. Refresh and try again.');
+      throw new HttpError('Selection changed. Refresh and try again.', 409);
     }
     await sql`update private.provider_account_selections set ciphertext =
       ${encryptSecret({ ...snapshot, draft }, selectionAad(principal.organizationId, id))} where id = ${id}`;
@@ -178,19 +179,19 @@ export async function saveAccountSelection(principal: TenantPrincipal, id: strin
     await sql`select id from public.organizations where id = ${principal.organizationId} for update`;
     const rows = await selectionRows(sql, principal, id, true);
     const row = rows[0];
-    if (!row) throw new Error('This account selection has expired or was already saved. Re-authorize to choose accounts again.');
+    if (!row) throw new HttpError('This account selection has expired or was already saved. Re-authorize to choose accounts again.', 409);
     const { accounts, pages, grant } = discovery(row.ciphertext, principal.organizationId, id);
     if (row.provider === 'meta' && pages !== undefined && pageIds === undefined) {
-      throw new Error('Choose Facebook Pages before saving. Refresh this selection and try again.');
+      throw new HttpError('Choose Facebook Pages before saving. Refresh this selection and try again.', 400);
     }
     const selectedPageIds = pageIds ?? [];
     if (new Set(selectedPageIds).size !== selectedPageIds.length ||
       selectedPageIds.some(value => row.provider !== 'meta' || !pages?.some(page => page.id === value))) {
-      throw new Error('Only Pages returned by this authorization may be added.');
+      throw new HttpError('Only Pages returned by this authorization may be added.', 400);
     }
     const selectedIds = new Set(accountIds);
     if (selectedIds.size !== accountIds.length || accountIds.some(value => !accounts.some(account => account.id === value))) {
-      throw new Error('Only accounts returned by this authorization may be added.');
+      throw new HttpError('Only accounts returned by this authorization may be added.', 400);
     }
     const selected = accounts.filter(account => selectedIds.has(account.id));
     // Existing disabled rows stay disabled even when adding more accounts.
@@ -236,7 +237,7 @@ export async function saveAccountSelection(principal: TenantPrincipal, id: strin
           where project.organization_group_id = (select organization_group_id from public.organizations where id = ${principal.organizationId})
             and project.archived_at is null and private.provider_uses_ad_account_slot(account.provider)
         `;
-        if (!capacity) throw new Error('Could not check account capacity. Try again.');
+        if (!capacity) throw new HttpError('Could not check account capacity. Try again.', 503);
         if (activation.maxActiveAccounts !== null && capacity.used + capacity.additional > activation.maxActiveAccounts) {
           const error = new PlanLimitError({ kind: 'active_accounts', currentPlan: activation.currentPlan, recommendedPlan: recommendUpgradePlan(activation.currentPlanId, { activeAccounts: capacity.used + capacity.additional }),
             message: `Your plan allows ${activation.maxActiveAccounts} enabled accounts across projects. Choose fewer accounts, disable another account, or import without enabling.` });

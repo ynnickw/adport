@@ -34,7 +34,7 @@ async function renderAgents(query: AgentQuery) {
   const canManage = canAdminister(tenant);
   const grants = await listAssistantGrants(tenant.organizationId, tenant.userId, !canManage);
   const initialGrants = grants.map(grant => ({ ...grant, createdAt: grant.createdAt.toISOString(), expiresAt: grant.expiresAt.toISOString(), lastUsedAt: grant.lastUsedAt?.toISOString() ?? null }));
-  const connect = <ConnectAssistantButton key={tenant.organizationId} baseUrl={baseUrl} projectName={tenant.organizationName} listings={getAssistantListings()} canManageAccounts={canManage} />;
+  const connect = <ConnectAssistantButton key={tenant.organizationId} organizationId={tenant.organizationId} baseUrl={baseUrl} projectName={tenant.organizationName} listings={getAssistantListings()} canManageAccounts={canManage} />;
   // With nothing connected yet, the empty list carries the one action instead of repeating it in the header.
   const showEmptyAction = !initialGrants.some(grant => grant.status === 'active');
   return (

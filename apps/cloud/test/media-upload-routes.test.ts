@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET, POST, PATCH } from '@/app/api/media/route';
+import { GET as preview } from '@/app/api/media/preview/route';
 import { DEFAULT_POLICY } from '@adport/core';
 
 const mocks = vi.hoisted(() => ({ call: vi.fn(), session: vi.fn(), scope: vi.fn(), rate: vi.fn(), get: vi.fn(), list: vi.fn(), directBegin: vi.fn(), directFinalize: vi.fn() }));
@@ -39,5 +40,9 @@ describe('dashboard upload policy adapter', () => {
   it('rejects unsupported upload states before searching', async () => {
     expect((await GET(request('GET', undefined, '&status=DELETED'))).status).toBe(400);
     expect(mocks.list).not.toHaveBeenCalled();
+  });
+  it('answers that a HEIC photo has no preview without reading the file', async () => {
+    mocks.get.mockResolvedValue({ id: mediaId, sha256, content_type: 'image/heic', status: 'READY' });
+    expect((await preview(new Request(`https://app.adport.test/api/media/preview?project_id=${projectId}&media_id=${mediaId}`))).status).toBe(404);
   });
 });

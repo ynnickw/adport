@@ -23,9 +23,10 @@ Run the dashboard, a local Supabase and the integration tests on your machine. T
 
 2. **Create the environment file.** Copy `apps/cloud/.env.example` to `apps/cloud/.env.local`. Fill in the publishable and secret keys from `supabase status`. Never commit `.env.local`.
 
-3. **Generate two random values.** Use one for `ADPORT_CLOUD_ENCRYPTION_KEY` and the other for `ADPORT_API_KEY_PEPPER`:
+3. **Generate three random values.** Use one each for `ADPORT_CLOUD_ENCRYPTION_KEY`, `ADPORT_API_KEY_PEPPER` and `ADPORT_MCP_OAUTH_SIGNING_KEY`:
 
    ```sh
+   openssl rand -base64 32
    openssl rand -base64 32
    openssl rand -base64 32
    ```

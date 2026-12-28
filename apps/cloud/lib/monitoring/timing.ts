@@ -42,7 +42,9 @@ function zonedTime(day: number, hour: number, timeZone: string): Date {
     return Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00Z`) - Math.floor(at / 60_000) * 60_000;
   };
   // Twice, because the first guess can sit on the other side of a daylight saving change.
-  return new Date(wall - offset(wall - offset(wall)));
+  const run = wall - offset(wall - offset(wall));
+  // When the clocks skip midnight, that is still the previous day. The day then starts when they change.
+  return new Date(localDay(new Date(run), timeZone) < day ? wall - offset(run) : run);
 }
 
 /** The first occurrence strictly after a moment. Missed occurrences are skipped, not replayed. */

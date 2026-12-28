@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+import postgres from 'postgres';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { closeDbForTests, db } from '@/lib/db';
 import { admin, describeDatabase } from './fixtures/supabase';
@@ -153,5 +154,36 @@ describeDatabase('member invitation acceptance', () => {
     await expect(acceptMemberInvitation(link, recipient)).resolves.toBe(targetId);
     await expect(resolveMembership(data.user.id, targetId)).rejects.toThrow('access');
     await expect(resolveMembership(recipient.userId, targetId)).resolves.toMatchObject({ role: 'viewer' });
+  });
+
+  it('gives a person who signs in through company SSO no organization of their own while an invitation waits', async () => {
+    const operator = postgres(process.env.SUPABASE_DB_URL!, { max: 1, onnotice() {} });
+    const domain = `${randomUUID()}.example.test`;
+    const signIn = async (email: string) => {
+      const userId = randomUUID();
+      users.push({ userId, email });
+      await operator`insert into auth.users (id, email, is_sso_user, email_confirmed_at, raw_user_meta_data) values (${userId}, ${email}, true, now(), '{}'::jsonb)`;
+      return userId;
+    };
+    const invite = async (email: string) => {
+      const { data, error } = await admin.auth.admin.createUser({ email, email_confirm: true });
+      if (error || !data.user) throw error;
+      users.push({ userId: data.user.id, email });
+      await sendMemberInvitation({ ...request(), email, role: 'viewer', projectIds: [targetId] });
+    };
+    const connected = `invited@${domain}`;
+    const elsewhere = `invited@other-${domain}`;
+    await invite(connected);
+    const link = token();
+    await invite(elsewhere);
+    await operator`insert into private.saml_connections (domain, provider_id, organization_group_id) values (${domain}, ${randomUUID()}, ${targetId})`;
+
+    const userId = await signIn(connected);
+    expect(await listProjectAccess(userId)).toEqual([]);
+    await acceptMemberInvitation(link, { userId, email: connected, samlGroup: targetId });
+    expect(await listProjectAccess(userId)).toMatchObject([{ id: targetId, role: 'viewer' }]);
+    expect(await listProjectAccess(await signIn(`uninvited@${domain}`))).toMatchObject([{ role: 'owner' }]);
+    expect(await listProjectAccess(await signIn(elsewhere))).toMatchObject([{ role: 'owner' }]);
+    await operator.end();
   });
 });

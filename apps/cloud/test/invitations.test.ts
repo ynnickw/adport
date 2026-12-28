@@ -14,8 +14,10 @@ describe('email invitations', () => {
     expect(() => invitationTokens('#type=recovery&access_token=local-access&refresh_token=local-refresh')).toThrow('invalid or expired');
     expect(() => invitationTokens('#type=invite&access_token=local-access')).toThrow('incomplete');
     expect(() => invitationTokens('#error=access_denied')).toThrow('invalid or expired');
-    const signIn = '#type=magiclink&access_token=local-access&refresh_token=local-refresh';
-    expect(invitationTokens(signIn, true)).toEqual({ access_token: 'local-access', refresh_token: 'local-refresh' });
-    expect(() => invitationTokens(signIn)).toThrow('invalid or expired');
+  });
+  it.each(['magiclink', 'signup'])('accepts a %s link only for a pending invitation', type => {
+    const link = `#type=${type}&access_token=local-access&refresh_token=local-refresh`;
+    expect(invitationTokens(link, true)).toEqual({ access_token: 'local-access', refresh_token: 'local-refresh' });
+    expect(() => invitationTokens(link)).toThrow('invalid or expired');
   });
 });

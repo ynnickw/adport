@@ -98,7 +98,7 @@ Open **AI assistants → Tool access** to choose a profile and the platforms for
 
 | Profile | Tools |
 | --- | --- |
-| Standard | The default for new connections, with your connected platforms preselected |
+| Standard | The default for new connections, with your connected platforms preselected. If no platform is connected yet, all platforms are selected |
 | Reporting | Only tools that read |
 | Full | Also advanced tools, such as experiments, conversion uploads and audience management |
 
@@ -134,6 +134,13 @@ Apply these before you deploy the matching application version:
 | `20261224110000_plan_sets_history_retention.sql` | Keeping history for as long as the plan includes. It can be applied before or after the application |
 | `20261228160000_support_messages_author_access.sql` | Showing a support message only to its author. It can be applied before or after the application |
 | `20261228161000_deletable_logins_and_released_seats.sql` | Deleting the login of a person who created something in an organization they left. It also releases editing seats of people without an editing role |
+| `20261228173000_report_readings.sql` | Continuing a scheduled report that ran out of time |
+| `20261228174000_refused_media_uploads.sql` | Showing that a platform refused an upload |
+| `20261228180000_drop_unused_database_objects.sql` | Reading the selected assistant in onboarding. It also removes unused tables, indexes and access rules. It changes nothing and stops with an error if `public.deletion_requests` or `private.synthetic_reviewer_workspaces` still holds rows. Check and delete those rows, then run it again |
+| `20261228190000_keep_dismissed_findings_and_expire_assistant_logins.sql` | Keeping dismissed and applied findings, and deleting old assistant logins every night. It can be applied before or after the application |
+| `20261228191000_saml_invitations_without_extra_workspace.sql` | Accepting an invitation through company SSO without getting an extra organization. It can be applied before or after the application |
+| `20261228192000_support_message_sender_email.sql` | Sending a delayed support message again, also when its sender has left the project |
+| `20261228193000_missing_results_of_report_readings.sql` | Saying in a scheduled report that ran out of time which results are missing |
 
 > [!WARNING]
 > Release the application and the database schema together. The new application does not work with the old schema. If you roll back the application, keep the new schema and data. Older dashboards do not show additional projects.

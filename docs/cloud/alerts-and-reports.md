@@ -12,7 +12,7 @@ Select **New alert** and choose an account or campaign, a metric, a threshold an
 
 Check the dates in the preview and expand **Send to** to choose project members.
 
-Select an alert or report name to edit it. The **…** menu lets you pause, resume or delete it. At your plan limit, pause an active item to free up a slot or select **Compare plans**.
+An alert or report without a name is named after its settings, and that name changes with them. Select an alert or report name to edit it. The **…** menu lets you pause, resume or delete it. At your plan limit, pause an active item to free up a slot or select **Compare plans**.
 
 | Setting | What it does |
 | --- | --- |
@@ -52,7 +52,9 @@ Select **New report** and choose all enabled ad accounts or a single account. Th
 
 Reports compare spend, conversions, cost per conversion and clicks for each account. Weekly emails start with totals for each known currency and [notable campaign changes](weekly-review.md). Incomplete reports identify the missing accounts. Adport keeps different currencies separate and shows N/A for unavailable metrics.
 
-If a platform is temporarily unavailable, Adport tries again for up to two hours. Then it sends the report marked **incomplete** and names the missing accounts. An account that needs a new sign-in is reported as missing right away. Choose a day from 1 to 28 for monthly reports.
+If a platform is temporarily unavailable, Adport tries again for up to two hours. Each try only reads the accounts that are still missing. Then it sends the report marked **incomplete** and names the missing accounts.
+
+If an account could be read but some of its results are missing, the email names them under **Some results are missing**. An account that needs a new sign-in, denies access or has too many campaigns is reported as missing right away. Choose a day from 1 to 28 for monthly reports.
 
 ## Who gets the emails
 

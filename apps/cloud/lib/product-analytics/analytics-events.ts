@@ -9,8 +9,8 @@ const plan = z.preprocess(parsePlanId, z.enum(PLAN_IDS));
 const limitKind = z.enum(PLAN_LIMIT_KINDS);
 const upgradePlan = z.preprocess(parsePlanId, z.enum(UPGRADE_PLAN_IDS));
 const paywallSource = z.enum(['limit_modal', 'compare_modal', 'billing_page']);
-export const paywallShownSchema = z.object({ event: z.literal('paywall_shown'), limit_kind: limitKind, recommended_plan: upgradePlan, source: paywallSource }).strict();
-export const upgradeClickedSchema = z.object({ event: z.literal('upgrade_clicked'), limit_kind: limitKind.optional(), target_plan: upgradePlan,
+const paywallShownSchema = z.object({ event: z.literal('paywall_shown'), limit_kind: limitKind, recommended_plan: upgradePlan, source: paywallSource }).strict();
+const upgradeClickedSchema = z.object({ event: z.literal('upgrade_clicked'), limit_kind: limitKind.optional(), target_plan: upgradePlan,
   source: paywallSource, interval: z.enum(['monthly', 'annual']), action: z.enum(['checkout', 'change_plan', 'share', 'contact']) }).strict();
 const chooserSchema = z.object({ event: z.literal('provider_chooser_opened'), surface: z.enum(['onboarding', 'advertising', 'analytics']) }).strict();
 const pickerSchema = z.object({ event: z.literal('account_picker_progress'), provider, stage: z.enum(['discovered', 'empty', 'selected', 'limit']) }).strict();

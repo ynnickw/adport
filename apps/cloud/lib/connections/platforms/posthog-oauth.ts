@@ -1,11 +1,11 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
-import { POSTHOG_CLOUD_HOSTS, POSTHOG_READ_SCOPES, PostHogClient, PostHogProvider, type PostHogRegion } from '@adport/provider-posthog';
+import { POSTHOG_CLOUD_HOSTS, POSTHOG_READ_SCOPES, PostHogClient, type PostHogRegion } from '@adport/provider-posthog';
 import { env } from '@/lib/env';
 import { requestGrantTokens } from '../hosted-grant';
 import type { OAuthAdapter } from '../provider-oauth';
 
-export const POSTHOG_SCOPES: readonly string[] = POSTHOG_READ_SCOPES;
+const POSTHOG_SCOPES: readonly string[] = POSTHOG_READ_SCOPES;
 export function isPostHogRegion(value: unknown): value is PostHogRegion {
   return value === 'us' || value === 'eu';
 }
@@ -49,7 +49,7 @@ export function posthogOAuth(region?: PostHogRegion): OAuthAdapter<'posthog'> {
       const { projectIds, ...tokens } = await posthogTokens(region, { grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: client.redirect_uris[0]! });
       if (!projectIds?.length) throw new Error('Choose at least one PostHog project when approving Adport.');
       // Read each granted project once so a token that cannot reach them fails before it is stored.
-      await new PostHogProvider(new PostHogClient({ host: region, accessToken: async () => tokens.accessToken, projectIds })).listAccounts();
+      await new PostHogClient({ host: region, accessToken: async () => tokens.accessToken, projectIds }).projects();
       return { ...tokens, region, projectIds, grantId: randomUUID() };
     },
     async revoke(grant) {

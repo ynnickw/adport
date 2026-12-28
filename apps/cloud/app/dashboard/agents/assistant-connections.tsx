@@ -33,7 +33,7 @@ export interface OAuthGrantSummary {
 const WAITING_STATUS_INTERVAL_MS = 10_000;
 
 const connectionKey = (grant: OAuthGrantSummary) =>
-  `${grant.clientId}:${grant.userId}:${grant.resource}:${grant.organizationGrantId ?? grant.organizationGroupId ?? 'project'}:${grant.createdAt}`;
+  `${grant.clientId}:${grant.userId}:${grant.resource}:${grant.organizationGrantId ?? grant.organizationGroupId ?? 'project'}`;
 
 export function AssistantConnections({ organizationId, currentUserId, manages, initialGrants, initialCheckedAt, requestedConnection, emptyAction }: {
   organizationId: string; currentUserId: string;

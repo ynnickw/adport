@@ -16,8 +16,9 @@ it.each([
 }) => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ authorized, verified: false, hasAccounts, clientName: null })));
   const onStatusChange = vi.fn();
-  render(<AssistantConnect baseUrl="https://app.adport.test" projectName="Northstar" canManageAccounts={canManage} onStatusChange={onStatusChange} />);
+  render(<AssistantConnect organizationId="project" baseUrl="https://app.adport.test" projectName="Northstar" canManageAccounts={canManage} onStatusChange={onStatusChange} />);
   await waitFor(() => expect(onStatusChange).toHaveBeenCalled());
+  expect(vi.mocked(fetch).mock.calls[0]![0]).toBe('/api/onboarding?organization_id=project&agent=chatgpt');
   expect(screen.getByRole('heading', { name: heading })).toBeTruthy();
   const action = screen.queryByRole('link', { name: 'Add accounts' });
   if (showAction) expect(action?.getAttribute('href')).toBe('/dashboard/accounts');
@@ -31,7 +32,7 @@ it('copies a scoped first question and switches to a read-only audit', async () 
   const writeText = vi.fn(async () => {});
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   try {
-    render(<AssistantConnect baseUrl="https://app.adport.test" projectName="Northstar" initialStatus={status} />);
+    render(<AssistantConnect organizationId="project" baseUrl="https://app.adport.test" projectName="Northstar" initialStatus={status} />);
     expect(screen.getByText('Google Ads').closest('.provider')?.querySelector('.google-logo')).toBeTruthy();
     expect(screen.getByText('Meta Ads').closest('.provider')?.querySelector('.meta-logo')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Copy prompt' }));

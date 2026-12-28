@@ -3,9 +3,10 @@ import { z } from 'zod';
 import type { WritePreview } from '@adport/core';
 import { sessionPrincipal } from '@/lib/auth/principal';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
+import { providerLabel } from '@/lib/connections/providers';
 import { enforceRateLimit, PostgresFindingsStore } from '@/lib/repository';
 import { ADMIN_APPROVAL_NOTE, mayApprove } from '@/lib/brief/access';
-import { isSameOrigin, noStoreJson, refusedChange } from '@/lib/http';
+import { fixedError, HttpError, isSameOrigin, logFailure, noStoreJson, refusedChange } from '@/lib/http';
 
 const finding = z.object({ id: z.string().min(1).max(1024), updatedAt: z.string().datetime() });
 const schema = z.discriminatedUnion('action', [
@@ -29,8 +30,10 @@ export async function POST(request: Request) {
     if (!await enforceRateLimit(`findings:${project.data}:${principal.userId}`, 20)) return fail('Try again in a minute.', 429);
     const runtime = await createTenantRuntime(principal, { surface: 'dashboard', dashboardOperationId: input.action === 'apply' ? input.pending : undefined });
     if (input.action === 'audit') {
-      const result = await runtime.registry.call('audit_run', { date_range: 'last_30_days' }, runtime.ctx) as { evaluatedAccounts: number; findings: unknown[] };
-      return noStoreJson({ message: `Accounts evaluated: ${result.evaluatedAccounts}. Findings from this run: ${result.findings.length}.` });
+      const result = await runtime.registry.call('audit_run', { date_range: 'last_30_days' }, runtime.ctx) as { evaluatedAccounts: number; findings: unknown[]; errors: Array<{ provider: string; missing?: string }> };
+      const missing = [...new Set(result.errors.flatMap(error => error.missing ?? []))];
+      const unread = [...new Set(result.errors.filter(error => !error.missing).map(error => providerLabel(error.provider)))];
+      return noStoreJson({ message: `Accounts evaluated: ${result.evaluatedAccounts}. Findings from this run: ${result.findings.length}.${missing.map(sentence => ` ${sentence}`).join('')}${unread.length ? ` Could not be checked completely: ${unread.join(', ')}. Check these connections and run the audit again.` : ''}` });
     }
     const current = await new PostgresFindingsStore(project.data).get(input.id);
     if (!current || current.status !== 'open' || current.updatedAt !== input.updatedAt) return fail('Finding changed. Refresh to review it again.', 409);
@@ -55,6 +58,10 @@ export async function POST(request: Request) {
   } catch (error) {
     const refused = refusedChange(error);
     if (refused) return fail(refused, 409);
-    return fail(input.action === 'apply' ? 'Check History and the provider before retrying.' : 'Could not complete this request. Check access, connections and project policy.', 409);
+    if (input.action === 'apply' && !(error instanceof HttpError)) {
+      logFailure('findings', error);
+      return fail('Check History and the provider before retrying.', 409);
+    }
+    return fixedError('findings', error, 'Could not complete this request. Check access, connections and project policy.', 409);
   }
 }

@@ -12,7 +12,7 @@ vi.mock('@/lib/auth/principal', async original => ({ ...await original<object>()
 import { POST as approve } from '@/app/api/approvals/[id]/route';
 import { POST as dashboard } from '@/app/api/dashboard/brief/route';
 import { GET as unsubscribePage, POST as unsubscribe } from '@/app/api/monitoring/unsubscribe/route';
-import { checkNextBudgets, refreshBudgets } from '@/lib/brief/run';
+import { claimBudgetCheck, refreshBudgets } from '@/lib/brief/run';
 import { addNote, leaveBudgetEmails, projectRules, readBrief, saveBrief, saveRules, scheduleBudgetCheck } from '@/lib/brief/store';
 import { closeDbForTests, db } from '@/lib/db';
 import { createTestUser, deleteTestUsers, describeDatabase } from './fixtures/supabase';
@@ -112,8 +112,23 @@ describeDatabase('project brief', () => {
     expect(brief.goals).toEqual([{ metric: 'cpa', target: 'at_most', value: 40, currency: 'EUR', provider: 'google', ad_account_id: null }, { metric: 'roas', target: 'at_least', value: 3, currency: null, provider: null, ad_account_id: null }]);
     expect((await readBrief(project)).notes.map(item => item.text)).toEqual(['Client wants no discounts', note.text]);
     expect((await readBrief(other)).configured).toBe(false);
+    await addNote(as('owner', other), { text: 'Only a note' });
+    expect(await readBrief(other, null, { search: 'missing' })).toMatchObject({ configured: true, notes: [], notes_total: 0 });
     const history = await db()`select provider, event from public.audit_events where organization_id = ${project} and event = 'applied'`;
     expect(history).toHaveLength(2);
+  });
+
+  it('shows a goal that moves to an account of the same name or changes by less than a cent', async () => {
+    await db()`update public.organization_ad_accounts set name = 'google shop' where organization_id = ${project} and account_id = ${second}`;
+    try {
+      const { registry, ctx } = await assistant();
+      const goals = (ad_account_id: string, value: number) => ({ goals: [{ metric: 'cpc', target: 'at_most', value, currency: 'EUR', provider: 'google', ad_account_id }] });
+      const changes = async (input: object) => (await registry.call('brief_save', { revision: 1, ...input }, ctx) as Preview).preview.changes;
+      await saveBrief(as('owner'), { revision: 0, ...goals(google, 0.051) } as Parameters<typeof saveBrief>[1]);
+      expect(await changes({ ...goals(second, 0.051), about: 'new' })).toEqual(['Background: new',
+        `Add goal: Cost per click (CPC) at most €0.051, Google Ads, google shop (${second})`, `Remove goal: Cost per click (CPC) at most €0.051, Google Ads, google shop (${google})`]);
+      expect(await changes(goals(google, 0.054))).toEqual([expect.stringContaining('Add goal: Cost per click (CPC) at most €0.054'), expect.stringContaining('Remove goal: Cost per click (CPC) at most €0.051')]);
+    } finally { await db()`update public.organization_ad_accounts set name = 'Second shop' where organization_id = ${project} and account_id = ${second}`; }
   });
 
   it('refuses outdated, empty and invalid changes', async () => {
@@ -188,6 +203,16 @@ describeDatabase('project brief', () => {
     expect((await readBrief(project)).goals.map(goal => goal.provider)).toEqual(['google', null, 'meta']);
     await expect(registry.call('brief_save', { revision: 2, goals: [{ metric: 'cpa', target: 'at_most', value: 1, currency: 'EUR', provider: 'google' }] }, ctx)).rejects.toThrow('cannot use Google Ads');
     await expect(registry.call('brief_rules_save', { revision: 1, budgets: [] }, ctx)).rejects.toThrow('platforms this connection cannot use');
+    // It sees what applies to the whole project, but cannot change or drop it.
+    for (const changed of [[], [{ metric: 'roas', target: 'at_least', value: 1 }]]) {
+      await expect(registry.call('brief_save', { revision: 2, goals: changed }, ctx)).rejects.toThrow('cannot change or remove goals for the whole project');
+    }
+    await saveRules(as('owner'), { revision: 1, budgets: [{ amount: 5000, currency: 'USD' }] });
+    for (const changed of [[], [{ amount: 1, currency: 'USD' }]]) {
+      await expect(registry.call('brief_rules_save', { revision: 2, budgets: changed }, ctx)).rejects.toThrow('cannot change or remove the budget for the whole project');
+    }
+    const added = await registry.call('brief_rules_save', { revision: 2, budgets: [{ amount: 5000, currency: 'USD' }, { amount: 100, currency: 'USD', provider: 'meta' }] }, ctx) as Preview;
+    expect(added.preview.changes).toEqual(['Add monthly budget for Meta Ads: $100.00']);
   });
 
   it('blocks an increase over the plan and remembers what already went live', async () => {
@@ -259,11 +284,30 @@ describeDatabase('project brief', () => {
     expect(limited).not.toMatch(/1,2\d\d/);
   });
 
-  it('continues a check that ran out of time instead of starting over', async () => {
-    const more = Array.from({ length: 6 }, (_, index) => `555555555${index}`);
+  const more = Array.from({ length: 6 }, (_, index) => `555555555${index}`);
+  const withMoreAccounts = async (work: () => Promise<void>) => {
     await db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, currency, enabled)
       select organization_id, connection_id, provider, extra, 'Shop ' || extra, 'EUR', true from public.organization_ad_accounts, unnest(${more}::text[]) extra where organization_id = ${project} and account_id = ${google}`;
-    try {
+    try { await work(); } finally { await db()`delete from public.organization_ad_accounts where organization_id = ${project} and account_id = any(${more}::text[])`; }
+  };
+
+  it('checks the budgets of all other accounts when a platform denies one', async () => {
+    await withMoreAccounts(async () => {
+      await saveRules(as('owner'), { revision: 0, budgets: [google, second, ...more].map(id => ({ amount: 100, currency: 'EUR', provider: 'google', ad_account_id: id })) });
+      let denied: string | undefined;
+      report.mockImplementation(async query => {
+        const id = query.accountIds![0]!;
+        denied ??= id;
+        if (id === denied) throw new AdportError('PROVIDER_ERROR', 'Google Ads HTTP 403 CUSTOMER_NOT_ENABLED');
+        return { rows: [{ provider: 'google', accountId: id, currency: 'EUR', entity: { level: 'account', id, name: id }, metrics: { spend: 10 } }] };
+      });
+      expect(await refreshBudgets(project)).toEqual({ checked: 7, failed: 1, deferred: 0 });
+      expect((await readBrief(project)).budgets.filter(budget => budget.status === 'error').map(budget => budget.ad_account_id)).toEqual([denied]);
+    });
+  });
+
+  it('continues a check that ran out of time instead of starting over', async () => {
+    await withMoreAccounts(async () => {
       vi.useFakeTimers({ toFake: ['Date'] }); at('2026-12-21T12:00:00Z');
       await saveRules(as('owner'), { revision: 0, budgets: [{ amount: 1000, currency: 'EUR', provider: 'google' }] });
       const read = new Set<string>();
@@ -284,10 +328,10 @@ describeDatabase('project brief', () => {
       // Without any progress it waits, so one slow platform cannot keep a run busy.
       await scheduleBudgetCheck(project);
       const result = { checked: 0, failed: 0, deferred: 0 };
-      expect(await checkNextBudgets(Date.now() - 1, result, project)).toBe(true);
-      expect(await checkNextBudgets(Date.now() - 1, result, project)).toBe(false);
+      await (await claimBudgetCheck(Date.now() - 1, result, project))!();
+      expect(await claimBudgetCheck(Date.now() - 1, result, project)).toBeUndefined();
       expect(result).toEqual({ checked: 0, failed: 0, deferred: 1 });
-    } finally { await db()`delete from public.organization_ad_accounts where organization_id = ${project} and account_id = any(${more}::text[])`; }
+    });
   });
 
   it('follows spend and warns once a month', async () => {

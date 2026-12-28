@@ -105,8 +105,8 @@ const schema = z.object({
   EBAY_DELETION_VERIFICATION_TOKEN: z.string().regex(/^[A-Za-z0-9_-]{32,80}$/).optional(),
 });
 
-export type CloudEnv = z.infer<typeof schema>;
-export type GoogleCloudEnv = CloudEnv & {
+type CloudEnv = z.infer<typeof schema>;
+type GoogleCloudEnv = CloudEnv & {
   GOOGLE_ADS_CLIENT_ID: string;
   GOOGLE_ADS_CLIENT_SECRET: string;
 };
@@ -116,7 +116,9 @@ let parsed: CloudEnv | undefined;
 export function env(): CloudEnv {
   if (!parsed) {
     resolveDeployment();
-    parsed = schema.parse(process.env);
+    // The example file lists optional settings as empty lines. An empty test allowlist is a setting: it denies everyone.
+    parsed = schema.parse(Object.fromEntries(Object.entries(process.env)
+      .filter(([name, value]) => value !== '' || name === 'ADPORT_PROVIDER_TEST_ORGANIZATION_IDS')));
   }
   return parsed;
 }

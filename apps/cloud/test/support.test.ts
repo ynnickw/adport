@@ -1,7 +1,10 @@
 import { SESv2Client, type SendEmailCommandInput } from '@aws-sdk/client-sesv2';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { notifySupportMessage, notifyWebsiteSupportMessage } from '@/lib/support/support';
+import { notifySupportMessage, notifyWebsiteSupportMessage, retrySupportMessages } from '@/lib/support/support';
 import { resetEnvForTests } from '@/lib/env';
+
+const query = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/db', () => ({ db: () => query }));
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -21,6 +24,28 @@ function payload(send: ReturnType<typeof respond>) {
 }
 
 describe('support notification', () => {
+  it('sends a message again whose email failed and records each result', async () => {
+    const row = { kind: 'support', subject: 'SAML setup request', message: 'Please verify this domain.', pagePath: null, createdAt: new Date(),
+      organizationName: 'Example', senderName: 'A User', senderEmail: 'user@example.test' };
+    const updates: unknown[][] = [];
+    query.mockImplementation(async (parts: TemplateStringsArray, ...values: unknown[]) => {
+      if (parts.join('?').includes('update public.feedback')) { updates.push(values); return []; }
+      return [{ ...row, id: 'first' }, { ...row, id: 'second' }];
+    });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await retrySupportMessages();
+    expect(query).not.toHaveBeenCalled();
+
+    configure();
+    const replies = [() => ({ MessageId: 'email_test' }), () => { throw new Error('offline'); }];
+    const send = respond(() => replies.shift()!());
+    await retrySupportMessages();
+    expect(payload(send)).toMatchObject({ to: ['owner@example.test'], replyTo: ['user@example.test'], subject: '[Adport support] SAML setup request' });
+    expect(updates).toContainEqual(['email_test', 'first']);
+    expect(updates).toContainEqual(['The email service could not be reached.', 'second']);
+    expect(log).toHaveBeenCalledOnce();
+  });
+
   it('sends public questions only to the configured inbox with an escaped body and reply address', async () => {
     configure();
     const send = respond(() => ({}));

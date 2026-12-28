@@ -61,7 +61,7 @@
 .comparison-scroll-hint { display: none; }
 .comparison-scroll { border: 1px solid var(--rule); border-radius: 1.1rem; overflow: clip; background: var(--raised); }
 .comparison-table { width: 100%; border-collapse: separate; border-spacing: 0; color: var(--ink); font-size: .875rem; }
-.comparison-table th, .comparison-table td { padding: 1.15rem 1rem; border-bottom: 1px solid var(--rule); vertical-align: middle; text-align: center; line-height: 1.55; }
+.comparison-table th, .comparison-table td { padding: 1.15rem 1rem; border-bottom: 1px solid var(--rule); vertical-align: middle; text-align: center; line-height: 1.55; white-space: normal; }
 .comparison-table thead th { position: sticky; z-index: 3; top: 4.2rem; width: 16.5%; padding: 1.4rem .8rem; background: #fafafa; }
 .comparison-table thead th:first-child { width: 34%; text-align: left; padding-left: 1.5rem; color: var(--muted); }
 .comparison-plan { display: block; margin-bottom: .5rem; font-size: 1.1rem; font-weight: 800; }
@@ -92,7 +92,7 @@
 .pricing-enterprise p:not(.pricing-eyebrow) { color: var(--ink-soft); font-size: .875rem; line-height: 1.65; }
 .pricing-enterprise .pricing-action { flex: none; }
 .pricing-billing button:focus-visible, .pricing-action:focus-visible { outline: 2px solid var(--signal); outline-offset: 4px; }
-@media (max-width: 900px) {
+@container (max-width: 51.5rem) {
   .comparison-scroll { max-height: 75vh; overflow: auto; }
   .comparison-table { min-width: 820px; table-layout: fixed; }
   .comparison-table thead th { top: 0; }

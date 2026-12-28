@@ -1,9 +1,10 @@
 import 'server-only';
 import { storedPlanId } from './plan-ids';
-import type Stripe from 'stripe';
+import Stripe from 'stripe';
 import type postgres from 'postgres';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
+import { HttpError } from '@/lib/http';
 import { currentStripeSubscription, lockBillingOrganization, organizationStripeSubscriptions, stripeClient, stripePriceId } from './billing';
 import { getOrganizationEntitlement, subscriptionEnded, type BillingInterval, type PlanId } from './plans';
 import { businessCheckout, VatHold } from './business-checkout';
@@ -67,7 +68,7 @@ export async function endOrganizationBilling(sql: postgres.TransactionSql, organ
     }
   } catch (error) {
     console.error('Stripe did not end the billing of organization', organizationId, error instanceof Error ? error.message : 'unknown error');
-    throw new Error('Stripe did not confirm that your subscription ended, so nothing was deleted. Try again in a few minutes. If it fails again, contact support.');
+    throw new HttpError('Stripe did not confirm that your subscription ended, so nothing was deleted. Try again in a few minutes. If it fails again, contact support.', 502);
   }
 }
 
@@ -84,16 +85,22 @@ export async function subscriptionCheckoutUrl(organizationId: string, userId: st
       const expired = previous.parameters.expires_at && previous.parameters.expires_at <= Date.now() / 1000;
       // Never replay a pre-migration trial request just to find a lost session.
       if (previous.sessionId || (currentTerms && !expired)) {
-        const session = await sessionForAttempt(sql, organizationId, previous);
-        if (session.status === 'complete') {
+        const session = await sessionForAttempt(sql, organizationId, previous).catch(async (error: unknown) => {
+          // Stripe repeats a stored error for the same key, so this attempt can never open. The outcome of a
+          // stored server error is unknown: a session that exists after all must not stay payable.
+          if (previous.sessionId || !(error instanceof Stripe.errors.StripeInvalidRequestError || error instanceof Stripe.errors.StripeAPIError)) throw error;
+          await expireOpenCheckouts(organizationId, previous.parameters.customer!);
+          return undefined;
+        });
+        if (session?.status === 'complete') {
           const subscriptionId = typeof session.subscription === 'string' ? session.subscription : session.subscription?.id;
           const subscription = subscriptionId ? await stripeClient().subscriptions.retrieve(subscriptionId) : undefined;
           if (!subscription || !subscriptionEnded(subscription.status)) throw new Error('Checkout is already complete. Refresh billing while confirmation finishes.');
         }
-        if (session.status === 'open' && storedPlanId(previous.plan) === plan && previous.interval === interval
+        if (session?.status === 'open' && storedPlanId(previous.plan) === plan && previous.interval === interval
           && currentTerms && session.url) {
           reusable = session;
-        } else if (session.status === 'open') {
+        } else if (session?.status === 'open') {
           // Stripe rejects expiration if payment completed meanwhile. In that case
           // the transaction fails instead of opening another payable session.
           await stripeClient().checkout.sessions.expire(session.id);

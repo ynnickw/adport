@@ -26,6 +26,7 @@ import {
 import { createTenantRuntime } from '@/lib/runtime/runtime';
 import { processStripeEvent, stripeClient } from '@/lib/billing/billing';
 import { PLANS } from '@/lib/billing/plans';
+import { listOrganizationProjects } from '@/lib/organizations/workspaces';
 import { getOnboardingState, updateOnboardingState } from '@/lib/organizations/onboarding';
 import { createFeedbackMessage } from '@/lib/support/support';
 import { resetEnvForTests } from '@/lib/env';
@@ -181,11 +182,14 @@ describeDatabase('Supabase tenant boundary', () => {
     await recordReadHealth(firstOrgId, new Date(+now + 10), [{ ...probe, status: 'reconnect' }]);
     await recordReadHealth(firstOrgId, new Date(+now + 5), [{ ...probe, status: 'connected' }]);
     const summary = async () => (await listConnections(firstOrgId)).find(c => c.provider === 'google');
+    const toReconnect = async () => (await listOrganizationProjects(firstUserId, firstOrgId)).find(project => project.id === firstOrgId)?.broken;
     expect(await summary()).toMatchObject({ readRejected: true, lastAccountRead: now });
+    expect(await toReconnect()).toBe(1);
     await recordReadHealth(firstOrgId, new Date(+now + 20), [
       { ...probe, status: 'connected' }, { ...probe, account: inventory[1]!.accountId, status: 'reconnect' },
     ]);
     expect((await summary())?.readRejected).toBe(false);
+    expect(await toReconnect()).toBe(0);
     const inactive = inventory[1]!;
     await expect(setOrganizationAdAccountEnabled({
       principal: { organizationId: firstOrgId, userId: firstUserId, role: 'owner', scopes: [] },
@@ -217,6 +221,13 @@ describeDatabase('Supabase tenant boundary', () => {
     await store.setStatus('test-rule:google:1234567890:c1', 'dismissed');
     expect(await store.list({ status: 'dismissed' })).toHaveLength(1);
     expect(await new PostgresFindingsStore(secondOrgId).list()).toEqual([]);
+
+    // The nightly job forgets open findings, but not the decision to dismiss or apply one.
+    const [dismissed] = await store.list();
+    const old = new Date(Date.now() - 31 * 86_400_000).toISOString();
+    for (const status of ['open', 'dismissed', 'applied'] as const) await store.save({ ...dismissed!, id: status, status, updatedAt: old });
+    await db()`select private.apply_data_retention()`;
+    expect((await store.list()).map(finding => finding.id).sort()).toEqual(['applied', 'dismissed', 'test-rule:google:1234567890:c1']);
   });
 
   it('downscales active account access when Stripe returns a subscription to Free', async () => {

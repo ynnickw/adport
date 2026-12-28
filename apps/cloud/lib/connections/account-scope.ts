@@ -90,7 +90,8 @@ export class AccountScopedProvider implements AdProvider {
     const accounts = this.accounts.filter(account => this.allowed.has(account.id));
     return Promise.all(accounts.map(async account => ({
       ...account,
-      ...(this.provider.accountMetadata ? await this.provider.accountMetadata(account.id) : {}),
+      // One account that the platform refuses must not hide the others.
+      ...await this.provider.accountMetadata?.(account.id).catch(() => undefined),
     })));
   }
 
@@ -112,7 +113,9 @@ export class AccountScopedProvider implements AdProvider {
 
   async previewWrite(operation: WriteOperation, guard: WriteGuard) {
     this.assertWritable(operation);
-    return this.provider.previewWrite(operation, guard);
+    const preview = await this.provider.previewWrite(operation, guard);
+    this.assertWritable({ ...operation, affectedAccountIds: preview.affectedAccountIds });
+    return preview;
   }
 
   async applyWrite(operation: WriteOperation, guard: WriteGuard) {

@@ -9,7 +9,7 @@ vi.mock('@/lib/billing/billing', () => ({
   planForPrice: (id: string) => id === 'price_operator_monthly' ? 'pro' : undefined,
   lockBillingOrganization: vi.fn(), applyOrganizationPlanLimits: vi.fn(),
 }));
-import { currentBillingDetails, subscriptionPlanChangeUrl } from '@/lib/billing/billing-plan-changes';
+import { currentBillingDetails, PlanChangeHold, subscriptionPlanChangeUrl } from '@/lib/billing/billing-plan-changes';
 const entitlement: OrganizationEntitlement = { plan: PLANS.growth, status: 'active', providerCustomerId: 'cus_owned', providerSubscriptionId: 'sub_owned', currentPeriodEnd: null, cancelAtPeriodEnd: false };
 const subscription = () => ({ id: 'sub_owned', customer: 'cus_owned', status: 'active', metadata: { organizationId: 'company' }, schedule: null, items: { has_more: false, data: [{ id: 'si_owned', price: { id: 'price_growth_monthly', recurring: { interval: 'month' } }, quantity: 1 }] } });
 beforeEach(() => { vi.resetAllMocks(); mocks.retrieve.mockResolvedValue(subscription()); mocks.portal.mockResolvedValue({ url: 'https://billing.stripe.com/confirm' }); });
@@ -42,6 +42,21 @@ describe('confirmed subscription changes', () => {
     mocks.schedule.mockResolvedValue({ status: 'active', phases: [{ start_date: starts - 172800, items: [{ price: 'price_growth_monthly' }] }, { start_date: starts, items: [{ price: 'price_operator_monthly' }] }] });
     mocks.price.mockResolvedValue({ recurring: { interval: 'month' } });
     expect(await currentBillingDetails(entitlement, 'company')).toEqual({ interval: 'monthly', scheduled: { planId: 'pro', name: 'Pro', interval: 'monthly', startsAt: new Date(starts * 1000) } });
+  });
+  it('keeps a scheduled change until the owner removes it, but still allows cancellation', async () => {
+    const starts = Math.floor(Date.now() / 1000) + 86400;
+    mocks.retrieve.mockResolvedValue({ ...subscription(), schedule: 'sched_owned' });
+    mocks.schedule.mockResolvedValue({ status: 'active', phases: [{ start_date: starts, items: [{ price: 'price_operator_monthly' }] }] });
+    mocks.price.mockResolvedValue({ recurring: { interval: 'month' } });
+    await expect(subscriptionPlanChangeUrl(entitlement, 'company', 'business', 'monthly')).rejects.toThrow(PlanChangeHold);
+    expect(mocks.portal).not.toHaveBeenCalled();
+    expect(await subscriptionPlanChangeUrl(entitlement, 'company', 'free', 'monthly')).toBe('https://billing.stripe.com/confirm');
+  });
+  it.each(['unpaid', 'paused', 'incomplete'])('asks the owner to resolve a subscription that is %s before a plan change', async status => {
+    mocks.retrieve.mockResolvedValue({ ...subscription(), status });
+    await expect(subscriptionPlanChangeUrl(entitlement, 'company', 'business', 'monthly')).rejects.toThrow(PlanChangeHold);
+    await expect(subscriptionPlanChangeUrl(entitlement, 'company', 'growth', 'monthly')).rejects.toThrow(PlanChangeHold);
+    expect(mocks.portal).not.toHaveBeenCalled();
   });
   it('does not show completed schedules as future changes', async () => {
     mocks.retrieve.mockResolvedValue({ ...subscription(), schedule: 'sched_owned' });

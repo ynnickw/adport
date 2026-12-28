@@ -16,7 +16,7 @@ export function ProductAnalytics({ projectId, children, noticeFirst = false }: {
   const router = useRouter();
   const toast = useToast();
   const [preference, setPreference] = useState<boolean | null | undefined>();
-  const [configured, setConfigured] = useState(false);
+  const [configured, setConfigured] = useState<boolean>();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -24,14 +24,23 @@ export function ProductAnalytics({ projectId, children, noticeFirst = false }: {
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetch('/api/analytics', { cache: 'no-store', signal: controller.signal }).then(async response => {
-      if (!response.ok) return;
+    let loaded = false;
+    async function load() {
+      const response = await fetch('/api/analytics', { cache: 'no-store', signal: controller.signal });
+      if (!response.ok) throw new Error();
       const value = await response.json() as { configured: boolean; enabled: boolean | null };
+      loaded = true;
       setConfigured(value.configured);
       setPreference(value.enabled);
-      setOpen(value.configured && value.enabled === null);
-    }).catch(() => {});
-    const show = () => setOpen(true);
+      return value;
+    }
+    void load().then(value => { if (value.configured && value.enabled === null) setOpen(true); }).catch(() => {});
+    const show = () => {
+      setOpen(true); setError('');
+      if (!loaded) void load().catch(() => {
+        if (!controller.signal.aborted) setError('Your analytics settings could not be loaded. Close this notice and open it again.');
+      });
+    };
     window.addEventListener(ANALYTICS_PREFERENCES_EVENT, show);
     return () => { controller.abort(); window.removeEventListener(ANALYTICS_PREFERENCES_EVENT, show); };
   }, []);
@@ -66,7 +75,7 @@ export function ProductAnalytics({ projectId, children, noticeFirst = false }: {
       <h2>Help us improve Adport</h2>
       <p>Allow optional analytics to help us improve setup, useful features, and plans. PostHog receives pseudonymous dashboard and hosted-agent usage, role, plan, and outcome metadata. We exclude ad content, account details, credentials, and session recordings.</p>
       <p>You can change your choice in Settings → Account. <a href="https://adport.dev/privacy#product-analytics" target="_blank" rel="noreferrer">Learn more</a></p>
-      {!configured ? <p>Product analytics is currently disabled.</p> : null}
+      {configured === false ? <p>Product analytics is currently disabled.</p> : null}
       {error ? <p role="alert">{error}</p> : null}
       <div className="analytics-notice-actions">
         <Button type="button" disabled={saving} onClick={() => void save(false)}>Decline analytics</Button>

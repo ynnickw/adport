@@ -29,7 +29,8 @@ describe('GTM connection recovery before provider execution', () => {
   });
   it('does not imply a read was an attempted write and directs a revoked grant to reconnect', async () => {
     query.mockResolvedValue([{ status: 'revoked', selectionPending: false }]);
-    try { await rejectUnavailableGtm({ organizationId: 'qa-project', scopes: [] }, false); }
-    catch (error) { expect(error).toMatchObject({ details: { connection_recovery: { kind: 'reconnect' } } }); expect((error as { details: object }).details).not.toHaveProperty('apply_state'); }
+    const error: unknown = await rejectUnavailableGtm({ organizationId: 'qa-project', scopes: [] }, false).catch((reason: unknown) => reason);
+    expect(error).toMatchObject({ details: { connection_recovery: { kind: 'reconnect' } } });
+    expect((error as { details: object }).details).not.toHaveProperty('apply_state');
   });
 });

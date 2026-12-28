@@ -1,5 +1,6 @@
 import { cache } from 'react';
 import type { AuditFinding } from '@adport/core';
+import { usesAdAccountSlot } from '@/lib/connections/providers';
 import { db } from '@/lib/db';
 import { countPendingOperations } from '@/lib/repository';
 
@@ -17,7 +18,7 @@ export async function overviewAccounts(projectId: string) {
     where account.organization_id = ${projectId}
     group by account.provider order by account.provider
   `;
-  return { hasInventory: rows.length > 0, providers: rows.filter(row => row.usable).map(row => row.provider) };
+  return { hasInventory: rows.some(row => usesAdAccountSlot(row.provider)), providers: rows.filter(row => row.usable).map(row => row.provider) };
 }
 
 export async function firstOpenFinding(projectId: string) {

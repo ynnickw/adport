@@ -9,7 +9,7 @@ import { POST } from '@/app/api/connections/[provider]/route';
 
 const project = '11111111-1111-4111-8111-111111111111';
 const key = 'test-advertiser-key';
-const post = (body: unknown, origin = 'https://app.adport.test') => POST(new Request('https://app.adport.test/api/connections/openai', {
+const post = (body: unknown, origin = 'https://app.adport.test', host = origin) => POST(new Request(`${host}/api/connections/openai`, {
   method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify(body),
 }), { params: Promise.resolve({ provider: 'openai' }) });
 beforeEach(() => {
@@ -40,7 +40,9 @@ describe('OpenAI Advertiser connection', () => {
     expect(mocks.accounts).not.toHaveBeenCalled(); expect(mocks.stage).not.toHaveBeenCalled();
   });
   it('rejects cross-origin requests and malformed input without storing or echoing a key', async () => {
-    expect((await post({ organization_id: project, api_key: key }, 'https://untrusted.example')).status).toBe(403);
+    for (const host of ['https://app.adport.test', 'https://untrusted.example']) {
+      expect((await post({ organization_id: project, api_key: key }, 'https://untrusted.example', host)).status).toBe(403);
+    }
     const response = await post({ organization_id: project, api_key: key, unsupported: true });
     expect(response.status).toBe(400); expect(await response.text()).not.toContain(key);
     expect(mocks.stage).not.toHaveBeenCalled();

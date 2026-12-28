@@ -9,7 +9,7 @@ describe('plan limit responses', () => {
       currentPlan: 'Free',
       recommendedPlan: 'pro',
       message: 'This plan supports 2 active ad accounts. Disable another account first.',
-    }), 403);
+    }));
 
     expect(response.status).toBe(402);
     const body = await response.json();

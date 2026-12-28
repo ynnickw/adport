@@ -12,7 +12,7 @@ export function invitationTokens(hash: string, pending = false): { access_token:
   if (!hash) return undefined;
   const params = new URLSearchParams(hash.replace(/^#/, ''));
   const type = params.get('type');
-  if (params.get('error') || (type !== 'invite' && !(pending && type === 'magiclink'))) {
+  if (params.get('error') || (type !== 'invite' && !(pending && (type === 'magiclink' || type === 'signup')))) {
     throw new Error('This email link is invalid or expired. Sign in with a fresh email link to continue.');
   }
   const accessToken = params.get('access_token');
