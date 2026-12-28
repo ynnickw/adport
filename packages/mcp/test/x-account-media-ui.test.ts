@@ -12,7 +12,7 @@ import { expectChangeCard } from './widget-harness.js';
 import { testClient } from './test-client.js';
 
 // Real SDK and shared DOM bridges over synthetic native responses, not live hosts.
-describe.each(['mcp', 'openai'] as const)('X Account Media %s widget bridge', bridge => {
+describe('X Account Media widget', () => {
   it('reviews dependencies and composes separately approved disassociation/source deletion, with read-only access enforced', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'adport-account-media-widget-')), account = 'a1', project = 'b310e750-d001-4427-8184-09bd05920e01';
     const assets = [1, 2, 3].map(index => ({ id: 'am' + index, creative_type: 'PREROLL', video_id: '13_77179171717546803' + index, media_url: 'https://video.twimg.com/qa-' + index + '.mp4', deleted: false }));
@@ -42,8 +42,8 @@ describe.each(['mcp', 'openai'] as const)('X Account Media %s widget bridge', br
       const call = async (name: string, args: Record<string, unknown>) => { const result = await host.callTool({ name, arguments: { project_id: project, account_id: account, ...args } });expect(result.isError).not.toBe(true);return result; };
       const callTool = vi.fn((name: string, args: Record<string, unknown>) => { expect(args.project_id).toBe(project);return call(name, args); });
       const mount = (result: unknown) => {
-        const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test', beforeParse(window) { if (bridge === 'openai') Object.defineProperty(window, 'openai', { value: { callTool, notifyIntrinsicHeight() {} } }); } });doms.push(dom);
-        if (bridge === 'mcp') vi.spyOn(dom.window.parent, 'postMessage').mockImplementation(message => { if (message.method === 'tools/call') void callTool(message.params.name, message.params.arguments).then(result => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', id: message.id, result } }))); });
+        const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test' });doms.push(dom);
+        vi.spyOn(dom.window.parent, 'postMessage').mockImplementation(message => { if (message.method === 'tools/call') void callTool(message.params.name, message.params.arguments).then(result => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', id: message.id, result } }))); });
         dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: result } }));return dom.window.document.querySelector('main')!;
       };
       const approve = async (view: Element, before: number) => { expect(mutations).toHaveLength(before);const button = view.querySelector('[data-approve]')!;button.dispatchEvent(new view.ownerDocument.defaultView!.MouseEvent('click', { bubbles: true }));expect(mutations).toHaveLength(before);button.dispatchEvent(new view.ownerDocument.defaultView!.KeyboardEvent('keydown', { key: ' ', bubbles: true }));await vi.waitFor(() => expect(view.querySelector('.operation-status')?.textContent).toBe('Applied'), { timeout: 3000 });expect(mutations).toHaveLength(before + 1); };

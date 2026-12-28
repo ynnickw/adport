@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { setTimeout as delay } from 'node:timers/promises';
 import { createClient } from '@supabase/supabase-js';
 import { AdportError, DEFAULT_POLICY, PolicyEngine, hashOperation, type PendingOperation, type Policy, type WriteOperation, trackWriteRequest } from '@adport/core';
 import { createMockContext, MockProvider } from '../../../packages/core/test/fixtures/mock-provider.js';
@@ -158,13 +157,15 @@ describeDatabase('atomic project approval consumption', () => {
   });
 
   it('checks expiry after waiting for an existing row lock', async () => {
-    const value = pending(new Date(Date.now() + 1000).toISOString()); await store().put(value);
+    const value = pending(); await store().put(value);
+    // Expiry and the wait both use the database clock. It can differ from the clock of this process.
+    await db()`update public.pending_operations set expires_at = clock_timestamp() + interval '1 second' where id = ${value.id}`;
     let release!: () => void, locked!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; }), acquired = new Promise<void>(resolve => { locked = resolve; });
     const blocker = db().begin(async sql => { await sql`select id from public.pending_operations where id = ${value.id} for update`; locked(); await gate; });
     await acquired;
     const claim = store().consume(value.id, value.opHash);
-    try { await delay(Math.max(0, Date.parse(value.expiresAt) - Date.now()) + 100); }
+    try { await db()`select pg_sleep(1.1)`; }
     finally { release(); await blocker; }
     expect(await claim).toBe(false); expect(await store().get(value.id)).toBeDefined();
   });

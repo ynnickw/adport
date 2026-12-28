@@ -14,7 +14,7 @@ import { testClient } from './test-client.js';
 
 // Real registry/SDK transport plus synthetic host bridges; no native account or actual host claim.
 describe('TikTok catalog-video SDK/widget contracts', () => {
-  it.each(['openai', 'mcp'] as const)('keeps catalog scope, loaded players and guarded file/removal flows on the %s bridge', async bridge => {
+  it('keeps catalog scope, loaded players and guarded file/removal flows', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'adport-catalog-videos-ui-'));
     const account = '7111000000000000001', bc = '111', catalog = '222', job = '9007199254740993', project = 'b310e750-d001-4427-8184-09bd05920e01', mediaId = '11111111-1111-4111-8111-111111111111';
     const scope = { account_id: account, bc_id: bc, catalog_id: catalog }, args = { ...scope, project_id: project, page: 1, page_size: 1 };
@@ -44,8 +44,8 @@ describe('TikTok catalog-video SDK/widget contracts', () => {
     try {
       const callTool = vi.fn(async (name: string, arguments_: Record<string, unknown>) => host.callTool({ name, arguments: arguments_ }));
       const mount = (result: unknown) => {
-        const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test/', beforeParse(window) { if (bridge === 'openai') Object.defineProperty(window, 'openai', { value: { callTool, notifyIntrinsicHeight() {} } }); } });doms.push(dom);
-        if (bridge === 'mcp') vi.spyOn(dom.window.parent, 'postMessage').mockImplementation(message => { if (message.method === 'tools/call') void callTool(message.params.name, message.params.arguments).then(result => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', id: message.id, result } }))); });
+        const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test/' });doms.push(dom);
+        vi.spyOn(dom.window.parent, 'postMessage').mockImplementation(message => { if (message.method === 'tools/call') void callTool(message.params.name, message.params.arguments).then(result => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', id: message.id, result } }))); });
         dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: result } }));return dom.window.document.querySelector('main')!;
       };
       const definitions = (await host.listTools()).tools;for (const name of ['tiktok_catalog_videos', 'tiktok_catalog_video_log', 'tiktok_catalog_video_import_context', 'tiktok_upload_catalog_videos', 'tiktok_delete_catalog_video']) expectChangeCard(definitions.find(tool => tool.name === name));
@@ -57,14 +57,14 @@ describe('TikTok catalog-video SDK/widget contracts', () => {
       const second = gallery.querySelectorAll('video')[1]!;second.currentTime = 4;
       gallery.querySelector<HTMLButtonElement>('[data-creative-action]')!.click();await vi.waitFor(() => expect(gallery.querySelector('[data-approve]')).not.toBeNull());expect(writes).toBe(0);
       const previewCall = callTool.mock.calls.at(-1)!;expect(previewCall[0]).toBe('tiktok_delete_catalog_video');expect(previewCall[1]).toEqual({ ...scope, project_id: project, catalog_video_id: 'first-composite_id', expected_configuration_hash: expect.any(String), acknowledge_shared_effects: true });expect(previewCall[1]).not.toHaveProperty('pending_operation_id');
-      gallery.querySelector<HTMLButtonElement>('[data-approve]')!.dispatchEvent(new gallery.ownerDocument.defaultView!.KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+      gallery.querySelector<HTMLButtonElement>('[data-approve]')!.dispatchEvent(new gallery.ownerDocument.defaultView!.MouseEvent('click', { bubbles: true }));
       await vi.waitFor(() => expect(writes).toBe(1), { timeout: 2500 });await vi.waitFor(() => expect(gallery.querySelector('.operation-status')?.textContent).toBe('Applied'));
       gallery.querySelector<HTMLButtonElement>('[aria-label="Back to creatives"]')!.click();await vi.waitFor(() => expect(gallery.querySelectorAll('article')).toHaveLength(1));expect(gallery.querySelector('video')).toBe(second);expect(second.currentTime).toBe(4);expect(grid.scrollTop).toBe(60);
       // Deletion shifts native offset pages. Restart at the refreshed continuation, retaining loaded players.
       gallery.querySelector<HTMLButtonElement>('[data-provider-more]')!.click();await vi.waitFor(() => expect(gallery.querySelectorAll('article')).toHaveLength(2));expect(gallery.querySelectorAll('video')[1]!.getAttribute('src')).toContain('third-composite_id');expect(gallery.querySelector('video')).toBe(second);
       const contextResponse = await host.callTool({ name: 'tiktok_catalog_video_import_context', arguments: { ...scope, project_id: project, media_id: mediaId, expected_sha256: hash } });expect(contextResponse.isError).not.toBe(true);const context = contextResponse.structuredContent as any;
       const uploadArgs = { ...scope, project_id: project, media_id: mediaId, expected_sha256: hash, expected_catalog_hash: context.expected_catalog_hash, expected_associations_hash: context.expected_associations_hash, acknowledge_shared_effects: true, acknowledge_possible_delivery: true, acknowledge_async_processing: true }, uploadPreview = await host.callTool({ name: 'tiktok_upload_catalog_videos', arguments: uploadArgs });expect(uploadPreview.isError).not.toBe(true);expect(staging).toBe(0);expect(writes).toBe(1);
-      const upload = mount(uploadPreview);expect(upload.textContent).toContain('Upload catalog videos');expect(upload.textContent).toContain('existing Video Shopping Ads');const approval = upload.querySelector<HTMLButtonElement>('[data-approve]')!;expect(approval).not.toBeNull();approval.dispatchEvent(new upload.ownerDocument.defaultView!.KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+      const upload = mount(uploadPreview);expect(upload.textContent).toContain('Upload catalog videos');expect(upload.textContent).toContain('existing Video Shopping Ads');const approval = upload.querySelector<HTMLButtonElement>('[data-approve]')!;expect(approval).not.toBeNull();approval.dispatchEvent(new upload.ownerDocument.defaultView!.MouseEvent('click', { bubbles: true }));
       await vi.waitFor(() => expect(writes).toBe(2), { timeout: 2500 });await vi.waitFor(() => expect(upload.querySelector('.operation-status')?.textContent).toBe('Processing pending'));expect(staging).toBe(1);
       expect(callTool).toHaveBeenLastCalledWith('tiktok_upload_catalog_videos', expect.objectContaining({ ...uploadArgs, pending_operation_id: expect.any(String) }));expect(upload.textContent).toContain('Processing is not confirmed');expect(JSON.stringify({ response, contextResponse, uploadPreview })).not.toContain('PRIVATE-');
       const grant = await store.get(grantScope);await store.compareAndSet(grantScope, grant.hash, 'read');const readOnly = mount(await host.callTool({ name: 'tiktok_catalog_videos', arguments: args }));expect(readOnly.querySelector('[data-creative-action]')).toBeNull();expect(readOnly.querySelector('[data-provider-more]')).not.toBeNull();

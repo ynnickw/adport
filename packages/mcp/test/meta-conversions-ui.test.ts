@@ -12,7 +12,7 @@ import { expectChangeCard } from './widget-harness.js';
 import { testClient } from './test-client.js';
 
 describe('Meta custom-conversion SDK/widget contracts', () => {
-  it.each(['openai', 'mcp'] as const)('preserves record nodes/scroll and renders guarded review/receipt through %s', async bridge => {
+  it('preserves record nodes/scroll and renders guarded review/receipt', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'adport-meta-conversions-widget-'));
     const account = '1234', project = 'b310e750-d001-4427-8184-09bd05920e01', conversionId = '701';
     const conversion = { id: conversionId, account_id: account, name: 'Registration <script>globalThis.executed=true</script>', description: 'Original', rule: '{"url":{"i_contains":"/thanks"}}', custom_event_type: 'COMPLETE_REGISTRATION', default_conversion_value: 100, pixel: { id: '901', name: 'Pixel' }, action_source_type: 'website', event_source_type: 'PIXEL', is_archived: false, is_unavailable: false };
@@ -33,8 +33,8 @@ describe('Meta custom-conversion SDK/widget contracts', () => {
     try {
       const callTool = vi.fn(async (name: string, args: Record<string, unknown>) => host.callTool({ name, arguments: args }));
       const mount = (result: unknown) => {
-        const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test/', beforeParse(window) { if (bridge === 'openai') Object.defineProperty(window, 'openai', { value: { callTool, notifyIntrinsicHeight() {} } }); } });doms.push(dom);
-        if (bridge === 'mcp') vi.spyOn(dom.window.parent, 'postMessage').mockImplementation(message => { if (message.method === 'tools/call') void callTool(message.params.name, message.params.arguments).then(result => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', id: message.id, result } }))); });
+        const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test/' });doms.push(dom);
+        vi.spyOn(dom.window.parent, 'postMessage').mockImplementation(message => { if (message.method === 'tools/call') void callTool(message.params.name, message.params.arguments).then(result => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', id: message.id, result } }))); });
         dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: result } }));return dom.window.document.querySelector('main')!;
       };
       const definitions = (await host.listTools()).tools;

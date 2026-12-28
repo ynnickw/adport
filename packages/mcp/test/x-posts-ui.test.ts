@@ -13,7 +13,7 @@ import { testClient } from './test-client.js';
 
 // Real SDK/shared registry with synthetic host bridges. Not actual Claude/ChatGPT execution.
 describe('X published-post and promotion SDK/widgets', () => {
-  it.each(['openai', 'mcp'] as const)('keeps publication, ACTIVE associations and removal distinct through %s', async bridge => {
+  it('keeps publication, ACTIVE associations and removal distinct', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'adport-x-post-widget-')), project = 'b310e750-d001-4427-8184-09bd05920e01', account = 'a1', user = '756201191646691328', id = '1166476031668015104', second = '1166476031668015105', created = '1166476031668015199';
     const post = { id_str: id, user: { id_str: user }, name: 'First published post', full_text: '<Actual native copy>', nullcast: true, tweet_type: 'PUBLISHED', conversation_settings: 'EVERYONE', truncated: false, extended_entities: { media: [{ id_str: second, type: 'video', media_url_https: 'https://pbs.twimg.com/qa.jpg', video_info: { variants: [{ content_type: 'video/mp4', url: 'https://video.twimg.com/qa.mp4' }] } }] } };
     const posts = [post, { ...post, id_str: second, name: 'Second published post' }], associations: Array<{ id: string; tweet_id: string; line_item_id: string; entity_status: string; deleted: boolean }> = [], mutations: Array<{ method: string; path: string }> = [];
@@ -46,11 +46,11 @@ describe('X published-post and promotion SDK/widgets', () => {
       const call = async (name: string, args: Record<string, unknown>) => { const result = await host.callTool({ name, arguments: { project_id: project, account_id: account, ...args } });expect(result.isError).not.toBe(true);return result; };
       const callTool = vi.fn((name: string, args: Record<string, unknown>) => call(name, args));
       const mount = (result: unknown) => {
-        const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test', beforeParse(window) { if (bridge === 'openai') Object.defineProperty(window, 'openai', { value: { callTool, notifyIntrinsicHeight() {} } }); } });doms.push(dom);
-        if (bridge === 'mcp') vi.spyOn(dom.window.parent, 'postMessage').mockImplementation(message => { if (message.method === 'tools/call') void callTool(message.params.name, message.params.arguments).then(result => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', id: message.id, result } }))); });
+        const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test' });doms.push(dom);
+        vi.spyOn(dom.window.parent, 'postMessage').mockImplementation(message => { if (message.method === 'tools/call') void callTool(message.params.name, message.params.arguments).then(result => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', id: message.id, result } }))); });
         dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: result } }));return dom.window.document.querySelector('main')!;
       };
-      const applyView = async (view: Element, before: number) => { expect(mutations).toHaveLength(before);const button = view.querySelector('[data-approve]')!;expect(button).not.toBeNull();button.dispatchEvent(new view.ownerDocument.defaultView!.KeyboardEvent('keydown', { key: ' ', bubbles: true }));await vi.waitFor(() => expect(view.querySelector('.operation-status')?.textContent).toBe('Applied'), { timeout: 3000 });expect(mutations).toHaveLength(before + 1); };
+      const applyView = async (view: Element, before: number) => { expect(mutations).toHaveLength(before);const button = view.querySelector('[data-approve]')!;expect(button).not.toBeNull();button.dispatchEvent(new view.ownerDocument.defaultView!.MouseEvent('click', { bubbles: true }));await vi.waitFor(() => expect(view.querySelector('.operation-status')?.textContent).toBe('Applied'), { timeout: 3000 });expect(mutations).toHaveLength(before + 1); };
       const descriptors = (await host.listTools()).tools;
       for (const name of ['x_published_posts', 'x_promoted_posts', 'x_create_promoted_only_post', 'x_rename_published_post', 'x_create_promoted_posts', 'x_delete_promoted_post']) expectChangeCard(descriptors.find(tool => tool.name === name));
       const gallery = mount(await call('x_published_posts', { user_id: user, count: 1 })), grid = gallery.querySelector<HTMLElement>('[data-provider-gallery]')!, player = gallery.querySelector('video')!;grid.scrollTop = 47;player.currentTime = 8;

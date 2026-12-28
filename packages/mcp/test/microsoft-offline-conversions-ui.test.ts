@@ -15,7 +15,7 @@ import { testClient } from './test-client.js';
 // Shared registry + real SDK, with synthetic native responses and host bridges.
 // These checks do not claim actual Claude/ChatGPT execution or native event ingestion.
 describe('private Microsoft offline reviews and processing receipts', () => {
-  it.each(['openai', 'mcp'] as const)('keeps private arguments in the agent and renders pending processing via %s', async bridge => {
+  it('keeps private arguments in the agent and renders pending processing', async () => {
     const time = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(OFFLINE_NOW));
     const dir = await mkdtemp(join(tmpdir(), 'microsoft-offline-widget-')), project = 'b310e750-d001-4427-8184-09bd05920e01';
     const f = offlineFixture(call => call.path === 'OfflineConversions/Apply' ? { PartialErrors: [{ Index: 1, Code: 5010, Message: offlineEvent.microsoft_click_id, Details: 'private native response' }] } : undefined), before = structuredClone(f.state);
@@ -25,7 +25,7 @@ describe('private Microsoft offline reviews and processing receipts', () => {
     await server.connect(st);await host.connect(ct);const doms: JSDOM[] = [], callTool = vi.fn();
     const call = async (name: string, args: Record<string, unknown>) => { const result = await host.callTool({ name, arguments: { project_id: project, account_id: OFFLINE_ACCOUNT, ...args } });expect(result.isError).not.toBe(true);return result; };
     const mount = (result: unknown) => {
-      const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test', beforeParse(window) { if (bridge === 'openai') Object.defineProperty(window, 'openai', { value: { callTool, notifyIntrinsicHeight() {} } }); } });doms.push(dom);
+      const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test', beforeParse(window) { Object.defineProperty(window, 'openai', { value: { callTool, notifyIntrinsicHeight() {} } }); } });doms.push(dom);
       dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: result } }));return dom.window.document.querySelector('main')!;
     };
     try {

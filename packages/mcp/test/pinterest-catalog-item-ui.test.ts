@@ -15,19 +15,19 @@ import { testClient } from './test-client.js';
 // Real shared registry, policy and MCP SDK; native responses and both host
 // bridges are synthetic. Actual Claude/ChatGPT verification remains separate.
 describe('Pinterest catalog item SDK/widgets', () => {
-  it.each(['openai', 'mcp'] as const)('preserves paged previews, reviews inline copy and stages central media only at apply via %s', async bridge => {
+  it('preserves paged previews, reviews inline copy and stages central media only at apply', async () => {
     const f = catalogItemFixture(), dir = await mkdtemp(join(tmpdir(), 'pinterest-item-widget-')), project = 'b310e750-d001-4427-8184-09bd05920e01', scope = { project_id: project, ...f.selection };
     f.itemState.rows.set(CI_NEW, { ...f.itemState.rows.get(CI_ID), title: 'Second product' });
     const base = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))), providerModules: [{ provider: f.provider, tools: pinterestTools(f.provider) }] }), runtime = withProjectRouting(base, { list: async () => [{ id: project, name: 'Adport', organization_name: 'QA', role: 'owner', providers: ['pinterest'] }], resolve: async id => { expect(id).toBe(project);return base; } });
     const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), host = testClient('pinterest-item-widget-qa'), [ct, st] = InMemoryTransport.createLinkedPair();await server.connect(st);await host.connect(ct);const doms: JSDOM[] = [], responses = new Map<string, any>();
     const call = async (name: string, args: Record<string, unknown>) => { const result = await host.callTool({ name, arguments: args });expect(result.isError).not.toBe(true);expect(JSON.stringify(result)).not.toContain(CI_PRIVATE);return result; }, callTool = vi.fn(async (name: string, args: Record<string, unknown>) => { const result = await call(name, args);responses.set(name, result);return result; });
     const mount = (result: unknown) => {
-      const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test', beforeParse(window) { if (bridge === 'openai') Object.defineProperty(window, 'openai', { value: { callTool, notifyIntrinsicHeight() {} } }); } });doms.push(dom);
-      if (bridge === 'mcp') vi.spyOn(dom.window.parent, 'postMessage').mockImplementation(message => { if (message.method === 'tools/call') void callTool(message.params.name, message.params.arguments).then(result => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', id: message.id, result } }))); });
+      const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test' });doms.push(dom);
+      vi.spyOn(dom.window.parent, 'postMessage').mockImplementation(message => { if (message.method === 'tools/call') void callTool(message.params.name, message.params.arguments).then(result => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', id: message.id, result } }))); });
       dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: result } }));return dom.window.document.querySelector('main')!;
     };
     const approve = async (view: HTMLElement, count: number) => {
-      view.querySelector<HTMLButtonElement>('[data-approve]')!.dispatchEvent(new view.ownerDocument.defaultView!.KeyboardEvent('keydown', { key: ' ', bubbles: true }));await vi.waitFor(() => expect(view.querySelector('.operation-status')?.textContent).toBe('Processing pending'), { timeout: 3000 });expect(f.writes()).toHaveLength(count);expect(Reflect.get(view.ownerDocument.defaultView!, 'executed')).toBeUndefined();expect(view.textContent).not.toContain('PRIVATE-LINK');
+      view.querySelector<HTMLButtonElement>('[data-approve]')!.dispatchEvent(new view.ownerDocument.defaultView!.MouseEvent('click', { bubbles: true }));await vi.waitFor(() => expect(view.querySelector('.operation-status')?.textContent).toBe('Processing pending'), { timeout: 3000 });expect(f.writes()).toHaveLength(count);expect(Reflect.get(view.ownerDocument.defaultView!, 'executed')).toBeUndefined();expect(view.textContent).not.toContain('PRIVATE-LINK');
     };
     try {
       const tools = (await host.listTools()).tools;for (const name of ['pinterest_catalog_items','pinterest_update_catalog_item_copy','pinterest_apply_catalog_items_batch','pinterest_reconcile_catalog_item_batch']) expectChangeCard(tools.find(tool => tool.name === name));

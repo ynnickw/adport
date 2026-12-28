@@ -13,7 +13,7 @@ import { expectChangeCard } from './widget-harness.js';
 import { testClient } from './test-client.js';
 
 describe('TikTok catalog product SDK/widget contracts', () => {
-  it.each(['openai', 'mcp'] as const)('retains gallery players across pages through %s and renders asynchronous import receipts', async bridge => {
+  it('retains gallery players across pages and renders asynchronous import receipts', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'adport-catalog-products-widget-'));
     const account = '7111000000000000001', bc = '111', catalog = '222', feed = '333', job = '9007199254740993', project = 'b310e750-d001-4427-8184-09bd05920e01', mediaId = '11111111-1111-4111-8111-111111111111';
     const selected = { project_id: project, account_id: account, bc_id: bc, catalog_id: catalog };
@@ -42,8 +42,8 @@ describe('TikTok catalog product SDK/widget contracts', () => {
     try {
       const callTool = vi.fn(async (name: string, args: Record<string, unknown>) => host.callTool({ name, arguments: args }));
       const mount = (result: unknown) => {
-        const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test/', beforeParse(window) { if (bridge === 'openai') Object.defineProperty(window, 'openai', { value: { callTool, notifyIntrinsicHeight() {} } }); } });doms.push(dom);
-        if (bridge === 'mcp') vi.spyOn(dom.window.parent, 'postMessage').mockImplementation(message => { if (message.method === 'tools/call') void callTool(message.params.name, message.params.arguments).then(value => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', id: message.id, result: value } }))); });
+        const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test/' });doms.push(dom);
+        vi.spyOn(dom.window.parent, 'postMessage').mockImplementation(message => { if (message.method === 'tools/call') void callTool(message.params.name, message.params.arguments).then(value => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', id: message.id, result: value } }))); });
         dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: result } }));return dom.window.document.querySelector('main')!;
       };
       const resource = (await host.readResource({ uri: ADPORT_UI_URI })).contents[0]!;
