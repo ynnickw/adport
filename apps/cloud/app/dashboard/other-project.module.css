@@ -1,0 +1,15 @@
+.prompt {
+  max-width: 26rem;
+  margin: clamp(1.25rem, 8vh, 5rem) auto 0;
+  padding: clamp(1rem, 5vw, 2rem);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.prompt > :global(.workspace-logo) { margin: 0 auto 1rem; }
+.prompt :global(.page-head) { justify-content: center; margin-bottom: 1.25rem; }
+.prompt :global(.page-title) { justify-content: center; }
+.prompt h1 { margin: 0; font-size: 1.5rem; }
+.prompt > p { margin: 0 0 1.25rem; color: var(--ink-soft); text-wrap: balance; }
+.prompt :global(.button) { min-height: 2.75rem; white-space: normal; }
+.prompt form + .stay { margin-top: .625rem; }
