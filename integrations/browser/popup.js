@@ -1,4 +1,5 @@
-import { report, digest } from "./report.mjs";
+import { report } from "../shared/report.mjs";
+import { digest } from "./digest.mjs";
 const local = (globalThis.browser ?? chrome).storage.local;
 const el = (s) => document.querySelector(s);
 let revision = 0;

@@ -28,6 +28,7 @@ jobs:
         with:
           node-version: 24
       - run: pnpm check
+      - run: pnpm check:integrations
 
   dco:
     name: DCO
@@ -102,7 +103,6 @@ jobs:
           version: 3.4.0
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:cloud-integration --restore-drill --capacity
-
 
   cloud-container:
     name: Cloud container smoke

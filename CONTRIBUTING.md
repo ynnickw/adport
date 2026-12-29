@@ -55,6 +55,7 @@ pnpm check       # repository hygiene, docs, manifests, website, tooling tests
 pnpm build
 pnpm test
 pnpm typecheck
+pnpm check:integrations  # standalone adapters, see integrations/README.md
 pnpm check:packages  # pack every public package and smoke-test an isolated install
 ```
 

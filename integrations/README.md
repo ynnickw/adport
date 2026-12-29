@@ -1,43 +1,24 @@
 # Adport integrations
 
+| Where you work | What you can do |
+| --- | --- |
+| [Chrome, Edge and Firefox](browser/) | Check today's spend and ROAS in the Campaign Guard popup. |
+| [Raycast](raycast/) | Run **Check Ad Spend** from the launcher. |
+| [Discord](discord/) | Post yesterday's results to a private channel. |
+| [Supabase](supabase/) | Sync daily account reports with an Edge Function or Node scheduler. |
+| [Zapier](zapier/) | Test the native report action privately or connect through MCP. |
+| [n8n and Activepieces](#n8n-and-activepieces) | Schedule reports in a workflow. |
+| [Kiro](kiro/POWER.md) | Import the `kiro` folder as a custom Power and complete OAuth. |
+
+For other assistants, see the [plugin directory](../plugins/).
+
 These adapters read advertising data through [Adport](https://adport.dev).
-Use a separate project key with only `tools:read` for each installation.
+For key-based connections, use a separate project key with only `tools:read` for each installation.
 Keys inherit the project's account selection. Check that selection before
 sharing data with a channel or external service. Never paste keys into chat.
 Report summaries keep currencies separate. N/A means unavailable.
 Review links open the signed-in [approvals page](https://app.adport.dev/dashboard/approvals).
 Verify the project and preview before approving or declining there.
-
-## Browser and Raycast
-
-Run `cd browser && node package.mjs` with Node 22+ and zip. Extract chromium.zip
-and select Load unpacked in Chrome or Edge developer mode. For a temporary
-Firefox installation select firefox.zip in about:debugging. Open Campaign Guard
-and enter the project key. The popup uses local extension storage, which is
-not an encrypted vault. Remove clears the key. No tabs or page contents are read.
-Only the key and report parameters go to app.adport.dev. No analytics.
-[Privacy](https://adport.dev/privacy) · [Support](https://adport.dev/support)
-
-In raycast, install dependencies with npm install and run npm run dev.
-Set the password preference and use Check Ad Spend. For store submission,
-verify that npx ray profile matches the author in package.json, then run
-npx ray lint and npx ray publish.
-
-## Zapier and Kiro
-
-The [native Zapier integration](zapier/README.md) provides a read-only report
-action for private testing before publication.
-
-For MCP, add a Schedule trigger and an [MCP Client](https://help.zapier.com/hc/en-us/articles/38777069364109-Connect-remote-MCP-servers-to-Zapier-using-MCP-Client)
-action. Connect https://app.adport.dev/mcp over Streamable HTTP with OAuth.
-Grant read access for one project. Choose report and supply the arguments in
-[zapier/report.json](zapier/report.json). Test the action. Enable Parse Content
-if needed. Stop the Zap if summary.complete is false or warnings is nonempty.
-Loop over structuredContent.summary.groups and map currency, metrics.spend
-and metrics.roas to your private destination. Review its audience before enabling.
-
-In Kiro, import the kiro directory as a custom Power and complete OAuth.
-For Hermes see [the plugin guide](../plugins/hermes/README.md).
 
 ## n8n and Activepieces
 
@@ -53,62 +34,22 @@ in a dedicated repository. Use that repository for changes and releases.
 
 ### Activepieces
 
-Install [@adport/piece-adport](https://www.npmjs.com/package/@adport/piece-adport)
+See the [piece source](activepieces/). Install [@adport/piece-adport](https://www.npmjs.com/package/@adport/piece-adport)
 from **Settings → My Pieces → Install Piece** on an instance supporting
 custom pieces. Choose **Get ad performance**, connect a read-only key and
 select a reporting period. Check that `summary.complete` is true before you
 use the totals. `errors` names platforms that could not be read.
 
-To test from source, run `npm install` and `npm run build` in activepieces,
-then run `node --test test.mjs` from integrations with Node 22.18 or later.
-
 ## Daily Discord digest
 
-Install your bot in a private server with View Channel, Send Messages and Embed Links in
-one authorized channel. Set DISCORD_CHANNEL_ID, DISCORD_BOT_TOKEN and
-ADPORT_API_KEY in a scheduler secret store. Schedule node integrations/discord/daily.mjs
-once per day after provider reporting settles. Each invocation posts once,
-including on reruns. The digest contains yesterday's spend, ROAS, conversions and conversion value by currency and a
-link to review changes. It names platforms that could not be read. If no
-platform returns data, the job fails without a post. No message content intent or incoming commands needed.
-
-For a container scheduler, build from the integrations directory. The smoke
-test uses synthetic inputs with networking disabled and sends no messages.
-
-```sh
-docker build -f discord/Dockerfile -t adport-discord:local .
-docker run --rm --network none --read-only \
-  -v "$PWD/discord/smoke.mjs:/app/discord/smoke.mjs:ro" \
-  adport-discord:local node discord/smoke.mjs
-```
-
-Schedule the image's default command only for an authorized destination.
-Inject the three variables at runtime. The image runs as an unprivileged
-user and exits after one digest. Disable automatic retries if duplicate
-messages are unacceptable.
+Follow the [bot and container setup](discord/). Each scheduled run posts once, including retries.
 
 ## Sync daily account metrics to Supabase
 
-Run the [native Supabase Edge Function](supabase/README.md) or use the Node scheduler below. Choose one scheduler per source.
+Choose the [Edge Function](supabase/) or the [Node scheduler](supabase/README.md#node-scheduler). Run only one per source.
 
-Use a dedicated hosted Supabase project. Run [setup.sql](supabase/setup.sql)
-once in its SQL editor. The table has row-level security and no client policies.
-Keep SUPABASE_SERVICE_ROLE_KEY (legacy service role JWT with broad project
-access) on the server. Set SUPABASE_URL, ADPORT_API_KEY and ADPORT_SOURCE
-(a unique stable label per Adport project). Schedule
-`node integrations/supabase/sync.mjs` daily. Each run writes the last three
-dates that have ended in every time zone and replaces rows that already exist.
-Late conversions and a missed run are therefore corrected. Warnings or partial
-results abort the sync.
-The stored account report includes identifiers and names. Restrict access
-and set retention to fit your data policy.
+## Development
 
-Inspect recent totals in the SQL editor.
+Run `pnpm check:integrations` from the repository root with Node.js 24, npm, `zip` and `unzip`. It reinstalls locked dependencies in Activepieces, Raycast and Zapier, builds the piece and extension, validates Zapier, packages both browser archives and runs tests with synthetic data. No account credentials are needed.
 
-```sql
-select source, day, g->>'currency' as currency,
-       g->'metrics'->>'spend' as spend, g->'metrics'->>'roas' as roas
-from public.adport_daily
-cross join lateral jsonb_array_elements(report->'summary'->'groups') g
-order by day desc limit 30;
-```
+Keep independently distributed packages self-contained. The browser, Discord and Supabase share [the report client](shared/report.mjs). Run the [Discord container smoke test](discord/) when its build context changes.

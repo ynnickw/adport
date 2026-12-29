@@ -1,5 +1,5 @@
 **
-!browser/
-!browser/report.mjs
+!shared/
+!shared/report.mjs
 !discord/
 !discord/daily.mjs
