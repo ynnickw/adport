@@ -97,8 +97,6 @@
   .setup-first-question > div { min-width: 0; }
   .setup-draft { justify-content: center; }
   .setup-connect .assistant-code:not(.is-command) { grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .5rem; }
-  .setup-connect .assistant-code:not(.is-command) > span { grid-column: 1; }
-  .setup-connect .assistant-code:not(.is-command) .button { grid-area: 1 / 2 / 3; }
 }
 @media (max-width: 600px) {
   .setup-layout { padding-top: .5rem; gap: .55rem; }
@@ -129,9 +127,6 @@
   .setup-progress li:not(:last-child)::after { content: none; }
   .setup-assistant-tabs [role="tab"] { gap: .35rem; padding-inline: .4rem; }
   .setup-flow-actions .button { padding-inline: .6rem; }
-  .setup-connect .assistant-code:not(.is-command) > span { grid-area: 1 / 1; }
-  .setup-connect .assistant-code:not(.is-command) pre { grid-column: 1 / -1; }
-  .setup-connect .assistant-code:not(.is-command) .button { grid-area: 1 / 2; }
   .setup-connect-body { padding: .75rem; }
   .first-answer-topics { gap: .125rem; }
   .first-answer-topics button { padding-inline: .3rem; font-size: .75rem; }

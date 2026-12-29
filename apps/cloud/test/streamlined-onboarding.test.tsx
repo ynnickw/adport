@@ -30,7 +30,7 @@ const savedGoogleAccount = {
   organizationActiveCount: 1,
 };
 
-beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal('fetch', vi.fn(async () => Response.json({ updated: true }))); });
+beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(url.includes('/summary') ? { rows: [] } : { updated: true }))); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 it('starts with platforms and lets owners edit names without leaving setup', async () => {
@@ -79,9 +79,10 @@ it.each(['first_project', 'new_project'] as const)('connects another platform di
 
   const heading = await screen.findByRole('heading', { name: 'Connect a platform' });
   await waitFor(() => expect(document.activeElement).toBe(heading));
-  expect(vi.mocked(fetch)).toHaveBeenCalledOnce();
-  expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe('/api/onboarding');
-  expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body))).toEqual({ organizationId: 'project', currentStep: 'connect', selectedAgent: 'chatgpt', setupKind });
+  expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(fetch).mock.calls[0]?.[0]).toContain('/api/dashboard/summary?organization_id=project');
+  expect(vi.mocked(fetch).mock.calls[1]?.[0]).toBe('/api/onboarding');
+  expect(JSON.parse(String(vi.mocked(fetch).mock.calls[1]?.[1]?.body))).toEqual({ organizationId: 'project', currentStep: 'connect', selectedAgent: 'chatgpt', setupKind });
   expect(window.location.pathname + window.location.search).toBe('/onboarding?return_to=%2Fdashboard%2Fagents&resume=1&step=connect');
   expect(within(screen.getByRole('listitem', { name: 'Google Ads' })).getByText('Connected')).toBeTruthy();
   const nextProvider = new URL(screen.getByRole('link', { name: 'Connect Apple Ads' }).getAttribute('href')!, props.baseUrl);
@@ -97,18 +98,16 @@ it('names the route back to platforms after accounts are imported without enabli
   expect(await screen.findByRole('link', { name: 'Connect Apple Ads' })).toBeTruthy();
 });
 
-it('keeps the current step after a save error and resumes the assistant step on success', async () => {
+it('keeps the account step after a save error and retries without losing progress', async () => {
   vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'Could not save setup' }, { status: 503 }));
-  render(<OnboardingFlow {...props} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Connect assistant first' }));
+  render(<OnboardingFlow {...props} {...savedGoogleAccount} initialStep="accounts" />);
+  const next = screen.getByRole('button', { name: 'Continue to assistant' });
+  fireEvent.click(next);
   await screen.findByRole('alert');
-  expect(screen.getByRole('heading', { name: 'Connect a platform' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Connect assistant first' }));
+  expect(screen.getByRole('heading', { name: 'Enable account access' })).toBeTruthy();
+  fireEvent.click(next);
   expect(await screen.findByRole('heading', { name: 'Connect your assistant' })).toBeTruthy();
-  const progress = screen.getByRole('list', { name: 'Project setup progress' });
-  expect(progress.querySelector('[aria-current="step"]')?.textContent).toContain('Assistant');
-  expect(window.location.pathname + window.location.search).toBe('/onboarding?return_to=%2Fdashboard%2Fagents&step=agent');
-  expect(screen.getByRole('button', { name: 'Skip assistant setup' })).toHaveProperty('disabled', false);
+  expect(window.location.search).toContain('step=agent');
   expect(router.replace).not.toHaveBeenCalled();
 });
 
@@ -136,4 +135,36 @@ it('can continue with an existing connection before a test read', async () => {
 it('links the setup checklist to the assistant step', () => {
   render(<SetupChecklist userId="user" projectId="project" projectName="Northstar" />);
   expect(screen.getByRole('link', { name: 'Connect assistant' }).getAttribute('href')).toContain('step=agent');
+});
+
+it('keeps the first step focused on platform selection', () => {
+  render(<OnboardingFlow {...props} />);
+  expect(screen.queryByText('Example data')).toBeNull();
+  expect(screen.queryByText('Connect assistant first')).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('offers a longer period for an empty first report and separates currencies', async () => {
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ rows: [] })).mockResolvedValueOnce(Response.json({
+    rows: [{ currency: 'EUR' }, { currency: 'USD' }],
+    summary: { complete: true, groups: ['EUR', 'USD'].map(currency => ({ key: currency, currency, accounts: [], metrics: { spend: 100, clicks: 20, conversions: 0 } })) },
+  }));
+  render(<OnboardingFlow {...props} {...savedGoogleAccount} accountsEnabled />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Try 30 days' }));
+  expect(await screen.findByText('EUR')).toBeTruthy();
+  expect(screen.getByText('USD')).toBeTruthy();
+  expect(vi.mocked(fetch).mock.calls[1]?.[0]).toContain('last_30_days');
+  expect(screen.queryByText('Example data')).toBeNull();
+});
+
+it('does not request an advertising report for analytics-only access', () => {
+  render(<OnboardingFlow {...props} {...savedGoogleAccount} accountsEnabled connectedProvider="ga4"
+    connections={[{ ...savedGoogleAccount.connections[0]!, provider: 'ga4' }]}
+    accounts={[{ ...savedGoogleAccount.accounts[0]!, provider: 'ga4' }]} />);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('sends members to personal assistant setup without reopening admin onboarding', () => {
+  render(<SetupChecklist userId="member" projectId="project" projectName="Northstar" member />);
+  expect(screen.getByRole('link', { name: 'Connect my assistant' }).getAttribute('href')).toBe('/dashboard/agents');
 });

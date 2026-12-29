@@ -80,7 +80,7 @@ export function AssistantConnect({ organizationId, briefQuestion, baseUrl, proje
     return () => { controller.abort(); window.clearInterval(interval); window.removeEventListener('focus', focus); document.removeEventListener('visibilitychange', focus); };
   }, [organizationId, agent, onStatusChange]);
 
-  const manualInstruction = selected.id === 'chatgpt' ? 'In Plugins, add a custom MCP server named Adport. Paste the URL and choose OAuth.'
+  const manualInstruction = selected.id === 'chatgpt' ? 'In Plugins, add Adport as a custom MCP server using this URL and OAuth.'
     : selected.id === 'claude' ? 'In Customize → Connectors, add a custom connector named Adport and paste the URL.'
     : selected.id === 'mcp' ? 'Add a remote MCP server named Adport using Streamable HTTP and OAuth.'
     : selected.id === 'claude-code' ? 'Run the command, then open Claude Code and use /mcp to sign in.'
@@ -90,9 +90,11 @@ export function AssistantConnect({ organizationId, briefQuestion, baseUrl, proje
     : status.authorized || status.existingConnection?.coversProject ? 'Connected' : error ? 'Status unavailable'
     : status.existingConnection ? 'Connected in another project' : checked ? 'Waiting for sign-in' : 'Checking connection…';
 
+  const guide = <a className="setup-connect-help" href={listing === CLAUDE_PLUGIN_URL ? 'https://support.claude.com/en/articles/13837440-use-plugins-in-claude' : selected.docsUrl} target="_blank" rel="noreferrer">Connection guide <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a>;
+
   return <section className="setup-connect" aria-label="Connect an AI assistant">
     <div className="setup-assistant-picker-block">
-      <p className="assistant-section-label" id={`${id}-choice`}>Choose your assistant</p>
+      <p className="sr-only" id={`${id}-choice`}>Choose your assistant</p>
       <div className="setup-assistant-tabs" role="tablist" aria-labelledby={`${id}-choice`} onKeyDown={navigateTabs}>
         {AGENT_SETUPS.map(setup => <Button key={setup.id} id={`${id}-tab-${setup.id}`} type="button" role="tab" aria-selected={selected.id === setup.id} aria-controls={`${id}-panel`} tabIndex={selected.id === setup.id ? 0 : -1} onClick={() => selectAssistant(setup.id)}><AgentIdentityLogo name={setup.name} /><span>{setup.id === 'mcp' ? 'Other MCP client' : setup.name}</span></Button>)}
       </div>
@@ -101,23 +103,29 @@ export function AssistantConnect({ organizationId, briefQuestion, baseUrl, proje
       {!status.authorized ? <div className="setup-connect-instructions">
         {status.existingConnection ? <p className="assistant-existing-connection"><strong>{status.existingConnection.clientName} is already connected</strong>
           {status.existingConnection.coversProject ? ' for this project.' : ' in another project. Include this project when you authorize to use it here.'}</p> : null}
-        <h3>Connect {label}</h3>
-        <p>{listing ? `Add Adport in ${selected.name}, then sign in and choose which workspaces to share.` : manualInstruction}</p>
-        {listing ? <a className="button" href={listing} target="_blank" rel="noreferrer">Connect to {selected.name} <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a>
-          : selected.id === 'cursor' ? <a className="button" href={cursorInstallUrl(baseUrl)}>Add to Cursor <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a>
-          : <><div className={terminal ? 'assistant-code is-command' : 'assistant-code'}><span>{terminal ? 'Terminal' : 'Server URL'}</span><pre><code>{command}</code></pre><CopyButton key={selected.id} value={command} label={terminal ? 'Copy command' : 'Copy URL'} /></div>
-            {selected.open ? <a className="button" href={selected.open.href} target="_blank" rel="noreferrer">{selected.open.label} <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a> : null}</>}
+        <h3 className="sr-only">Connect {label}</h3>
+        {!listing ? <p>{manualInstruction}</p> : null}
+        {!listing && selected.id !== 'cursor' ? <div className={terminal ? 'assistant-code is-command' : 'assistant-code'}>
+          <pre><code>{command}</code></pre>
+          <CopyButton key={selected.id} value={command} label={terminal ? 'Copy command' : 'Copy URL'} />
+        </div> : null}
+        <div className="assistant-actions">
+          {listing ? <a className="button" href={listing} target="_blank" rel="noreferrer">Connect to {selected.name} <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a>
+            : selected.id === 'cursor' ? <a className="button" href={cursorInstallUrl(baseUrl)}>Add to Cursor <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a>
+            : selected.open ? <a className="button" href={selected.open.href} target="_blank" rel="noreferrer">{selected.open.label} <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a> : null}
+          {guide}
+        </div>
         {!listing && selected.id === 'codex' ? <div className="assistant-login-fallback"><p>Sign-in didn’t open? Run <code>codex mcp login adport</code>.</p><CopyButton value="codex mcp login adport" label="Copy sign-in command" /></div> : null}
-        {!listing ? <p className="inline-note">Authorize <strong>{projectName}</strong> or its organization.{selected.id === 'mcp' ? <> Your admin can provide an API key for clients that require one.</> : null}</p> : null}
+        {selected.id === 'mcp' ? <p>Your admin can provide an API key if required.</p> : null}
       </div> : status.hasAccounts ? <AssistantPrompt projectId={organizationId} briefQuestion={briefQuestion} projectName={projectName} verified={status.verified} providers={status.providers} /> : <div className="setup-connect-instructions">
         <h3>Enable account access</h3>
         <p>{canManageAccounts ? 'Enable an account whenever you’re ready to give your assistant data to work with.' : 'Ask a project owner or admin to enable an account for this project.'}</p>
         {canManageAccounts ? accountAction ?? <Link className="button secondary" href="/dashboard/accounts">Add accounts</Link> : null}
       </div>}
       {error ? <Notice tone="error">{error}</Notice> : null}
-      <div className="setup-connect-footer">
+      <div className={status.authorized ? "setup-connect-footer" : "sr-only"}>
         <span className={`status ${status.verified ? 'success' : 'neutral'}`} role="status">{statusLabel}</span>
-        <a className="setup-connect-help" href={listing === CLAUDE_PLUGIN_URL ? 'https://support.claude.com/en/articles/13837440-use-plugins-in-claude' : selected.docsUrl} target="_blank" rel="noreferrer">Connection guide <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a>
+        {status.authorized ? guide : null}
       </div>
     </div>
   </section>;

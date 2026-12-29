@@ -2,6 +2,7 @@
 
 import type { BriefView } from '@adport/core';
 import { DraftDialog, firstQuestion, useDraft } from '../dashboard/brief/brief-draft';
+import { FirstReport } from './first-report';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -140,7 +141,7 @@ export function OnboardingFlow({ brief, canEditBrief, userId, organizationId, pr
       <div className="setup-flow">
         <div className="onboarding-title">
           <h1 ref={heading} tabIndex={-1}>{selectingAccounts && pendingSelection ? <span className="provider-logo" aria-hidden="true"><ProviderLogo name={pendingSelection.provider} /></span> : null}{title}</h1>
-          {step === 'connect' ? <p>Choose a platform to see the last 7 days. Connecting won’t change your campaigns. Analytics sources use no ad-account slots.</p>
+          {step === 'connect' ? <p>You’ll choose which accounts to share. Connecting won’t change your campaigns.</p>
             : step === 'accounts' && !selectingAccounts ? <p>Choose what your assistant can access in this project.</p> : null}
         </div>
         {error ? <Notice tone="error">{error}</Notice> : null}
@@ -148,9 +149,8 @@ export function OnboardingFlow({ brief, canEditBrief, userId, organizationId, pr
         <div className="setup-flow-content">
           {step === 'connect' ? <>
             <FunnelStep interaction={{ event: 'provider_chooser_opened', surface: 'onboarding' }} />
-            {eligibleProviders.length > 5 || !accountStepAvailable ? <ListToolbar
-              filters={!accountStepAvailable ? <Button type="button" className="button secondary small" disabled={busy} pending={action === 'next'} pendingLabel="Continuing…" onClick={() => void advance('agent')}>Connect assistant first</Button> : null}>
-              {eligibleProviders.length > 5 ? <SearchField aria-label="Find a platform" placeholder="Find a platform…" value={query} onChange={event => setQuery(event.target.value)} /> : null}
+            {eligibleProviders.length > 5 ? <ListToolbar>
+              <SearchField aria-label="Find a platform" placeholder="Find a platform…" value={query} onChange={event => setQuery(event.target.value)} />
             </ListToolbar> : null}
             {query.trim() && !matchingProviders.length ? <section className="card"><Empty title={unavailable ? 'Platform unavailable' : 'No matching platforms'} copy={unavailable ? 'New connections are unavailable for this project. Contact support for help.' : 'Try another platform name.'}><Button type="button" className="button secondary small" onClick={() => setQuery('')}>Clear search</Button></Empty></section> :
               <ProviderConnections variant="onboarding" organizationId={organizationId} projectName={projectName} canManage connections={connections} oauthProviders={matchingProviders} returnTo={onboardingPath} />}
@@ -158,11 +158,14 @@ export function OnboardingFlow({ brief, canEditBrief, userId, organizationId, pr
           {step === 'accounts' ? pendingSelection ? <ProviderAccountPicker organizationId={organizationId} selectionId={pendingSelection.id} provider={pendingSelection.provider} accounts={pendingSelection.accounts} key={pendingSelection.id} draft={pendingSelection.draft} initialPageIds={pendingSelection.initialPageIds} pages={pendingSelection.pages} initialSelectedIds={selectionInventory.map(account => account.accountId)} initialEnabledIds={selectionInventory.filter(account => account.enabled).map(account => account.accountId)} maxActiveAccounts={maxActiveAccounts} organizationActiveCount={organizationActiveCount} backHref={onboardingPath + '&step=connect'} nextPath={onboardingPath} showProgress={false} /> : <>
             <PendingAccountSelections connections={connections} canManage setupReturnTo={returnTo} setupResume={resuming} />
             {providerFilter ? <Button type="button" className="link-button" onClick={() => setProviderFilter(undefined)}>View all platforms’ accounts</Button> : null}
-            {accounts.length || providerFilter ? <AccountAccessManager key={organizationId} organizationId={organizationId} accounts={accountRows} canManage maxActiveAccounts={maxActiveAccounts} providerFilter={providerFilter} organizationActiveCount={organizationActiveCount} setupReturnTo={returnTo} /> : !hasPendingSelection ? <div className="card"><Empty title="No accounts added yet" copy="Go back to connect a platform, or connect your assistant now and add data later." /></div> : null}
+            {accounts.length || providerFilter ? <AccountAccessManager key={organizationId} organizationId={organizationId} accounts={accountRows} canManage maxActiveAccounts={maxActiveAccounts} providerFilter={providerFilter} organizationActiveCount={organizationActiveCount} setupReturnTo={returnTo} /> : !hasPendingSelection ? <div className="card"><Empty title="No accounts added yet" copy="Connect a platform to add accounts." /></div> : null}
           </> : null}
           {step === 'agent' ? <>
+            {accountRows.some(row => row.enabled && row.connectionStatus === 'connected' && !row.accountSelectionId && usesAdAccountSlot(row.provider))
+              ? <FirstReport key={organizationId} organizationId={organizationId} />
+              : null}
             <AssistantConnect organizationId={organizationId} briefQuestion={brief?.configured ? firstQuestion(brief) : undefined} baseUrl={baseUrl} projectName={projectName} initialAgent={agent} initialStatus={assistantStatus} listings={listings} onSelectionChange={setAgent} onStatusChange={setAssistantStatus} canManageAccounts
-              accountAction={<Button type="button" className="link-button" disabled={busy} onClick={() => void advance(accountStepAvailable ? 'accounts' : 'connect', {}, 'back')}>Enable an account</Button>} />
+              accountAction={<Button type="button" className="link-button" disabled={busy} onClick={() => void advance(accountStepAvailable ? 'accounts' : 'connect', {}, 'back')}>{accountStepAvailable ? 'Enable an account' : 'Connect a platform'}</Button>} />
             {brief && hasEnabledAccounts && canEditBrief && (!brief.configured || resumeDraft.draft) ? <div className="setup-draft">
               <Button type="button" className="link-button" onClick={() => setDraftOpen(true)}>{resumeDraft.draft ? 'Resume draft' : 'Generate my brief'}</Button>
               <span className="cell-sub">Optional</span>
