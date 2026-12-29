@@ -1,3 +1,4 @@
+import { SlackReports } from './slack';
 import { dashboardPage } from '../load';
 import { PiArrowRight } from 'react-icons/pi';
 import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
@@ -13,7 +14,7 @@ export const metadata = { title: 'Developer' };
 
 export default dashboardPage('/dashboard/developer', metadata.title, DeveloperPage);
 
-async function DeveloperPage() {
+async function DeveloperPage({ searchParams }: { searchParams?: Promise<Record<string, unknown>> } = {}) {
   const tenant = await requireDashboardTenant();
   if (!canAdminister(tenant)) return <main className="page">
     <DashboardPageHeader title="Developer" />
@@ -26,6 +27,7 @@ async function DeveloperPage() {
       action={<Link className="link-button settings-link" href="/dashboard/agents">AI assistants <PiArrowRight aria-hidden="true" /></Link>} />
     <ApiKeyManager key={tenant.organizationId} organizationId={tenant.organizationId} suggestedProviders={providers[tenant.organizationId] ?? []}
       catalogCounts={hostedToolCatalogCounts([tenant.organizationId])} />
+    <SlackReports project={tenant.organizationId} status={(await searchParams)?.slack} />
     <DeveloperReference baseUrl={env().ADPORT_CLOUD_BASE_URL.replace(/\/$/, '')} />
   </main>;
 }

@@ -5,6 +5,7 @@
 | [Chrome, Edge and Firefox](browser/) | Check today's spend and ROAS in the Campaign Guard popup. |
 | [Raycast](raycast/) | Run **Check Ad Spend** from the launcher. |
 | [Discord](discord/) | Get private setup help with `/adport` or schedule a daily digest with your own bot. |
+| [Slack pilot](slack/) | Send a daily report to a selected channel or ask for a private summary with `/adport`. Requires a configured Slack app. |
 | [Supabase](supabase/) | Sync daily account reports with an Edge Function or Node scheduler. |
 | [Zapier](automation/zapier/) | Test the native report action privately or connect through MCP. |
 | [n8n and Activepieces](#n8n-and-activepieces) | Schedule reports in a workflow. |
