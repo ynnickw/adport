@@ -33,8 +33,13 @@ globalThis.fetch = async (url, options) => {
   );
   assert.equal(options.headers.Authorization, "Bot fake-bot-token");
   assert.deepEqual(body.allowed_mentions, { parse: [] });
-  assert.match(body.content, /Partial report. Could not read meta/);
-  assert.match(body.content, /EUR 10.00 spent +· +ROAS N\/A/);
+  assert.equal(body.content, undefined);
+  const [embed] = body.embeds;
+  assert.equal(embed.color, 0xe59521);
+  assert.match(embed.description, /Partial report. Could not read meta/);
+  assert.equal(embed.fields[0].name, "EUR");
+  assert.ok(embed.fields[0].value.includes("**10.00** spent"));
+  assert.ok(embed.fields[0].value.includes("ROAS **N/A**"));
   assert.doesNotMatch(options.body, /private-|fake-/);
   assert.equal(
     body.components[0].components[0].url,

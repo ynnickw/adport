@@ -64,11 +64,11 @@ then run `node --test test.mjs` from integrations with Node 22.18 or later.
 
 ## Daily Discord digest
 
-Install your bot in a private server with View Channel and Send Messages in
+Install your bot in a private server with View Channel, Send Messages and Embed Links in
 one authorized channel. Set DISCORD_CHANNEL_ID, DISCORD_BOT_TOKEN and
 ADPORT_API_KEY in a scheduler secret store. Schedule node integrations/discord/daily.mjs
 once per day after provider reporting settles. Each invocation posts once,
-including on reruns. The digest contains yesterday's currency totals and a
+including on reruns. The digest contains yesterday's spend, ROAS, conversions and conversion value by currency and a
 link to review changes. It names platforms that could not be read. If no
 platform returns data, the job fails without a post. No message content intent or incoming commands needed.
 

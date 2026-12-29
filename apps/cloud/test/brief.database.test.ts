@@ -17,6 +17,7 @@ import { addNote, leaveBudgetEmails, projectRules, readBrief, saveBrief, saveRul
 import { closeDbForTests, db } from '@/lib/db';
 import { createTestUser, deleteTestUsers, describeDatabase } from './fixtures/supabase';
 import { env, resetEnvForTests } from '@/lib/env';
+import { sendDueEmails } from '@/lib/monitoring/outbox';
 import { runMonitoring } from '@/lib/monitoring/run';
 import { createProject, saveOrganizationMember } from '@/lib/organizations/workspaces';
 import { saveToolSelection } from '@/lib/assistants/tool-catalog';
@@ -366,7 +367,8 @@ describeDatabase('project brief', () => {
     expect(await budget()).toMatchObject({ status: 'over_pace', spent: 700 });
     await scheduleBudgetCheck(project); await refreshBudgets(project);
     vi.useRealTimers();
-    await runMonitoring(20_000);
+    // Drain only the queued warnings. A new budget check would use today's date instead of the fixture month.
+    await sendDueEmails(Date.now() + 20_000);
     expect(sent.map(mail => mail.to[0]).sort()).toEqual([emails[0], emails[1]].sort());
     expect(sent[0]!.subject).toBe('Heading over budget: Google Ads, December 2026');
     expect(sent[0]!.text).toContain('€700.00 of €1,000.00 spent');
@@ -452,7 +454,7 @@ describeDatabase('project brief', () => {
     vi.useRealTimers();
     // Left after the email was queued, so it must not be sent any more.
     await leaveBudgetEmails(project, users[1]!);
-    await runMonitoring(20_000);
+    await sendDueEmails(Date.now() + 20_000);
     expect(sent.map(mail => [mail.to[0], mail.subject]).sort()).toEqual([emails[0], emails[2]].map(email => [email, 'Over budget: Google Ads, December 2026']).sort());
     const link = sent.find(mail => mail.to[0] === emails[2])!.text.match(/Stop budget emails: (\S+)/)![1]!;
     expect(await (await unsubscribePage(new Request(link))).text()).toContain('Stop emails for monthly budgets?');
