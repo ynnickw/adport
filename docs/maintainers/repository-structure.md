@@ -21,10 +21,16 @@ packages/
   {provider}/                one advertising-platform adapter per workspace
   cli/                       terminal adapter over the shared registry
   mcp/                       stdio adapter and embedded MCP views
-plugins/adport/               Claude directory plugin
-plugins/adport-codex/         Codex plugin with the shared Adport guidance
+integrations/                clients of the reporting API and MCP server
+  assistants/                assistant packages and setup guides
+  automation/                Activepieces and Zapier
+  browser/ raycast/ discord/ user-facing reporting tools
+  shared/                    report client for browser, Discord and Supabase
+  supabase/                  optional report export into a user-owned project
 supabase/                    local database configuration and migration history
 scripts/
+  cloud/                     operational checks and disposable test environments
+  email/                     authentication template generation
   repository/                source-tree and contributor checks
   release/                   package release tooling and tests
   connectors/                review-catalog comparison and tests
@@ -39,6 +45,12 @@ artifacts/                   ignored generated screenshots and icon exports
 User-facing cross-provider guides remain at the top of `docs/`: provider connections, reporting semantics, write safety and creative media. Provider-specific guides, including campaign setup, live in `docs/providers/`. `docs/README.md` is the navigation entry point. Maintainer-only instructions belong under `docs/maintainers/`; dated observations belong in the relevant archive rather than current setup guides.
 
 In `apps/cloud`, put new modules in the domain folder that owns them and new controls in the matching `components/` folder. Modules that read the database, secrets or provider credentials import `server-only`. When a domain needs both a client-safe module and a server-only one with the same name, the server half takes a `.server.ts` suffix, for example `lib/organizations/member-profiles.ts` and `member-profiles.server.ts`.
+
+## Integration boundaries
+
+Add platform API adapters to `packages/`. Put clients of the hosted reporting API in [integrations](../../integrations/) and assistant packages in [assistants](../../integrations/assistants/). The Claude Directory and Cursor depend on `plugins/adport/`, the only exception. Keep private business analysis, research, launch plans and marketing materials outside the published tree. The root `supabase/` directory owns the Cloud database. The independent export in `integrations/supabase/` has its own schema and deployment instructions.
+
+Only `apps/*` and `packages/*` are pnpm workspaces. Keep npm lockfiles with independently installed integrations and run `pnpm check:integrations` when changing them. Preserve discovery paths for `.cursor-plugin/`, `plugin.json`, `mcp.json`, `gemini-extension.json` and `server.json` at the repository root.
 
 ## What belongs in Git
 

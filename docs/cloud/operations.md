@@ -22,21 +22,6 @@ Apply `20261228150000_account_read_health.sql` before deploying this build. Chec
 
 Opening Connections checks enabled resources with four workers, at most 16 resources per provider and a shared 20-second deadline. Larger sets rotate hourly. A partial check cannot verify the entire grant. Single-account MCP reports and supported source reads also record observations after the response. Only the most recent check and successful read are retained per account. Anonymous samples and multi-account reports cannot establish account health. The overview highlights rejected sign-ins for 24 hours, subject to a newer check or reconnect. This does not send mail, start another schedule or change access.
 
-## Cost allocation
-
-Pipe a JSON object with one period and currency into `node scripts/cloud/unit-costs.mjs`. Use invoice totals and matching usage for that period. The total-spend ratios are separate views of the same spend. Do not add them. Supply allocated costs for the remaining ratios and label those results as estimates. Omit unverified inputs. Missing values and zero denominators produce null.
-
-| Spend | Matching volume |
-| --- | --- |
-| totalSpend | activeOrganizations, enabledAdAccounts |
-| mcpSpend | mcpRequests |
-| reportSpend | reports |
-| providerSpend | providerRequests, run once per provider |
-| storageSpend | gibMonths |
-| processingSpend | processedAssets |
-
-A log sample cannot establish total requests. Use time-weighted stored bytes for GiB-months. Report deliveries may include multiple recipients per report.
-
 ## Isolated capacity and recovery
 
 From a clean checkout with no environment files, run `pnpm test:cloud-integration --capacity --restore-drill`. This creates a uniquely named local stack on separate ports. Never point the runner at a linked or shared database. It builds the cloud server, runs integration tests, then uses ten synthetic projects, mocked provider reads and actual policy previews. Discovery uses loopback HTTP with a restricted reporting catalog. Dashboard reads exercise the account repository. Report and preview timings exclude HTTP. Each load level is one burst. Latency includes a small database round trip. The query time includes both queuing and execution. A separate five-second run per client limit exercises 32 concurrent workers through the local Supavisor transaction pool with four and ten client sockets. Queue time measures the wait to reserve a client. Transaction latency includes that wait. The test checks transaction-local state on every iteration. Repeat against representative workloads before changing pool limits. The production pooler, internet latency and real provider quotas are outside this test.

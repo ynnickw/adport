@@ -1,4 +1,4 @@
-import { report } from "../browser/report.mjs";
+import { report } from "../shared/report.mjs";
 const { ADPORT_API_KEY, DISCORD_BOT_TOKEN, DISCORD_CHANNEL_ID } = process.env;
 if (!DISCORD_BOT_TOKEN || !/^\d{16,20}$/.test(DISCORD_CHANNEL_ID))
   throw Error("Configure a Discord bot token and channel ID.");

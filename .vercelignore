@@ -2,6 +2,7 @@
 .git/
 .vercel/
 private/
+integrations/
 .codex/
 .local-test/
 .pnpm-store/

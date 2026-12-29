@@ -37,6 +37,30 @@ $job$);
 select source, day, synced_at from public.adport_daily order by day desc limit 3;
 ```
 
+## Node scheduler
+
+Use a dedicated hosted Supabase project. Run [setup.sql](setup.sql)
+once in its SQL editor. The table has row-level security and no client policies.
+Keep SUPABASE_SERVICE_ROLE_KEY (legacy service role JWT with broad project
+access) on the server. Set SUPABASE_URL, ADPORT_API_KEY and ADPORT_SOURCE
+(a unique stable label per Adport project). Schedule
+`node integrations/supabase/sync.mjs` daily. Each run writes the last three
+dates that have ended in every time zone and replaces rows that already exist.
+Late conversions and a missed run are therefore corrected. Warnings or partial
+results abort the sync.
+The stored account report includes identifiers and names. Restrict access
+and set retention to fit your data policy.
+
+Inspect recent totals in the SQL editor.
+
+```sql
+select source, day, g->>'currency' as currency,
+       g->'metrics'->>'spend' as spend, g->'metrics'->>'roas' as roas
+from public.adport_daily
+cross join lateral jsonb_array_elements(report->'summary'->'groups') g
+order by day desc limit 30;
+```
+
 ## Local verification
 
-From `integrations`, run `node --test supabase/edge.test.mjs`. The tests use synthetic reports and no live credentials. The [Node scheduler](../README.md#sync-daily-account-metrics-to-supabase) uses the same sync implementation.
+From `integrations`, run `node --test supabase/edge.test.mjs`. The tests use synthetic reports and no live credentials. The [Node scheduler](#node-scheduler) uses the same sync implementation.

@@ -15,6 +15,7 @@
     "check:public-tree": "node scripts/repository/check-public-tree.mjs",
     "clean": "turbo run clean && rm -rf node_modules/.cache",
     "check": "pnpm check:public-tree && pnpm check:boundaries && pnpm check:docs && pnpm check:release && pnpm check:email && pnpm test:tooling",
+    "check:integrations": "node integrations/check.mjs",
     "check:email": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/email/build-auth-templates.mjs --check",
     "check:docs": "node scripts/repository/check-docs.mjs",
     "check:release": "node scripts/release/check-release.mjs",

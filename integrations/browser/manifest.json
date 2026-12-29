@@ -6,6 +6,6 @@
   "homepage_url": "https://adport.dev",
   "permissions": ["storage"],
   "host_permissions": ["https://app.adport.dev/*"],
-  "action": { "default_popup": "popup.html" },
-  "icons": { "128": "icon.png" }
+  "action": { "default_popup": "browser/popup.html" },
+  "icons": { "128": "browser/icon.png" }
 }

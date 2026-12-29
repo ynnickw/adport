@@ -15,6 +15,16 @@ account report, then returns the dates, completeness, warning count and grouped
 metrics. Account names and IDs are omitted from the action output. Only share
 the resulting totals with authorized recipients.
 
+## Alternative MCP workflow
+
+Add a Schedule trigger and an [MCP Client](https://help.zapier.com/hc/en-us/articles/38777069364109-Connect-remote-MCP-servers-to-Zapier-using-MCP-Client)
+action. Connect https://app.adport.dev/mcp over Streamable HTTP with OAuth.
+Grant read access for one project. Choose report and supply the arguments in
+[report.json](report.json). Test the action. Enable Parse Content
+if needed. Stop the Zap if summary.complete is false or warnings is nonempty.
+Loop over structuredContent.summary.groups and map currency, metrics.spend
+and metrics.roas to your private destination. Review its audience before enabling.
+
 ## Publisher workflow
 
 In this directory run `npm ci`, `npm test`, `npm run validate` and

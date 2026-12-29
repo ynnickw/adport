@@ -55,7 +55,8 @@ Platform offerings and authorization requirements vary. See the [provider guide]
 - [Hosted provider onboarding](providers/cloud-onboarding.md) and [remote MCP lifecycle](providers/mcp-http.md)
 - [Account selection](cloud/account-selection.md) and [Meta Page selection](cloud/meta-page-selection.md)
 - [Organizations and projects](cloud/organizations-and-projects.md)
-- [Cloud pricing](https://adport.dev/pricing) and [agent plugin](../plugins/adport/README.md)
+- [Cloud pricing](https://adport.dev/pricing)
+- [Assistant plugins](../integrations/assistants/README.md) and [reporting integrations](../integrations/README.md)
 
 ## Contribute and maintain
 

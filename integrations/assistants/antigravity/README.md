@@ -5,7 +5,7 @@ Review ad performance, audit campaign settings and preview changes with the acco
 ## Connect
 
 1. Sign in at [Adport Cloud](https://app.adport.dev) and enable the advertising accounts you want to use with agents.
-2. From a checkout of this repository, run `agy plugin install ./plugins/antigravity` and open a fresh session.
+2. From a checkout of this repository, run `agy plugin install ./integrations/assistants/antigravity` and open a fresh session.
 3. Authorize the hosted server in your browser. Adport uses OAuth with dynamic registration. Keep provider secrets out of prompts and plugin files.
 4. Ask "List my connected ad accounts" or "Compare spend for the last two full weeks." If the list is empty, check your active workspace and account access.
 

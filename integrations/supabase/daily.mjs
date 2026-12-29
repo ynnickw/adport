@@ -1,4 +1,4 @@
-import { report } from "../browser/report.mjs";
+import { report } from "../shared/report.mjs";
 export async function syncDaily({
   ADPORT_API_KEY,
   ADPORT_SOURCE,
