@@ -21,13 +21,14 @@ packages/
   {provider}/                one advertising-platform adapter per workspace
   cli/                       terminal adapter over the shared registry
   mcp/                       stdio adapter and embedded MCP views
-plugins/                     installable assistant plugins, one folder per host
-integrations/                reporting tools, workflow adapters and Kiro Power
+integrations/                clients of the reporting API and MCP server
+  assistants/                assistant packages and setup guides
+  automation/                Activepieces and Zapier
+  browser/ raycast/ discord/ user-facing reporting tools
   shared/                    report client for browser, Discord and Supabase
   supabase/                  optional report export into a user-owned project
 supabase/                    local database configuration and migration history
 scripts/
-  analytics/                 retention analysis and tests
   cloud/                     operational checks and disposable test environments
   email/                     authentication template generation
   repository/                source-tree and contributor checks
@@ -47,7 +48,7 @@ In `apps/cloud`, put new modules in the domain folder that owns them and new con
 
 ## Integration boundaries
 
-Add platform API adapters to `packages/`. Put clients of the hosted reporting API in [integrations](../../integrations/) and installable assistant plugins in [plugins](../../plugins/). The root `supabase/` directory owns the Cloud database. The independent export in `integrations/supabase/` has its own schema and deployment instructions.
+Add platform API adapters to `packages/`. Put clients of the hosted reporting API in [integrations](../../integrations/) and assistant packages in [assistants](../../integrations/assistants/). The Claude Directory and Cursor depend on `plugins/adport/`, the only exception. Keep private business analysis, research, launch plans and marketing materials outside the published tree. The root `supabase/` directory owns the Cloud database. The independent export in `integrations/supabase/` has its own schema and deployment instructions.
 
 Only `apps/*` and `packages/*` are pnpm workspaces. Keep npm lockfiles with independently installed integrations and run `pnpm check:integrations` when changing them. Preserve discovery paths for `.cursor-plugin/`, `plugin.json`, `mcp.json`, `gemini-extension.json` and `server.json` at the repository root.
 

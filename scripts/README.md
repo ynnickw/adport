@@ -4,7 +4,6 @@ Run commands from the repository root. Prefer the stable pnpm entry points; inte
 
 | Directory | Responsibility | Entry points |
 | --- | --- | --- |
-| `analytics/` | Retention analysis of a consented JSON export | `node scripts/analytics/retention.mjs < export.json` |
 | `cloud/` | Disposable integration tests and service operations | `pnpm test:cloud-integration` |
 | `email/` | Authentication email templates | `pnpm check:email` |
 | `repository/` | Public-tree hygiene, Markdown links, DCO checks | `pnpm check:public-tree`, `pnpm check:docs` |

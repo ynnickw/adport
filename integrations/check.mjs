@@ -2,12 +2,12 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
 const root = import.meta.dirname;
-for (const adapter of ["activepieces", "raycast", "zapier"]) {
+for (const adapter of ["automation/activepieces", "raycast", "automation/zapier"]) {
   const cwd = join(root, adapter);
   const npm = (...args) =>
     execFileSync("npm", args, { cwd, stdio: "inherit", shell: process.platform === "win32" });
   npm("ci", "--ignore-scripts", "--no-audit", "--no-fund");
-  if (adapter === "zapier") {
+  if (adapter === "automation/zapier") {
     npm("test");
     npm("run", "validate");
   } else {

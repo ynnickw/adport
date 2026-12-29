@@ -11,9 +11,9 @@ updates:
         update-types: [minor, patch]
   - package-ecosystem: npm
     directories:
-      - /integrations/activepieces
+      - /integrations/automation/activepieces
       - /integrations/raycast
-      - /integrations/zapier
+      - /integrations/automation/zapier
     schedule:
       interval: weekly
     open-pull-requests-limit: 3

@@ -2,7 +2,7 @@ import { report } from "./shared/report.mjs";
 import { digest } from "./browser/digest.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { adport } from "./activepieces/dist/index.js";
+import { adport } from "./automation/activepieces/dist/index.js";
 import { spendToday } from "./raycast/src/report.ts";
 const data = {
   summary: {

@@ -6,11 +6,9 @@
 | [Raycast](raycast/) | Run **Check Ad Spend** from the launcher. |
 | [Discord](discord/) | Post yesterday's results to a private channel. |
 | [Supabase](supabase/) | Sync daily account reports with an Edge Function or Node scheduler. |
-| [Zapier](zapier/) | Test the native report action privately or connect through MCP. |
+| [Zapier](automation/zapier/) | Test the native report action privately or connect through MCP. |
 | [n8n and Activepieces](#n8n-and-activepieces) | Schedule reports in a workflow. |
-| [Kiro](kiro/POWER.md) | Import the `kiro` folder as a custom Power and complete OAuth. |
-
-For other assistants, see the [plugin directory](../plugins/).
+| [Assistants](assistants/) | Connect Claude, Codex, Antigravity, Hermes or Kiro. |
 
 These adapters read advertising data through [Adport](https://adport.dev).
 For key-based connections, use a separate project key with only `tools:read` for each installation.
@@ -34,7 +32,7 @@ in a dedicated repository. Use that repository for changes and releases.
 
 ### Activepieces
 
-See the [piece source](activepieces/). Install [@adport/piece-adport](https://www.npmjs.com/package/@adport/piece-adport)
+See the [piece source](automation/activepieces/). Install [@adport/piece-adport](https://www.npmjs.com/package/@adport/piece-adport)
 from **Settings → My Pieces → Install Piece** on an instance supporting
 custom pieces. Choose **Get ad performance**, connect a read-only key and
 select a reporting period. Check that `summary.complete` is true before you
@@ -47,6 +45,17 @@ Follow the [bot and container setup](discord/). Each scheduled run posts once, i
 ## Sync daily account metrics to Supabase
 
 Choose the [Edge Function](supabase/) or the [Node scheduler](supabase/README.md#node-scheduler). Run only one per source.
+
+## Self-hosting
+
+The [local CLI and stdio MCP server](../docs/self-hosting.md) run with your own provider credentials. For HTTP clients, [deploy the dashboard](../docs/cloud/self-managed.md) and create credentials on that installation. A project key belongs to the server that issued it.
+
+| Client | Using your own Adport server |
+| --- | --- |
+| Claude, Codex, Antigravity, Kiro, Cursor and Gemini | The supplied configurations use Cloud OAuth. For clients with custom remote MCP support, configure your own HTTPS `/mcp` endpoint and authorize there. |
+| Discord and Supabase | Both schedulers call the hosted [report client](shared/report.mjs). A custom build must point it at your instance and update the Discord approval link. Hosting the scheduler yourself leaves its API destination unchanged. |
+| Browser and Raycast | Both target Cloud, including approval links. A browser fork also needs matching host permissions and disclosure text. |
+| Activepieces, Zapier and Hermes | The distributed adapters target Cloud. A self-hosted workflow can instead send an authenticated POST to `/api/v1/tools/report` on its own installation using the [example request](automation/zapier/report.json). |
 
 ## Development
 
