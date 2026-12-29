@@ -89,6 +89,8 @@ messages are unacceptable.
 
 ## Sync daily account metrics to Supabase
 
+Run the [native Supabase Edge Function](supabase/README.md) or use the Node scheduler below. Choose one scheduler per source.
+
 Use a dedicated hosted Supabase project. Run [setup.sql](supabase/setup.sql)
 once in its SQL editor. The table has row-level security and no client policies.
 Keep SUPABASE_SERVICE_ROLE_KEY (legacy service role JWT with broad project
