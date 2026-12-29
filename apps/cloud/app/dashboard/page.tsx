@@ -36,14 +36,16 @@ async function OverviewPage({ searchParams }: { searchParams?: Promise<Record<st
   const hasAccounts = accounts.providers.some(usesAdAccountSlot);
   const selectionPending = connections.some(connection => connection.status === 'connected' && usesAdAccountSlot(connection.provider) && connection.accountSelectionId);
   const canManage = ['owner', 'admin'].includes(tenant.role);
+  const resume = canManage && tenant.onboardingSkippedAt && !tenant.onboardingCompletedAt;
+  const platformPath = resume ? '/onboarding?resume=1&step=connect' : '/dashboard/connections';
   if (connections.length === 0) return (
     <main className="page overview-page">
       <DashboardPageHeader title="Overview" />
       <div className="card">
         <Empty
-          title="Connect your first platform"
-          copy={canManage ? 'Bring your ad accounts into this project to see campaign performance and use them with your AI assistant.' : 'A project owner or admin needs to connect the first ad platform.'}
-          href={canManage ? '/dashboard/connections' : undefined}
+          title={canManage ? 'See campaign performance' : 'No platforms connected'}
+          copy={canManage ? 'Connect an ad account to see your last 7 days.' : 'Ask an admin to connect a platform.'}
+          href={canManage ? platformPath : undefined}
           action={canManage ? 'Connect a platform' : undefined}
         />
       </div>
@@ -51,10 +53,10 @@ async function OverviewPage({ searchParams }: { searchParams?: Promise<Record<st
   );
   const memberCopy = 'Ask a project owner or admin to make accounts available.';
   const setup = !connections.some(connection => usesAdAccountSlot(connection.provider))
-    ? { title: 'Connect an ad platform', copy: 'Add your ad accounts to see campaign performance here.', memberCopy: 'Ask a project owner or admin to connect an ad platform.', href: '/dashboard/connections', action: 'Connect a platform' }
+    ? { title: 'Connect an ad platform', copy: 'Add your ad accounts to see campaign performance here.', memberCopy: 'Ask a project owner or admin to connect an ad platform.', href: platformPath, action: 'Connect a platform' }
     : accounts.hasInventory
-      ? { title: 'Enable account access to get started', copy: 'Your platforms are connected. Choose which accounts Adport can use.', memberCopy, href: '/dashboard/accounts', action: 'Open accounts' }
-      : { title: 'Choose your ad accounts', copy: 'The connection is ready. Add the accounts you want to use in this project.', memberCopy, href: '/dashboard/connections', action: 'Choose accounts' };
+      ? { title: 'Enable account access to get started', copy: 'Your platforms are connected. Choose which accounts Adport can use.', memberCopy, href: resume ? '/onboarding?resume=1&step=accounts' : '/dashboard/accounts', action: 'Open accounts' }
+      : { title: 'Choose your ad accounts', copy: 'The connection is ready. Add the accounts you want to use in this project.', memberCopy, href: platformPath, action: 'Choose accounts' };
   const nextSteps = <>
     {pending || broken.length ? (
       <section className="attention" aria-label="Needs your attention">
@@ -77,9 +79,10 @@ async function OverviewPage({ searchParams }: { searchParams?: Promise<Record<st
     <PendingAccountSelections connections={connections} canManage={canManage} />
     {!hasAccounts && !selectionPending ? <section className="setup-next-step row-link">
       <div><strong>{setup.title}</strong><p>{canManage ? setup.copy : setup.memberCopy}</p></div>
-      <RowAction className="button secondary small" href={setup.href}>{setup.action}</RowAction>
+      {canManage ? <RowAction className="button secondary small" href={setup.href}>{setup.action}</RowAction>
+        : null}
     </section> : null}
-    {hasAccounts ? <Suspense fallback={null}><AssistantSummary tenant={tenant} providers={accounts.providers} canManage={canManage} /></Suspense> : null}
+    {accounts.providers.length > 0 ? <Suspense fallback={null}><AssistantSummary tenant={tenant} providers={accounts.providers} canManage={canManage} /></Suspense> : null}
     <Suspense fallback={null}><FindingSummary projectId={tenant.organizationId} /></Suspense>
   </>;
   return (
@@ -105,15 +108,15 @@ function RowAction({ children, ...props }: { href: string; className: string; ch
 async function AssistantSummary({ tenant, providers, canManage }: { tenant: DashboardTenant; providers: string[]; canManage: boolean }) {
   const assistantStatus = await withinReadDeadline(getAssistantConnectionStatus({ ...tenant, scopes: [] }, undefined, providers), 5_000)
     .catch(() => undefined);
-  return <>
-    {canManage && tenant.onboardingStep !== 'complete' && assistantStatus && !assistantStatus.authorized ? <SetupChecklist key={`${tenant.userId}:${tenant.organizationId}`} userId={tenant.userId} projectId={tenant.organizationId} projectName={tenant.organizationName} /> : null}
-    {assistantStatus?.authorized ? <AskAssistant projectId={tenant.organizationId} userId={tenant.userId} projectName={tenant.organizationName} clientName={assistantStatus.clientName}
-      providers={assistantStatus.providers} verified={assistantStatus.verified} lastRead={assistantStatus.lastReadAt && formatRelative(assistantStatus.lastReadAt)} />
-    : (!canManage || tenant.onboardingStep === 'complete' || !assistantStatus) ? <section className="setup-next-step row-link">
-      <strong>{assistantStatus ? 'Ask your assistant about campaign performance' : 'Assistant status unavailable'}</strong>
-      <RowAction className="button secondary small" href="/dashboard/agents">{assistantStatus ? 'Connect assistant' : 'Check connection'}</RowAction>
-    </section> : null}
-  </>;
+  if (!assistantStatus) return <section className="setup-next-step row-link">
+    <strong>Assistant status unavailable</strong>
+    <RowAction className="button secondary small" href="/dashboard/agents">Check connection</RowAction>
+  </section>;
+  if (!assistantStatus.authorized) return <SetupChecklist key={`${tenant.userId}:${tenant.organizationId}`}
+    userId={tenant.userId} projectId={tenant.organizationId} projectName={tenant.organizationName}
+    member={!canManage} resume={canManage && tenant.onboardingStep !== 'complete'} />;
+  return <AskAssistant projectId={tenant.organizationId} userId={tenant.userId} projectName={tenant.organizationName} clientName={assistantStatus.clientName}
+    providers={assistantStatus.providers} verified={assistantStatus.verified} lastRead={assistantStatus.lastReadAt && formatRelative(assistantStatus.lastReadAt)} />;
 }
 
 async function FindingSummary({ projectId }: { projectId: string }) {

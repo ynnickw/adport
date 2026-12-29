@@ -2,9 +2,9 @@ import { renderToReadableStream } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import OverviewPage from '@/app/dashboard/page';
 
-const mocks = vi.hoisted(() => ({ connections: vi.fn(), rows: vi.fn() }));
+const mocks = vi.hoisted(() => ({ skipped: false, connections: vi.fn(), rows: vi.fn() }));
 vi.mock('@/lib/auth/dashboard-tenant', () => ({ requireDashboardTenant: async () => ({
-  role: 'owner', organizationId: 'project', userId: 'owner', organizationName: 'Northstar',
+  onboardingSkippedAt: mocks.skipped ? new Date() : null, role: 'owner', organizationId: 'project', userId: 'owner', organizationName: 'Northstar',
 }) }));
 vi.mock('@/app/dashboard/live-data', () => ({ LiveData: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock('@/lib/assistants/assistant-connection', () => ({
@@ -48,4 +48,12 @@ it.each([
   const step = html.slice(html.indexOf(title)).split('</section>')[0];
   expect(html).toContain(title);
   expect(step).toContain(`href="${href}"`);
+});
+
+it('resumes skipped onboarding at account selection for imported accounts', async () => {
+  mocks.skipped = true;
+  try {
+    const html = await renderOverview('google', { provider: 'google', usable: false });
+    expect(html).toContain('/onboarding?resume=1&amp;step=accounts');
+  } finally { mocks.skipped = false; }
 });

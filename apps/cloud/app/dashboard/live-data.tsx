@@ -4,25 +4,17 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { PiWallet, PiCursorClick, PiTarget, PiChartBar, PiArrowRight } from 'react-icons/pi';
 import { precedingRange, percentChange } from '@/lib/dashboard/comparison';
 import { Changes } from './changes';
-import type { DateRange, ReportRow } from '@adport/core';
+import type { DateRange } from '@adport/core';
 import { DashboardPageHeader, Empty, Metric, formatMoney, formatNumber } from '@/components/ui/ui';
 import { CampaignTable } from '@/components/dashboard/campaign-table';
 import { LoadingStatus, Notice, SkeletonRows } from '@/components/ui/feedback';
 import { Button } from '@/components/ui/controls';
 import { Select } from '@/components/ui/select';
-import type { DashboardReportSummary } from '@/lib/dashboard/report-summary';
+import { useSummary, type Summary } from './use-summary';
 import { DateRangePicker } from '@/components/ui/date-range-picker';
 import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
 import { ReportCoverage } from '@/components/dashboard/report-coverage';
 import { overviewRangeLabel, overviewRangeParams, shortRangeLabel, type OverviewRange } from '@/lib/dashboard/overview-range';
-
-interface Summary {
-  resolved_range?: DateRange;
-  rows: ReportRow[];
-  summary?: DashboardReportSummary;
-  truncated?: boolean;
-  warnings?: Array<{ provider: string; message: string }>;
-}
 
 function partial(data: Summary) {
   return Boolean(data.warnings?.length || data.truncated || data.summary?.complete === false);
@@ -32,29 +24,8 @@ function partial(data: Summary) {
 export function LiveData({ organizationId, initialRange = 'last_7_days', children }: { organizationId: string; initialRange?: OverviewRange; children?: ReactNode }) {
   const [range, setRange] = useState<OverviewRange>(initialRange);
   const rangeQuery = overviewRangeParams(range).toString();
-  const [result, setResult] = useState<{ query: string; data: Summary }>();
-  const [failure, setFailure] = useState<{ query: string; message: string }>();
-  const [attempt, setAttempt] = useState(0);
-  const summary = result?.query === rangeQuery ? result.data : undefined;
-  const error = failure?.query === rangeQuery ? failure.message : undefined;
+  const { summary, error, retry } = useSummary(organizationId, rangeQuery);
   const [groupKey, setGroupKey] = useState('');
-  useEffect(() => {
-    setFailure(undefined);
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      controller.abort();
-      setFailure({ query: rangeQuery, message: 'Campaign data took too long to load. Retry the report or choose a shorter date range.' });
-    }, 25_000);
-    void fetch(`/api/dashboard/summary?organization_id=${organizationId}&${rangeQuery}`, { cache: 'no-store', signal: controller.signal })
-      .then(async response => {
-        const body = await response.json() as Summary & { error?: string };
-        if (!response.ok) throw new Error(body.error ?? 'Unable to load campaign data.');
-        if (!controller.signal.aborted) setResult({ query: rangeQuery, data: body });
-      }).catch((reason: unknown) => {
-        if (!controller.signal.aborted) setFailure({ query: rangeQuery, message: reason instanceof Error ? reason.message : 'Unable to load campaign data.' });
-      }).finally(() => clearTimeout(timer));
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [organizationId, rangeQuery, attempt]);
 
   function changeRange(next: OverviewRange) {
     setRange(next);
@@ -114,7 +85,7 @@ export function LiveData({ organizationId, initialRange = 'last_7_days', childre
     <section className="card overview-campaigns">
       <div className="card-head"><div className="overview-section-title"><h2>Campaign activity</h2><p>{overviewRangeLabel(range)}{group?.currency ? ` · ${group.currency}` : ''}</p></div><div className="report-links overview-report-links"><Link href="/dashboard/findings">Findings</Link><Link className="button secondary small" href={'/dashboard/reports?' + rangeQuery}>Campaign report <PiArrowRight aria-hidden="true" /></Link></div></div>
       {loading ? <div className="card-body"><LoadingStatus className="sr-only">Loading campaign activity…</LoadingStatus><SkeletonRows /></div>
-        : error ? <div className="empty"><h3>Campaign activity unavailable</h3><Button type="button" className="button secondary small" onClick={() => { setFailure(undefined); setAttempt(current => current + 1); }}>Retry report</Button></div>
+        : error ? <div className="empty"><h3>Campaign activity unavailable</h3><Button type="button" className="button secondary small" onClick={retry}>Retry report</Button></div>
         : rows.length === 0 ? <Empty title={summary && partial(summary) ? 'No rows from available sources' : 'No campaign activity in this range'} copy={summary && partial(summary) ? 'Some data could not be read. Check your connections.' : 'Try a different date range or check that your ad accounts are enabled.'} />
         : <><CampaignTable rows={rows.slice(0, 12)} />{rows.length > 12 ? <div className="table-footnote">{`Showing 12 of ${rows.length} loaded campaigns${group?.currency ? ` in ${group.currency}` : ''}`}</div> : null}</>}
     </section>

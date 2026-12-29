@@ -1264,7 +1264,6 @@ input.control-checkbox:disabled { cursor: not-allowed; opacity: .45; }
 
 /* Shared, compact onboarding and assistant connection surfaces. */
 .setup-connect { display: grid; gap: 1rem; min-width: 0; }
-.assistant-section-label { margin: 0 0 .6rem; font-weight: 650; font-size: .85rem; }
 .setup-assistant-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; }
 .setup-assistant-tabs [role="tab"] { display: flex; align-items: center; gap: .5rem; min-width: 0; min-height: 2.75rem; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: .55rem; background: var(--paper); color: var(--ink); font-size: .8125rem; text-align: left; }
 .setup-assistant-tabs [role="tab"]:hover { background: var(--bg); }
@@ -1278,7 +1277,7 @@ input.control-checkbox:disabled { cursor: not-allowed; opacity: .45; }
 .setup-connect-instructions h3 { margin: 0; font-size: 1rem; }
 .setup-connect-instructions > p { margin: 0; line-height: 1.55; font-size: .8125rem; color: var(--muted); }
 .setup-connect-instructions > .button { justify-self: start; }
-.setup-connect .assistant-code { margin: 0; padding: .75rem 0; border: 0; border-block: 1px solid var(--line-soft); border-radius: 0; background: transparent; }
+.setup-connect .assistant-code { margin: 0; padding: .4rem .55rem .4rem .85rem; background: var(--dashboard-canvas); }
 .setup-connect .assistant-code pre { min-width: 0; overflow-wrap: anywhere; }
 .setup-connect .assistant-code .button { flex-shrink: 0; }
 .setup-connect-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .45rem .8rem; padding-top: .7rem; border-top: 1px solid var(--line-soft); }
@@ -1292,19 +1291,13 @@ input.control-checkbox:disabled { cursor: not-allowed; opacity: .45; }
 .setup-prompt-fallback { flex: 1 1 100%; min-width: 0; padding: .75rem; border: 1px solid var(--line); border-radius: .4rem; background: var(--paper); color: var(--ink); font: inherit; font-size: .8125rem; line-height: 1.6; resize: vertical; }
 .connect-assistant-dialog { width: min(42rem, calc(100vw - 2rem)); }
 .connect-assistant-dialog > .setup-connect { margin-top: 1rem; }
-.setup-checklist { padding: 1.15rem 1.25rem; margin-bottom: 1.5rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); }
-.setup-checklist-heading { display: flex; align-items: start; justify-content: space-between; gap: 1rem; }
-.setup-checklist h2 { display: flex; align-items: center; gap: .3rem; margin: 0; font-size: 1rem; }
-.setup-checklist p { margin: .4rem 0 0; font-size: .8125rem; color: var(--muted); }
-.setup-checklist-content { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 1rem; }
-.setup-checklist ol { display: flex; flex-wrap: wrap; gap: .6rem 1.5rem; padding: 0; margin: 0; list-style: none; font-size: .75rem; color: var(--muted); }
-.setup-checklist li { display: flex; align-items: center; gap: .4rem; }
-.setup-checklist li > svg { width: .95rem; height: .95rem; flex: none; color: var(--faint); }
-.setup-checklist li[data-complete="true"] > svg { color: var(--success); }
+.setup-reminder, .setup-reminder a, .assistant-actions { display: flex; align-items: center; gap: .5rem; }
+.setup-reminder { justify-content: space-between; margin-bottom: 1rem; }
+.setup-reminder a { font-size: .875rem; font-weight: 600; }
+.setup-reminder a:hover { text-decoration: underline; }
+.assistant-actions { flex-wrap: wrap; gap: .75rem 1rem; }
 @media (max-width: 640px) {
   .setup-assistant-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .setup-checklist-content { align-items: stretch; flex-direction: column; }
-  .setup-checklist ol { display: grid; gap: .7rem; }
   .setup-connect .assistant-code { grid-template-columns: 1fr; }
 }
 
@@ -1595,7 +1588,7 @@ input.control-checkbox:disabled { cursor: not-allowed; opacity: .45; }
   .page-head[data-named]:has(.review-pager) .page-title { position: absolute; }
   .page-head-actions:has(.review-pager) { flex: 1; }
 }
-.dashboard-scroll :is(.card, .connection-list, .setup-checklist) {
+.dashboard-scroll :is(.card, .connection-list) {
   border-color: var(--panel-line); border-radius: var(--panel-radius); box-shadow: var(--panel-shadow);
 }
 .dashboard-scroll .card-head { flex-wrap: wrap; gap: .5rem 1rem; padding-block: .9rem; }
@@ -2227,3 +2220,10 @@ a.pager-step:hover { border-color: var(--rule-strong); }
   .brief-item .button, .brief-note-status > summary { min-height: 40px; }
   .brief-note-form .field input, .brief-note-form textarea { font-size: 16px; }
 }
+
+.setup-report { display: grid; gap: .6rem; padding-block: .25rem 1rem; border-bottom: 1px solid var(--line-soft); }
+.setup-period, .setup-report dt, .setup-report p { font-size: .8125rem; color: var(--muted); margin: 0; }
+.setup-report dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; gap: .45rem; }
+.setup-report dd { margin: .15rem 0 0; font-weight: 600; font-size: clamp(1rem, 3.8vw, 1.25rem); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.setup-connect-body:has(.assistant-actions) { background: transparent; border: 0; padding: 0; }
+.setup-connect-instructions .assistant-code { background: var(--paper); border-color: var(--line); }
