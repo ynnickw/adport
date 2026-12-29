@@ -1,4 +1,11 @@
-# Daily Discord digest
+# Adport for Discord
+
+The official Adport app's `/adport` command replies privately with setup help
+and a link to the signed-in approvals dashboard. It never reads your reports.
+Installing the public app does not schedule deliveries. For automated reports,
+use a bot you control and configure your scheduler as follows.
+
+## Daily Discord digest
 
 Install your bot in a private server with View Channel, Send Messages and Embed Links in
 one authorized channel. Set DISCORD_CHANNEL_ID, DISCORD_BOT_TOKEN and
