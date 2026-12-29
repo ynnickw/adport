@@ -130,6 +130,14 @@ test("Read-only adapters and destinations", async (t) => {
     JSON.parse(calls[3][1].body).components[0].components[0].style,
     5,
   );
+  const [embed] = JSON.parse(calls[3][1].body).embeds;
+  assert.equal(embed.color, 0xff6b00);
+  assert.deepEqual(
+    embed.fields.map((field) => field.name),
+    ["EUR", "USD"],
+  );
+  assert.ok(embed.fields[0].value.includes("**0.00** spent"));
+  assert.ok(embed.fields[1].value.includes("ROAS **2.00**"));
   // 12 December has not ended yet west of UTC.
   const days = ["2026-12-09", "2026-12-10", "2026-12-11"];
   assert.deepEqual(
