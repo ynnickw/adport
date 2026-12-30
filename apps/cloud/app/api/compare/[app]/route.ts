@@ -1,0 +1,103 @@
+import { randomBytes } from 'node:crypto';
+import { NextResponse, type NextRequest } from 'next/server';
+import { sessionPrincipal, requireScope } from '@/lib/auth/principal';
+import { loadToolSelection } from '@/lib/assistants/tool-catalog';
+import { createTenantRuntime } from '@/lib/runtime/runtime';
+import { encryptSecret, decryptSecret } from '@/lib/crypto';
+import { env } from '@/lib/env';
+import { isSameOrigin } from '@/lib/http';
+import { authorize, checkCallback, compare, provider, store } from '@/lib/marketplace/commerce';
+
+type Context = { params: Promise<{ app: string }> };
+type Pending = { state: string; shop: string; user: string; project: string; until: number };
+const options = { httpOnly: true, secure: true, sameSite: 'lax', maxAge: 600, path: '/' } as const;
+async function connection(ctx: Context) {
+  const app = provider.parse((await ctx.params).app);
+  const e = env();
+  const client = app === 'shopify' ? e.SHOPIFY_CLIENT_ID : e.HUBSPOT_CLIENT_ID;
+  const secret = app === 'shopify' ? e.SHOPIFY_CLIENT_SECRET : e.HUBSPOT_CLIENT_SECRET;
+  if (!client || !secret) throw Error('Unavailable');
+  const principal = await sessionPrincipal();
+  requireScope(principal, 'tools:read');
+  if (!principal.userId || !['owner', 'admin'].includes(principal.role ?? '')) throw Error('Denied');
+  const callback = new URL('/api/compare/' + app, e.ADPORT_CLOUD_BASE_URL).href;
+  return {
+    app,
+    client,
+    secret,
+    callback,
+    principal,
+    user: principal.userId,
+    project: principal.organizationId,
+  };
+}
+
+export async function POST(request: NextRequest, ctx: Context) {
+  if (!isSameOrigin(request)) return new Response(null, { status: 403 });
+  try {
+    const c = await connection(ctx);
+    const form = await request.formData();
+    if (form.get('project') !== c.project) throw Error('Project changed');
+    const shop = c.app === 'shopify' ? store.parse(form.get('shop')) : '';
+    const pending: Pending = {
+      shop,
+      state: randomBytes(32).toString('base64url'),
+      user: c.user,
+      project: c.project,
+      until: Date.now() + 600000,
+    };
+    const url = authorize({ ...c, shop }, pending.state).href.replaceAll('&', '&amp;');
+    const response = new NextResponse(
+      '<!doctype html><meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url=' +
+        url +
+        '"><a href="' +
+        url +
+        '">Continue</a>',
+      { headers: { 'Content-Type': 'text/html; charset=utf-8' } },
+    );
+    const key = '__Host-compare-' + c.app;
+    response.cookies.set(key, encryptSecret(pending, key), options);
+    response.cookies.delete({ name: key + '-result', secure: true, path: '/' });
+    return response;
+  } catch {
+    return new Response('Check your project, permissions and connection settings.', { status: 400 });
+  }
+}
+
+export async function GET(request: NextRequest, ctx: Context) {
+  const app = provider.safeParse((await ctx.params).app);
+  if (!app.success) return new Response(null, { status: 404 });
+  const key = '__Host-compare-' + app.data;
+  const back = new URL('/compare/' + app.data, env().ADPORT_CLOUD_BASE_URL);
+  let result = '';
+  try {
+    const pending = decryptSecret<Pending>(request.cookies.get(key)?.value ?? '', key);
+    const c = { ...(await connection(ctx)), shop: pending.shop };
+    if (pending.until <= Date.now() || pending.user !== c.user || pending.project !== c.project)
+      throw Error('Expired');
+    const code = checkCallback(c, request.nextUrl.searchParams, pending.state);
+    const runtime = await createTenantRuntime(c.principal, {
+      surface: 'api',
+      catalog: await loadToolSelection(c.principal),
+    });
+    const data = await runtime.registry.call(
+      'report',
+      { date_range: 'yesterday', level: 'account', limit: 1000, metrics: ['spend'] },
+      runtime.ctx,
+    );
+    const report = await compare(c, code, data);
+    const encrypted = encryptSecret(
+      { report, until: Date.now() + 300000 },
+      key + '-result:' + c.user + ':' + c.project,
+    );
+    if (encrypted.length > 3600) throw Error('Report too large');
+    result = encrypted;
+  } catch {
+    back.searchParams.set('error', '1');
+  }
+  const response = NextResponse.redirect(back, 303);
+  response.headers.set('Referrer-Policy', 'no-referrer');
+  response.cookies.set(key, '', { ...options, maxAge: 0 });
+  response.cookies.set(key + '-result', result, { ...options, maxAge: result ? 300 : 0 });
+  return response;
+}
