@@ -1,0 +1,190 @@
+{
+  "name": "Calculate cost per conversion by currency in CSV",
+  "nodes": [
+    {
+      "name": "Run daily at 09 UTC",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "position": [
+        0,
+        300
+      ],
+      "id": "cost-per-conversion-0"
+    },
+    {
+      "name": "Read yesterday’s account totals",
+      "type": "n8n-nodes-adport.adport",
+      "typeVersion": 1,
+      "parameters": {
+        "operation": "getReport",
+        "period": "yesterday"
+      },
+      "position": [
+        255,
+        300
+      ],
+      "id": "cost-per-conversion-1"
+    },
+    {
+      "name": "Reject partial data and calculate unit cost",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const r=$input.first().json;\nif (!r.summary.complete || r.truncated || r.errors.length || r.warnings.length) throw Error('Incomplete Adport report. Check project connections.');\nconst rows=r.summary.groups.map(({currency,metrics:m})=>{\n if(!/^[A-Z]{3}$/.test(currency)) throw Error('Missing currency');\n return {start:r.resolved_date_range.start,end:r.resolved_date_range.end,currency,spend:m.spend,conversions:m.conversions,value:m.conversion_value,roas:m.roas};\n});\nfor(const x of rows)x.cost_per_conversion=x.conversions>0 && x.spend!=null?x.spend/x.conversions:null;\nreturn rows.map(json=>({json}));"
+      },
+      "position": [
+        510,
+        300
+      ],
+      "id": "cost-per-conversion-2"
+    },
+    {
+      "name": "Set CPA targets",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\"targets\":{\"USD\":18,\"EUR\":22}}",
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "position": [
+        750,
+        300
+      ],
+      "id": "cost-per-conversion-targets"
+    },
+    {
+      "name": "Flag spend without conversions and target overruns",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return $input.all().map(({json})=>{\n  const {targets,...row}=json;\n  const target=targets[row.currency];\n  const configured=Number.isFinite(target) && target>0;\n  const cost=row.cost_per_conversion;\n  const status=row.spend==null || row.conversions==null ? 'missing metrics'\n    : row.conversions===0 && row.spend>0 ? 'spend without conversions'\n    : cost==null ? 'no unit cost'\n    : !configured ? 'no target'\n    : cost>target ? 'above target' : 'within target';\n  return {json:{...row,target:configured?target:null,status,variance_pct:configured&&cost!=null?Math.round((cost/target-1)*10000)/100:null}};\n});"
+      },
+      "position": [
+        990,
+        300
+      ],
+      "id": "cost-per-conversion-flags"
+    },
+    {
+      "name": "Download the currency breakdown",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "parameters": {
+        "operation": "csv",
+        "options": {
+          "fileName": "adport.csv"
+        }
+      },
+      "position": [
+        1200,
+        300
+      ],
+      "id": "cost-per-conversion-3"
+    },
+    {
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "width": 1450,
+        "height": 250,
+        "content": "## Daily acquisition cost for paid media teams\nCompare total spend with reported conversions in each currency. This avoids averaging account-level costs or converting exchange rates. Tested on self-hosted n8n 2.50.20 with n8n-nodes-adport 0.1.2.\n### Setup\n1. [Install the community node](https://github.com/ynnickw/n8n-nodes-adport#installation) on self-hosted n8n. Connect at least one advertising account in [Adport](https://www.adport.dev/integrations/n8n).\n2. Create a dedicated project key with only tools:read in Developer settings. Choose it in an Adport API credential on the second node. Protect execution history because the report can contain account identifiers.\n3. Execute once and download the binary file in the last node. Adjust the UTC schedule and execution retention before activation."
+      },
+      "position": [
+        -60,
+        -40
+      ],
+      "id": "cost-per-conversion-overview"
+    },
+    {
+      "name": "How to interpret the file",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "width": 1450,
+        "height": 250,
+        "content": "### Tutorial · Set targets in your reporting currencies\nChange the example targets in Set CPA targets. For USD 80 spend and 4 conversions the cost is USD 20. The example USD 18 target flags this row for review. EUR 25 with zero conversions instead flags spend without conversions. Unconfigured currencies keep their cost and show \"no target\". Use project totals for triage, not campaign attribution.\n\n### Reading the CSV\nEach row is a currency, not an account. Cost per conversion is spend divided by conversions. Blank cost means no positive conversions or no spend value. The workflow stops for partial reports, warnings, missing currencies and API errors. No rows means no file. Each run creates a separate file in execution history. Connect private storage for long-term retention."
+      },
+      "position": [
+        -60,
+        505
+      ],
+      "id": "cost-per-conversion-tutorial"
+    }
+  ],
+  "connections": {
+    "Run daily at 09 UTC": {
+      "main": [
+        [
+          {
+            "node": "Read yesterday’s account totals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read yesterday’s account totals": {
+      "main": [
+        [
+          {
+            "node": "Reject partial data and calculate unit cost",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reject partial data and calculate unit cost": {
+      "main": [
+        [
+          {
+            "node": "Set CPA targets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set CPA targets": {
+      "main": [
+        [
+          {
+            "node": "Flag spend without conversions and target overruns",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flag spend without conversions and target overruns": {
+      "main": [
+        [
+          {
+            "node": "Download the currency breakdown",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "timezone": "UTC",
+    "executionOrder": "v1"
+  },
+  "active": false
+}
