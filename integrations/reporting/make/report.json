@@ -1,0 +1,8 @@
+{
+  "url":"https://app.adport.dev/api/v1/tools/report",
+  "method":"POST",
+  "headers":{"Authorization":"Bearer {{connection.key}}","Content-Type":"application/json"},
+  "body":{"date_range":"{{parameters.period}}","level":"account","metrics":["spend","conversions","conversion_value","roas"],"limit":1000},
+  "response":{"valid":"{{body.summary.complete && !body.truncated && length(body.warnings) = 0 && length(body.errors) = 0}}","iterate":"{{body.summary.groups}}","output":{"currency":"{{item.currency}}","spend":"{{item.metrics.spend}}","conversions":"{{item.metrics.conversions}}","value":"{{item.metrics.conversion_value}}","roas":"{{item.metrics.roas}}"}},
+  "log":{"sanitize":["request.headers.authorization","response.body"]}
+}

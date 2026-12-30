@@ -1,0 +1,125 @@
+{
+  "name": "Send a daily advertising digest to Discord",
+  "nodes": [
+    {
+      "name": "Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "position": [
+        0,
+        300
+      ],
+      "id": "daily-discord-0"
+    },
+    {
+      "name": "Adport",
+      "type": "n8n-nodes-adport.adport",
+      "typeVersion": 1,
+      "parameters": {
+        "operation": "getReport",
+        "period": "yesterday"
+      },
+      "position": [
+        255,
+        300
+      ],
+      "id": "daily-discord-1"
+    },
+    {
+      "name": "Check and summarize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const r=$input.first().json;\nif (!r.summary.complete || r.truncated || r.errors.length || r.warnings.length) throw Error('Incomplete Adport report. Check project connections.');\nconst rows=r.summary.groups.map(({currency,metrics:m})=>{\n if(!/^[A-Z]{3}$/.test(currency)) throw Error('Missing currency');\n return {start:r.resolved_date_range.start,end:r.resolved_date_range.end,currency,spend:m.spend,conversions:m.conversions,value:m.conversion_value,roas:m.roas};\n});\nreturn rows.map(x=>({json:{text:[x.start,x.end,x.currency,'Spend',x.spend??'N/A','ROAS',x.roas??'N/A','Conversions',x.conversions??'N/A'].join(' ')}}));"
+      },
+      "position": [
+        510,
+        300
+      ],
+      "id": "daily-discord-2"
+    },
+    {
+      "name": "Destination",
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "webhook",
+        "resource": "message",
+        "operation": "send",
+        "content": "={{ $json.text }}",
+        "options": {}
+      },
+      "position": [
+        765,
+        300
+      ],
+      "id": "daily-discord-3"
+    },
+    {
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "width": 930,
+        "height": 190,
+        "content": "## Send a daily advertising digest to Discord\nInstall n8n-nodes-adport and choose a read-only [Adport](https://www.adport.dev/integrations/n8n) credential. Choose a webhook credential for a private Discord channel. Test before activating. Report failures stop delivery. No rows means no delivery. Execution history may include account identifiers."
+      },
+      "position": [
+        0,
+        40
+      ],
+      "id": "daily-discord-4"
+    }
+  ],
+  "connections": {
+    "Schedule": {
+      "main": [
+        [
+          {
+            "node": "Adport",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Adport": {
+      "main": [
+        [
+          {
+            "node": "Check and summarize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check and summarize": {
+      "main": [
+        [
+          {
+            "node": "Destination",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "timezone": "UTC",
+    "executionOrder": "v1"
+  },
+  "active": false
+}

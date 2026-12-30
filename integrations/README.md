@@ -7,6 +7,7 @@
 | [Discord](discord/) | Get private setup help with `/adport` or schedule a daily digest with your own bot. |
 | [Slack pilot](slack/) | Send a daily report to a selected channel or ask for a private summary with `/adport`. Requires a configured Slack app. |
 | [Supabase](supabase/) | Sync daily account reports with an Edge Function or Node scheduler. |
+| [Reporting integrations](reporting/) | Explore editor, spreadsheet, dashboard and workflow tools, including installation instructions and starter templates. |
 | [Zapier](automation/zapier/) | Test the native report action privately or connect through MCP. |
 | [n8n and Activepieces](#n8n-and-activepieces) | Schedule reports in a workflow. |
 | [Assistants](assistants/) | Connect Claude, Codex, Antigravity, Hermes or Kiro. |

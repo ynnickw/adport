@@ -1,0 +1,8 @@
+{
+  "url":"https://app.adport.dev/api/v1/tools/accounts_list",
+  "method":"POST",
+  "headers":{"Authorization":"Bearer {{parameters.key}}","Content-Type":"application/json"},
+  "body":{},
+  "log":{"sanitize":["request.headers.authorization","response.body"]},
+  "response":{"output":{"key":"{{parameters.key}}"}}
+}

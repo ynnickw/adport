@@ -1,0 +1,16 @@
+{
+  "timeZone": "Etc/UTC",
+  "runtimeVersion": "V8",
+  "oauthScopes": ["https://www.googleapis.com/auth/script.external_request"],
+  "urlFetchWhitelist": ["https://app.adport.dev/api/v1/tools/report"],
+  "dataStudio": {
+    "name": "Adport",
+    "company": "Yannick Westermann Labs",
+    "companyUrl": "https://www.adport.dev/",
+    "logoUrl": "https://www.adport.dev/favicon.svg",
+    "addonUrl": "https://www.adport.dev/integrations",
+    "supportUrl": "https://www.adport.dev/support",
+    "description": "Read spend, conversions, conversion value and ROAS by currency from one Adport project.",
+    "sources": ["ADPORT"]
+  }
+}

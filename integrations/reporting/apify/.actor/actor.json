@@ -1,0 +1,13 @@
+{
+  "actorSpecification": 1,
+  "name": "adport-reports",
+  "title": "Adport Advertising Reports",
+  "description": "Export spend, conversions and ROAS per currency from a connected Adport project.",
+  "version": "0.1",
+  "input": "./input.json",
+  "dockerfile": "../Dockerfile",
+  "output": "./output.json",
+  "storages": {
+    "dataset": "./dataset.json"
+  }
+}

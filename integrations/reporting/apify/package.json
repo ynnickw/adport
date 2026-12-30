@@ -1,0 +1,1 @@
+{"name":"adport-reports","private":true,"type":"module","scripts":{"start":"node main.js"},"dependencies":{"apify":"^3.5.0"}}

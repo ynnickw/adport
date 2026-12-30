@@ -1,0 +1,9 @@
+{
+ "name":"adport","publisher":"adport","displayName":"Adport","description":"Check ad spend, conversions and ROAS in the Explorer sidebar and open Adport to review changes.",
+ "version":"0.1.0","engines":{"vscode":"^1.95.0"},"main":"./extension.cjs","license":"Apache-2.0",
+ "homepage":"https://www.adport.dev","repository":{"type":"git","url":"https://github.com/ynnickw/adport","directory":"integrations/reporting/vscode"},
+ "icon":"icon.png","categories":["Other"],
+ "contributes":{"views":{"explorer":[{"id":"adport.spend","name":"Adport · Yesterday","visibility":"collapsed"}]},
+ "commands":[{"command":"adport.key","title":"Adport: Set Read-Only Key"},{"command":"adport.clear","title":"Adport: Remove Key"},{"command":"adport.refresh","title":"Adport: Refresh Spend","icon":"$(refresh)"},{"command":"adport.review","title":"Adport: Review Pending Changes","icon":"$(link-external)"}],
+ "menus":{"view/title":[{"command":"adport.refresh","when":"view == adport.spend","group":"navigation"},{"command":"adport.review","when":"view == adport.spend","group":"navigation"}]}}
+}

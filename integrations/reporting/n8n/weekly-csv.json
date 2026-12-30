@@ -1,0 +1,127 @@
+{
+  "name": "Export weekly advertising results to CSV",
+  "nodes": [
+    {
+      "name": "Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "position": [
+        0,
+        300
+      ],
+      "id": "weekly-csv-0"
+    },
+    {
+      "name": "Adport",
+      "type": "n8n-nodes-adport.adport",
+      "typeVersion": 1,
+      "parameters": {
+        "operation": "getReport",
+        "period": "last_7_days"
+      },
+      "position": [
+        255,
+        300
+      ],
+      "id": "weekly-csv-1"
+    },
+    {
+      "name": "Check and summarize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const r=$input.first().json;\nif (!r.summary.complete || r.truncated || r.errors.length || r.warnings.length) throw Error('Incomplete Adport report. Check project connections.');\nconst rows=r.summary.groups.map(({currency,metrics:m})=>{\n if(!/^[A-Z]{3}$/.test(currency)) throw Error('Missing currency');\n return {start:r.resolved_date_range.start,end:r.resolved_date_range.end,currency,spend:m.spend,conversions:m.conversions,value:m.conversion_value,roas:m.roas};\n});\nreturn rows.map(json=>({json}));"
+      },
+      "position": [
+        510,
+        300
+      ],
+      "id": "weekly-csv-2"
+    },
+    {
+      "name": "Destination",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "parameters": {
+        "operation": "csv",
+        "options": {
+          "fileName": "adport.csv"
+        }
+      },
+      "position": [
+        765,
+        300
+      ],
+      "id": "weekly-csv-3"
+    },
+    {
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "width": 930,
+        "height": 190,
+        "content": "## Export weekly advertising results to CSV\nInstall n8n-nodes-adport and choose a read-only [Adport](https://www.adport.dev/integrations/n8n) credential. Download the CSV from the last node or attach your private storage node. Test before activating. Report failures stop delivery. No rows means no delivery. Execution history may include account identifiers."
+      },
+      "position": [
+        0,
+        40
+      ],
+      "id": "weekly-csv-4"
+    }
+  ],
+  "connections": {
+    "Schedule": {
+      "main": [
+        [
+          {
+            "node": "Adport",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Adport": {
+      "main": [
+        [
+          {
+            "node": "Check and summarize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check and summarize": {
+      "main": [
+        [
+          {
+            "node": "Destination",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "timezone": "UTC",
+    "executionOrder": "v1"
+  },
+  "active": false
+}

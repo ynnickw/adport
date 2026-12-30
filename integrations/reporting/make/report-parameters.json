@@ -1,0 +1,1 @@
+[{"name":"period","type":"select","label":"Period","required":true,"default":"yesterday","options":[{"label":"Today","value":"today"},{"label":"Yesterday","value":"yesterday"},{"label":"Last 7 days","value":"last_7_days"}]}]
