@@ -15,7 +15,7 @@ export async function POST(request: Request) {
   const period = form.get('text')?.trim() || 'yesterday';
   const url = slackUrl('commands').safeParse(form.get('response_url'));
   if (form.get('command') !== '/adport' || !url.success) return new Response(null, { status: 400 });
-  if (period !== 'today' && period !== 'yesterday') return reply('Use /adport today or /adport yesterday in the connected channel.');
+  if (period !== 'today' && period !== 'yesterday' && period !== 'sample') return reply('Use /adport today, /adport yesterday or /adport sample in the connected channel.');
   if (request.headers.has('x-slack-retry-num')) return new Response(null, { status: 200 });
   after(async () => {
     try {
@@ -26,5 +26,6 @@ export async function POST(request: Request) {
     } catch { /* Never forward raw provider errors or secret URLs. */ }
     await sendSlack(url.data, { response_type: 'ephemeral', text: 'Report unavailable. Check the connected channel or try again in one minute.' }).catch(() => {});
   });
+  if (period === 'sample') return reply('Preparing a private example with sample data…');
   return reply('Checking ad performance for ' + period + '…');
 }

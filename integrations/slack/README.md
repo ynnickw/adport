@@ -15,7 +15,7 @@ Each channel can receive one project. Run this pilot only in a workspace where y
 1. Sign in to Adport, choose a test project with approved data and open **Developer → Slack reports**. Check its connected accounts first. Future account changes also affect this feed.
 2. Optionally enter an amount and a three-letter currency. Reports flag spend at or above that amount in the matching currency. This is a report warning, not a live alert or a spending cap.
 3. Confirm sharing, choose **Add to Slack** and select a private channel. Anyone in that channel, including guests, can see daily totals and request a report. Verify the workspace and channel shown on return.
-4. Run `/adport today` or `/adport yesterday`. The reply is visible only to the requester. The default is yesterday. Allow one report per channel per minute. Verify a different channel cannot retrieve the report.
+4. Try `/adport sample` for a labeled private example without connecting an ad account. It uses a fixed example threshold and never reads project performance. Run `/adport today` or `/adport yesterday`. The reply is visible only to the requester. The default is yesterday. Allow one report per channel per minute. Verify a different channel cannot retrieve the report.
 5. Check the scheduled message for spend, conversions and ROAS by currency. Dates use UTC. Partial reports include a warning. Campaign changes require a signed-in review in Adport.
 6. **Disconnect Slack** removes the encrypted webhook and schedule from Adport. Also remove the app in Slack to revoke Slack’s authorization when no projects in the workspace use it. Disconnecting does not erase earlier channel messages.
 

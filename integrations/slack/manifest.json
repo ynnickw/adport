@@ -10,7 +10,7 @@
       "command": "/adport",
       "url": "https://app.adport.dev/api/slack/commands",
       "description": "Check ad performance in the connected channel",
-      "usage_hint": "[today | yesterday]",
+      "usage_hint": "[today | yesterday | sample]",
       "should_escape": false
     }]
   },

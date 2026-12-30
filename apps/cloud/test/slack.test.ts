@@ -150,3 +150,30 @@ it('posts yesterday once to the authorized webhook without a bot token or privat
   expect(init.body).not.toContain('private-id');
   expect(init.body).toContain('dashboard/approvals');
 });
+
+it('sends labeled sample data privately to a signed command without reading ad accounts', async () => {
+  const reply = 'https://hooks.slack.com/commands/T/sample';
+  const body = new URLSearchParams({ command: '/adport', text: 'sample', team_id: 'T', channel_id: 'C', response_url: reply }).toString();
+  const result = await command(new Request(base, { method: 'POST', body, headers: signed(body) }));
+  expect(await result.json()).toMatchObject({ response_type: 'ephemeral', text: expect.stringContaining('sample data') });
+  sql.mockResolvedValueOnce([row]).mockResolvedValueOnce([{}]);
+  network.mockResolvedValueOnce(new Response('ok'));
+  await later.mock.calls[0]![0]();
+  expect(sql.mock.calls[0]!.slice(1)).toEqual(['T','C']);
+  expect(call).not.toHaveBeenCalled();
+  expect(network).toHaveBeenCalledTimes(1);
+  expect(network.mock.calls[0]![0]).toBe(reply);
+  const payload = JSON.parse(network.mock.calls[0]![1].body);
+  expect(payload.response_type).toBe('ephemeral');
+  expect(payload.text).toContain('Sample data');
+  expect(payload.blocks[0].text.text).toContain('Sample data');
+  expect(payload.text).toContain('USD · Spend 540.00');
+});
+
+it('never posts a sample on the scheduled webhook or after disconnect', async () => {
+  await expect(deliver(row,'sample')).rejects.toThrow('private response');
+  sql.mockResolvedValueOnce([]);
+  await expect(deliver(row,'sample','https://hooks.slack.com/commands/T/sample')).rejects.toThrow('Disconnected');
+  expect(call).not.toHaveBeenCalled();
+  expect(network).not.toHaveBeenCalled();
+});
