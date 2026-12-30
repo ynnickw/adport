@@ -17,7 +17,7 @@ const destination = z.object({
 export async function GET(request: NextRequest) {
   const e = env();
   const done = (status: string) => {
-    const response = NextResponse.redirect(new URL('/dashboard/developer?slack=' + status + '#slack', e.ADPORT_CLOUD_BASE_URL), 303);
+    const response = NextResponse.redirect(new URL('/dashboard/integrations?slack=' + status + '#slack', e.ADPORT_CLOUD_BASE_URL), 303);
     response.cookies.set('slack-install', '', { path: '/api/slack/callback', maxAge: 0, secure: true, httpOnly: true });
     return response;
   };

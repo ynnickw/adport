@@ -30,7 +30,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
 async function renderLayout(children: React.ReactNode, destination: string, pathname: string) {
   const tenant = await requireDashboardTenant();
   if (!tenant.onboardingCompletedAt && !tenant.onboardingSkippedAt && ['owner', 'admin'].includes(tenant.role)) {
-    if (!['/dashboard/billing', '/dashboard/preferences', '/dashboard/policies', '/dashboard/projects', '/dashboard/organization', '/dashboard/developer'].includes(pathname)) {
+    if (!['/dashboard/billing', '/dashboard/preferences', '/dashboard/policies', '/dashboard/projects', '/dashboard/organization', '/dashboard/developer', '/dashboard/integrations'].includes(pathname)) {
       redirect('/onboarding?return_to=' + encodeURIComponent(destination));
     }
   }
