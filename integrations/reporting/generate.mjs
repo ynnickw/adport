@@ -85,5 +85,10 @@ write('grafana/dashboard.json',{
   title:'Adport · Advertising performance',schemaVersion:39,timezone:'utc',time:{from:'now-30d',to:'now'},
   __inputs:[{name:'DS_ADPORT',label:'Adport reports',type:'datasource',pluginId:'postgres',pluginName:'PostgreSQL'}],
   panels:['spend','conversions','roas'].map((m,i)=>({id:i+1,title:m==='roas'?'ROAS':m[0].toUpperCase()+m.slice(1),type:'timeseries',gridPos:{x:0,y:i*8,w:24,h:8},
-    datasource:{type:'postgres',uid:'${DS_ADPORT}'},targets:[{refId:'A',format:'time_series',rawQuery:true,rawSql:'SELECT "time", '+m+' AS value, metric FROM public.adport_grafana WHERE $__timeFilter("time") ORDER BY 1'}]}))
+    datasource:{type:'postgres',uid:'${DS_ADPORT}'},targets:[{refId:'A',format:'time_series',rawQuery:true,rawSql:'SELECT "time", '+m+' AS value, metric FROM public.adport_grafana WHERE $__timeFilter("time") ORDER BY 1'}]})),
+  __requires:[
+    {type:'grafana',id:'grafana',name:'Grafana',version:'11.0.0'},
+    {type:'datasource',id:'postgres',name:'PostgreSQL',version:'1.0.0'},
+    {type:'panel',id:'timeseries',name:'Time series',version:''}
+  ]
 });

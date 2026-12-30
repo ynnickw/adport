@@ -16,6 +16,7 @@
     "clean": "rm -rf .next coverage"
   },
   "dependencies": {
+    "@microsoft/teams-js": "^2.60.0",
     "@adport/core": "workspace:*",
     "@adport/mcp": "workspace:*",
     "@adport/provider-apple": "workspace:*",

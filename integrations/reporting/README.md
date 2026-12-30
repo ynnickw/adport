@@ -35,3 +35,11 @@ These scripts use existing merchant or CRM credentials. They do not provide a mu
 ## Checks
 
 Run `node --test report.test.mjs` and `node generate.mjs` from this directory. Regeneration updates the n8n, Postman and Grafana JSON. External publication and live destination checks are separate.
+
+## Cloud installation entry points
+
+- Teams personal tab: https://app.adport.dev/teams (entity adport-spend, scope personal). Set the content and website URLs to this path. Use the PNGs under teams for the color and outline icons. The tab sends a read-only key directly to the Adport reporting endpoint and clears the input on submission. The separate webhook scheduler does not run inside this tab.
+- Standalone Shopify app: https://app.adport.dev/compare/shopify with callback https://app.adport.dev/api/compare/shopify and read_orders. Set SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET on the server. Request order access and point all three mandatory privacy topics to https://app.adport.dev/api/compare/shopify/privacy before distribution.
+- HubSpot app: https://app.adport.dev/compare/hubspot with callback https://app.adport.dev/api/compare/hubspot and oauth plus crm.objects.deals.read. Set HUBSPOT_CLIENT_ID and HUBSPOT_CLIENT_SECRET on the server. Deals without a currency stop the comparison.
+
+Sign in to Adport as an owner or admin and select the intended project before starting a comparison. Each run requires a new authorization. OAuth state expires after ten minutes. Only encrypted aggregate results are retained in the browser for five minutes. No provider token is saved. Verify in a test store or developer portal before submitting a public app.

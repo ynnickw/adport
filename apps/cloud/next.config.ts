@@ -56,6 +56,13 @@ const config: NextConfig = {
           { key: 'Content-Security-Policy', value: contentSecurityPolicy },
         ],
       },
+      // Only the personal report tab is embeddable. Dashboard and OAuth pages stay isolated.
+      {
+        source: '/teams',
+        headers: [{ key: 'Content-Security-Policy', value: contentSecurityPolicy.replace(
+          "frame-ancestors 'none'", 'frame-ancestors https://teams.microsoft.com https://*.teams.microsoft.com https://teams.cloud.microsoft',
+        ) }],
+      },
       {
         source: '/oauth/authorize',
         headers: [{ key: 'Content-Security-Policy', value: oauthConsentContentSecurityPolicy }],
