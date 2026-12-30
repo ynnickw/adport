@@ -1,0 +1,136 @@
+{
+  "name": "Append daily ad metrics to Google Sheets",
+  "nodes": [
+    {
+      "name": "Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "position": [
+        0,
+        300
+      ],
+      "id": "daily-sheets-0"
+    },
+    {
+      "name": "Adport",
+      "type": "n8n-nodes-adport.adport",
+      "typeVersion": 1,
+      "parameters": {
+        "operation": "getReport",
+        "period": "yesterday"
+      },
+      "position": [
+        255,
+        300
+      ],
+      "id": "daily-sheets-1"
+    },
+    {
+      "name": "Check and summarize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const r=$input.first().json;\nif (!r.summary.complete || r.truncated || r.errors.length || r.warnings.length) throw Error('Incomplete Adport report. Check project connections.');\nconst rows=r.summary.groups.map(({currency,metrics:m})=>{\n if(!/^[A-Z]{3}$/.test(currency)) throw Error('Missing currency');\n return {start:r.resolved_date_range.start,end:r.resolved_date_range.end,currency,spend:m.spend,conversions:m.conversions,value:m.conversion_value,roas:m.roas};\n});\nreturn rows.map(json=>({json}));"
+      },
+      "position": [
+        510,
+        300
+      ],
+      "id": "daily-sheets-2"
+    },
+    {
+      "name": "Destination",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Adport"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "position": [
+        765,
+        300
+      ],
+      "id": "daily-sheets-3"
+    },
+    {
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "width": 930,
+        "height": 190,
+        "content": "## Append daily ad metrics to Google Sheets\nInstall n8n-nodes-adport and choose a read-only [Adport](https://www.adport.dev/integrations/n8n) credential. Connect Google Sheets and select a private sheet with headers start, end, currency, spend, conversions, value, roas. Each rerun appends rows. Test before activating. Report failures stop delivery. No rows means no delivery. Execution history may include account identifiers."
+      },
+      "position": [
+        0,
+        40
+      ],
+      "id": "daily-sheets-4"
+    }
+  ],
+  "connections": {
+    "Schedule": {
+      "main": [
+        [
+          {
+            "node": "Adport",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Adport": {
+      "main": [
+        [
+          {
+            "node": "Check and summarize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check and summarize": {
+      "main": [
+        [
+          {
+            "node": "Destination",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "timezone": "UTC",
+    "executionOrder": "v1"
+  },
+  "active": false
+}

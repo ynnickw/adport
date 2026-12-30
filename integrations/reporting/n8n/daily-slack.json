@@ -1,0 +1,130 @@
+{
+  "name": "Send daily ad spend and ROAS to Slack",
+  "nodes": [
+    {
+      "name": "Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "position": [
+        0,
+        300
+      ],
+      "id": "daily-slack-0"
+    },
+    {
+      "name": "Adport",
+      "type": "n8n-nodes-adport.adport",
+      "typeVersion": 1,
+      "parameters": {
+        "operation": "getReport",
+        "period": "yesterday"
+      },
+      "position": [
+        255,
+        300
+      ],
+      "id": "daily-slack-1"
+    },
+    {
+      "name": "Check and summarize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const r=$input.first().json;\nif (!r.summary.complete || r.truncated || r.errors.length || r.warnings.length) throw Error('Incomplete Adport report. Check project connections.');\nconst rows=r.summary.groups.map(({currency,metrics:m})=>{\n if(!/^[A-Z]{3}$/.test(currency)) throw Error('Missing currency');\n return {start:r.resolved_date_range.start,end:r.resolved_date_range.end,currency,spend:m.spend,conversions:m.conversions,value:m.conversion_value,roas:m.roas};\n});\nreturn rows.map(x=>({json:{text:[x.start,x.end,x.currency,'Spend',x.spend??'N/A','ROAS',x.roas??'N/A','Conversions',x.conversions??'N/A'].join(' ')}}));"
+      },
+      "position": [
+        510,
+        300
+      ],
+      "id": "daily-slack-2"
+    },
+    {
+      "name": "Destination",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": ""
+        },
+        "text": "={{ $json.text }}",
+        "otherOptions": {}
+      },
+      "position": [
+        765,
+        300
+      ],
+      "id": "daily-slack-3"
+    },
+    {
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "width": 930,
+        "height": 190,
+        "content": "## Send daily ad spend and ROAS to Slack\nInstall n8n-nodes-adport and choose a read-only [Adport](https://www.adport.dev/integrations/n8n) credential. Select a private Slack channel and Slack credentials. Test before activating. Report failures stop delivery. No rows means no delivery. Execution history may include account identifiers."
+      },
+      "position": [
+        0,
+        40
+      ],
+      "id": "daily-slack-4"
+    }
+  ],
+  "connections": {
+    "Schedule": {
+      "main": [
+        [
+          {
+            "node": "Adport",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Adport": {
+      "main": [
+        [
+          {
+            "node": "Check and summarize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check and summarize": {
+      "main": [
+        [
+          {
+            "node": "Destination",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "timezone": "UTC",
+    "executionOrder": "v1"
+  },
+  "active": false
+}

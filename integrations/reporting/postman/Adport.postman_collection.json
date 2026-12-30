@@ -1,0 +1,115 @@
+{
+  "info": {
+    "name": "Adport • Advertising reports",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Read reports from [Adport](https://www.adport.dev). Store a separate tools:read key in Postman Vault as adport-key. Responses can contain account details. Do not publish live responses."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "type": "string",
+        "value": "{{vault:adport-key}}"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Account performance · today",
+      "request": {
+        "method": "POST",
+        "url": "https://app.adport.dev/api/v1/tools/report",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"level\": \"account\",\n  \"date_range\": \"today\",\n  \"metrics\": [\n    \"spend\",\n    \"conversions\",\n    \"conversion_value\",\n    \"roas\"\n  ],\n  \"limit\": 1000,\n  \"continue_on_error\": true\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Complete report', () => {",
+              "  pm.response.to.have.status(200);",
+              "  const r = pm.response.json();",
+              "  pm.expect(r.summary.complete && !r.truncated && !r.errors.length && !r.warnings.length).to.equal(true);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Account performance · yesterday",
+      "request": {
+        "method": "POST",
+        "url": "https://app.adport.dev/api/v1/tools/report",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"level\": \"account\",\n  \"date_range\": \"yesterday\",\n  \"metrics\": [\n    \"spend\",\n    \"conversions\",\n    \"conversion_value\",\n    \"roas\"\n  ],\n  \"limit\": 1000,\n  \"continue_on_error\": true\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Complete report', () => {",
+              "  pm.response.to.have.status(200);",
+              "  const r = pm.response.json();",
+              "  pm.expect(r.summary.complete && !r.truncated && !r.errors.length && !r.warnings.length).to.equal(true);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Account performance · last 7 days",
+      "request": {
+        "method": "POST",
+        "url": "https://app.adport.dev/api/v1/tools/report",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"level\": \"account\",\n  \"date_range\": \"last_7_days\",\n  \"metrics\": [\n    \"spend\",\n    \"conversions\",\n    \"conversion_value\",\n    \"roas\"\n  ],\n  \"limit\": 1000,\n  \"continue_on_error\": true\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Complete report', () => {",
+              "  pm.response.to.have.status(200);",
+              "  const r = pm.response.json();",
+              "  pm.expect(r.summary.complete && !r.truncated && !r.errors.length && !r.warnings.length).to.equal(true);",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
