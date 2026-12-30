@@ -6,7 +6,7 @@ import { getAccountSelection } from '@/lib/connections/account-selection';
 import { canAdminister, requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
 import { getOnboardingState } from '@/lib/organizations/onboarding';
 import { getAssistantConnectionStatus } from '@/lib/assistants/assistant-connection';
-import { canWriteOnPlan, getOrganizationEntitlement } from '@/lib/billing/plans';
+import { getOrganizationEntitlement } from '@/lib/billing/plans';
 import { oauthAvailability } from '@/lib/connections/provider-oauth';
 import { listConnections, listOrganizationAdAccounts } from '@/lib/repository';
 import { CLOUD_PROVIDERS, isOAuthProvider } from '@/lib/types';
@@ -56,10 +56,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   const initialAssistantStatus = !selection && (accountsEnabled || (!params.accounts_saved && !params.connected && (initialStep === 'agent' || initialStep === 'complete')))
     ? await getAssistantConnectionStatus({ ...tenant, scopes: [] }, state.selectedAgent ?? 'chatgpt').catch(() => undefined) : undefined;
   // An optional brief must never prevent finishing setup or reconnecting an account.
-  const [brief, canEditBrief] = enabledAccounts.length ? await Promise.all([
-    readBrief(tenant.organizationId).catch(() => undefined),
-    canWriteOnPlan(entitlement.plan, tenant.organizationId, tenant.userId, tenant.role).catch(() => false),
-  ]) : [];
+  const brief = enabledAccounts.length ? await readBrief(tenant.organizationId).catch(() => undefined) : undefined;
   const availability = oauthAvailability(tenant.organizationId);
   const providers: OAuthProviderView[] = CLOUD_PROVIDERS.map(id => ({ id, available: isOAuthProvider(id) ? availability[id] : true }));
   return (
@@ -69,7 +66,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
       <OnboardingFlow key={JSON.stringify([tenant.organizationId, selection?.id, params.accounts_saved, params.access_enabled, params.connected, params.step === 'connect'])}
         organizationId={tenant.organizationId}
         projectName={tenant.organizationName}
-        brief={brief} canEditBrief={canEditBrief} userId={tenant.userId}
+        brief={brief}
         setupKind={usage.projects > 1 ? 'new_project' : 'first_project'}
         projectSwitcher={<ProjectSwitcher projects={tenant.projects} currentProjectId={tenant.organizationId}
           editNames={workspace ? <WorkspaceNamesForm {...workspace} projectId={tenant.organizationId} /> : undefined} />}

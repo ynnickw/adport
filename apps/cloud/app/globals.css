@@ -1354,8 +1354,6 @@ input.control-checkbox:disabled { cursor: not-allowed; opacity: .45; }
 .setup-flow .onboarding-title h1 { margin: 0 0 .4rem; scroll-margin-top: 6.5rem; }
 .setup-progress button { display: flex; align-items: center; gap: inherit; border: 0; padding: 0; border-radius: inherit; background: none; color: inherit; font: inherit; cursor: pointer; }
 .setup-progress button:hover, .setup-progress button:focus-visible { color: var(--ink); text-decoration: underline; text-underline-offset: .2em; }
-.setup-draft { display: flex; align-items: center; gap: .5rem; }
-.setup-draft .cell-sub { margin: 0; }
 .workspace-name-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem 1rem; }
 .workspace-name-fields .field { min-width: 0; }
 .workspace-name-fields .control-input { margin: 0; }
@@ -1917,6 +1915,12 @@ input.control-checkbox:disabled { cursor: not-allowed; opacity: .45; }
 .brief-daily { display: flex; flex-wrap: wrap; gap: .625rem 1.5rem; padding: .75rem 1rem; border-radius: var(--radius); background: var(--dashboard-canvas); }
 .brief-daily dd { font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .brief-list > li { padding: .85rem 1.35rem; }
+.brief-intro { padding: 1.2rem var(--brief-inset); border-bottom: 1px solid var(--line-soft); line-height: 1.55; }
+.brief-intro p { margin: 0; }
+.brief-intro .cell-sub { margin-top: .3rem; }
+.brief-card .brief-texts dt { font-size: 1rem; color: var(--ink); }
+.brief-placeholder { color: var(--muted); }
+.brief-texts > div + div { border-top: 1px solid var(--line-soft); padding-top: 1rem; }
 .brief-rules, .brief-texts { display: grid; gap: 1rem; padding: 1.1rem 1.35rem 1.3rem; }
 .brief-rules dt, .brief-texts dt { margin-bottom: .35rem; }
 .brief-rules dd { font-size: .9375rem; line-height: 1.5; overflow-wrap: anywhere; }
@@ -1981,7 +1985,7 @@ input.control-checkbox:disabled { cursor: not-allowed; opacity: .45; }
   .brief-summary .status { font-size: .75rem; padding-inline: .4rem; }
   .brief-card .brief-actions { gap: .25rem; }
   .brief-actions .button.small { padding-inline: .5rem; }
-  .brief-note-form, .brief-foot, .brief-none, .brief-list > li, .brief-rules, .brief-texts { padding-inline: 1rem; }
+  .brief-note-form, .brief-foot, .brief-none, .brief-list > li, .brief-intro, .brief-rules, .brief-texts { padding-inline: 1rem; }
 }
 @container monitoring (max-width: 320px) {
   .brief-actions .button.small:not(.brief-refresh) svg { display: none; }
@@ -2177,16 +2181,9 @@ a.pager-step:hover { border-color: var(--rule-strong); }
 }
 
 /* Project brief */
-.brief-focus, .brief-block { padding: 1.2rem var(--brief-inset); display: grid; gap: 1.1rem; container-type: inline-size; }
-.brief-focus, .brief-block, .brief-expand, .brief-flow, .brief-record { overflow-wrap: anywhere; line-height: 1.55; font-size: .9rem; }
-.brief-focus h3 { margin: 0 0 .3rem; font-size: clamp(1.2rem, 3.3cqi, 1.7rem); letter-spacing: -.025em; line-height: 1.24; }
-.brief-focus p, .brief-flow p { margin: 0; color: var(--muted); }
-.brief-today { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem 2rem; border-top: 1px solid var(--line-soft); padding-top: 1rem; }
-.brief-today strong { display: block; margin-bottom: .4rem; }
-.brief-today ol { padding-left: 1.25rem; margin: 0; }
-.brief-today li + li { margin-top: .35rem; }
-.brief-today li::marker { color: var(--muted); }
-.brief-today .cell-sub { display: inline; }
+.brief-block { padding: 1.2rem var(--brief-inset); display: grid; gap: 1.1rem; container-type: inline-size; }
+.brief-block, .brief-expand, .brief-flow, .brief-record { overflow-wrap: anywhere; line-height: 1.55; font-size: .9rem; }
+.brief-flow p { margin: 0; color: var(--muted); }
 .brief-expand { border: 0; border-top: 1px solid var(--line-soft); }
 .brief-expand > summary, .brief-more > summary { min-height: 3rem; padding: .85rem 1.25rem; color: inherit; }
 .brief-more { margin-top: 1rem; }
@@ -2213,9 +2210,8 @@ a.pager-step:hover { border-color: var(--rule-strong); }
 .brief-diff dd:last-child { padding-left: .65rem; border-left: 2px solid var(--signal); }
 .brief-evidence .disclosure-content { display: grid; gap: .65rem; font-size: .8125rem; }
 .brief-note-form .field .control-input[type="date"], .brief-note-form .select-trigger { max-width: 100%; }
-@container (max-width: 35rem) { .brief-today { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 600px) {
-  .brief-focus, .brief-block, .brief-note-form, .brief-expand > summary, .brief-more > summary { padding: .9rem; }
+  .brief-block, .brief-note-form, .brief-expand > summary, .brief-more > summary { padding: .9rem; }
   .brief-note-form > div, .brief-inline { flex-wrap: wrap; }
   .brief-item .button, .brief-note-status > summary { min-height: 40px; }
   .brief-note-form .field input, .brief-note-form textarea { font-size: 16px; }

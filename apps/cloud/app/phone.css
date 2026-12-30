@@ -91,11 +91,10 @@
   .setup-flow .onboarding-title h1 { margin-bottom: 0; scroll-margin-top: 4rem; }
   .setup-flow .onboarding-title p { margin-top: .4rem; }
   .setup-flow-content, .setup-connect, .setup-connect-body, .setup-connect-instructions, .first-answer { grid-template-columns: minmax(0, 1fr); }
-  .setup-connect .button, .setup-flow .button, .setup-draft .link-button, .first-answer-topics button { min-height: 2.75rem; }
+  .setup-connect .button, .setup-flow .button, .first-answer-topics button { min-height: 2.75rem; }
   .setup-connect-help, .first-answer summary { min-height: 2.75rem; align-content: center; }
   .setup-prompt-fallback { font-size: 1rem; }
   .setup-first-question > div { min-width: 0; }
-  .setup-draft { justify-content: center; }
   .setup-connect .assistant-code:not(.is-command) { grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .5rem; }
 }
 @media (max-width: 600px) {

@@ -18,7 +18,7 @@ async function renderBrief(projectId?: string) {
   if (projectId && projectId !== tenant.organizationId) return <OtherProject tenant={tenant} projectId={projectId} path="/dashboard/brief" />;
   const { brief, accounts, members, ...access } = await briefDashboard(tenant);
   return <main className="page">
-    <BriefManager key={tenant.organizationId} projectId={tenant.organizationId} userEmail={tenant.email} userId={tenant.userId} workspace={await workspace(tenant, brief, accounts)} brief={brief}
+    <BriefManager key={tenant.organizationId} projectId={tenant.organizationId} userEmail={tenant.email} workspace={await workspace(tenant, brief, accounts)} brief={brief}
       accounts={accounts.map(({ provider, accountId, name, currency }) => ({ provider, accountId, name, currency }))} members={members.map(member => member.email)} {...access} />
   </main>;
 }
