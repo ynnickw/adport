@@ -75,7 +75,13 @@ it('requires same-origin admin consent and binds state to the authorizing projec
   session.mockResolvedValueOnce({ ...user, role: 'member' });
   expect((await start()).status).toBe(403);
   const response = await start();
-  const url = new URL(response.headers.get('location')!);
+  expect(response.status).toBe(200);
+  expect(response.headers.get('cache-control')).toContain('no-store');
+  const html = await response.text();
+  const url = new URL(html.match(/content="0;url=([^"]+)"/)![1]!.replaceAll('&amp;', '&'));
+  expect(url.origin + url.pathname).toBe('https://slack.com/oauth/v2/authorize');
+  expect(html).toContain('Continue to Slack');
+  expect(url.searchParams.get('redirect_uri')).toBe(base + '/api/slack/callback');
   expect(url.searchParams.get('scope')).toBe('commands,incoming-webhook');
   const state = url.searchParams.get('state')!;
   const finish = (s: string) => callback(new NextRequest(base + '/api/slack/callback?code=one&state=' + s, {

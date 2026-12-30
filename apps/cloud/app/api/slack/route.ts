@@ -34,7 +34,15 @@ export async function POST(request: Request) {
     const url = new URL('https://slack.com/oauth/v2/authorize');
     url.search = new URLSearchParams({ client_id: env().SLACK_CLIENT_ID!, scope: 'commands,incoming-webhook',
       redirect_uri: new URL('/api/slack/callback', base).href, state }).toString();
-    const response = NextResponse.redirect(url, 303);
+    // Keep the form submission same-origin. Browsers apply form-action to a
+    // cross-origin 303 as well, even after the POST has completed.
+    const destination = url.href.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+    const response = new NextResponse(
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Connect Adport to Slack</title>` +
+      `<meta http-equiv="refresh" content="0;url=${destination}"></head>` +
+      `<body><a href="${destination}">Continue to Slack</a></body></html>`,
+      { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' } },
+    );
     const value = encryptSecret({ organizationId, userId, state, currency, threshold, expires: Date.now() + 600000 }, 'slack-install');
     response.cookies.set('slack-install', value, { httpOnly: true, secure: true, sameSite: 'lax', path: '/api/slack/callback', maxAge: 600 });
     return response;
