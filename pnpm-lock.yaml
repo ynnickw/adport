@@ -8,13 +8,15 @@ overrides:
   cross-spawn@<7.1.1: 7.1.2
   vite@>=7.0.0 <7.3.7: 7.3.8
 
+pnpmfileChecksum: sha256-A4O98Ux5iE/ov71yBW9N2j+FfXrPQ6pMqxOlt3kX9M0=
+
 importers:
 
   .:
     devDependencies:
       tsup:
         specifier: ^9.0.0
-        version: 9.0.0(postcss@8.5.35)(typescript@7.1.2)(yaml@2.9.1)
+        version: 9.0.0(postcss@8.5.35)(yaml@2.9.1)
       turbo:
         specifier: 2.11.17
         version: 2.11.17
@@ -2285,7 +2287,6 @@ packages:
       '@microsoft/api-extractor': ^7.36.0
       '@swc/core': ^1
       postcss: ^8.4.12
-      typescript: '>=4.5.0'
     peerDependenciesMeta:
       '@microsoft/api-extractor':
         optional: true
@@ -2293,11 +2294,14 @@ packages:
         optional: true
       postcss:
         optional: true
-      typescript:
-        optional: true
 
   turbo@2.11.17:
     resolution: {integrity: sha512-ISA2d/v3zKaj1OCzV+KX6kAzjU44x0+1p6YrP+NYWzxm7L4CoXwxFAJhzpWEsMmTwOs8bFiV8ms8olpu8QTY0w==}
+    hasBin: true
+
+  typescript@6.0.3:
+    resolution: {integrity: sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw==}
+    engines: {node: '>=14.17'}
     hasBin: true
 
   typescript@7.1.2:
@@ -3742,7 +3746,7 @@ snapshots:
 
   tslib@2.9.1: {}
 
-  tsup@9.0.0(postcss@8.5.35)(typescript@7.1.2)(yaml@2.9.1):
+  tsup@9.0.0(postcss@8.5.35)(yaml@2.9.1):
     dependencies:
       bundle-require: 5.1.0(esbuild@0.28.2)
       cac: 7.1.1
@@ -3761,9 +3765,9 @@ snapshots:
       tinyexec: 1.4.0
       tinyglobby: 0.2.17
       tree-kill: 1.2.2
+      typescript: 6.0.3
     optionalDependencies:
       postcss: 8.5.35
-      typescript: 7.1.2
     transitivePeerDependencies:
       - jiti
       - tsx
@@ -3777,6 +3781,8 @@ snapshots:
       '@turbo/linux-arm64': 2.11.17
       '@turbo/windows-64': 2.11.17
       '@turbo/windows-arm64': 2.11.17
+
+  typescript@6.0.3: {}
 
   typescript@7.1.2:
     optionalDependencies:
