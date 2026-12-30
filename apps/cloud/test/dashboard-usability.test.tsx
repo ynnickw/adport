@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { parseCampaignRange } from '@/app/dashboard/reports/range';
 import { FindingsTable } from '@/app/dashboard/findings/findings-table';
@@ -54,11 +54,11 @@ it('announces successful access changes without inserting a row or hiding a save
     accounts={[{ provider: 'gsc', accountId: 'domain', name: 'Example', currency: null, status: 'siteOwner', enabled: false }]} category="analytics" /></ToastProvider>);
   const toggle = screen.getByRole('switch', { name: 'Adport access for Example' });
   fireEvent.click(toggle);
-  expect(await within(screen.getByRole('status', { name: 'Notifications' })).findByText('Adport access enabled for Example.')).toBeTruthy();
+  expect(await within(screen.getByRole('region', { name: 'Notifications' })).findByText('Adport access enabled for Example.')).toBeTruthy();
   expect(within(screen.getByRole('region', { name: 'Analytics account access' })).queryByText(/Adport access enabled/)).toBeNull();
   expect(toggle.getAttribute('aria-checked')).toBe('true');
-  fireEvent.click(within(screen.getByRole('status', { name: 'Notifications' })).getByRole('button', { name: 'Dismiss notification' }));
-  expect(screen.queryByText('Adport access enabled for Example.')).toBeNull();
+  fireEvent.click(within(screen.getByRole('region', { name: 'Notifications' })).getByRole('button', { name: 'Dismiss notification' }));
+  await waitFor(() => expect(screen.queryByText('Adport access enabled for Example.')).toBeNull());
   fireEvent.click(toggle);
   expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Retry this change');
   expect(toggle.getAttribute('aria-checked')).toBe('true');

@@ -60,7 +60,7 @@
   /* Help has its place in the project row, so nothing floats above the page. */
   .app-shell .support-fab { display: none; }
   .app-shell .save-bar { bottom: var(--bottom-bar); }
-  body:has(.app-shell) .toast-stack { bottom: calc(var(--bottom-bar) + .75rem); }
+  body:has(.app-shell) { --toast-bottom: calc(var(--bottom-bar) + .75rem); }
 }
 @media (max-width: 600px) {
   .dashboard-scroll { --page-gutter: 1rem; }

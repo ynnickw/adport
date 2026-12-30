@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DashboardPageHeader } from '@/components/ui/ui';
 import { RouteLoading } from '@/components/ui/route-loading';
@@ -24,6 +24,31 @@ it('uses four metric-shaped placeholders while the Overview route loads', () => 
   const { container } = render(<RouteLoading title="Overview" label="Loading overview" layout="overview" />);
   expect(container.querySelectorAll('.overview-metrics .metric')).toHaveLength(4);
   expect(screen.getByRole('status').textContent).toBe('Loading overview');
+});
+
+it('shows the check only on the copied button and restarts its timer on repeat copies', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
+  try {
+    render(<ToastProvider><CopyButton label="Copy URL" value="url" /><CopyButton label="Copy JSON" value="{}" /></ToastProvider>);
+    const button = screen.getByRole('button', { name: 'Copy URL' });
+    const copy = () => act(async () => { fireEvent.click(button); });
+    await copy();
+    expect(button.querySelector('svg')).toBeTruthy();
+    expect(within(button).getByText('Copy URL').style.visibility).toBe('hidden');
+    expect(screen.getByRole('button', { name: 'Copy JSON' }).querySelector('svg')).toBeNull();
+    act(() => { vi.advanceTimersByTime(1000); });
+    await copy();
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(button.querySelector('svg')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Notifications' }).textContent).toBe('');
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(button.querySelector('svg')).toBeNull();
+    expect(within(button).getByText('Copy URL').style.visibility).toBe('');
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });
 
 it('keeps the copy control label stable when the clipboard is unavailable and announces the reason', async () => {

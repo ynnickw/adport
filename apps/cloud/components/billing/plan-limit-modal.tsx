@@ -13,7 +13,7 @@ import { BillingForm } from '@/app/dashboard/billing/billing-form';
 import { startProjectSubscriptionForm, changeProjectSubscriptionForm, currentProjectBilling, openProjectBillingPortalForm, type ProjectBilling } from '@/app/dashboard/billing/actions';
 import { planChangeLabel } from '@/lib/billing/plan-change';
 import { Notice } from '../ui/feedback';
-import { useToast } from '../ui/toast';
+import { CopyButton } from '../ui/copy-button';
 import { PaywallImpression, useBillingAnalytics } from '../product-analytics/billing-analytics';
 import type { UpgradeClickedEvent } from '@/lib/product-analytics/analytics-events';
 import type { BillingInterval } from '@/lib/billing/plans';
@@ -35,7 +35,6 @@ function UpgradePaywall({ limit, selection, onClose, source }: { limit: PlanLimi
   const [currentBilling, setCurrentBilling] = useState<ProjectBilling>();
   const interval = chosenInterval ?? currentBilling?.interval ?? 'monthly';
   const [copyFailedFor, setCopyFailedFor] = useState<PaidPlanId>();
-  const toast = useToast();
   const track = useBillingAnalytics();
   const canManage = context.canManageBilling;
   const projectId = context.projectId ?? limit.projectId;
@@ -61,11 +60,6 @@ function UpgradePaywall({ limit, selection, onClose, source }: { limit: PlanLimi
       {selection ? <Button type="button" className="button secondary" onClick={selection.saveLater}>Save for later</Button> : null}
     </Dialog>;
   }
-  async function copy(plan: PaidPlanId) {
-    track(upgradeInteraction(plan, 'share'));
-    try { await navigator.clipboard.writeText(new URL(path(plan), window.location.origin).href); setCopyFailedFor(undefined); toast('Plan link copied.'); }
-    catch { setCopyFailedFor(plan); }
-  }
   const billingNotice = currentBilling?.hold ? <Notice><p>{currentBilling.hold}</p>
     <BillingForm action={openProjectBillingPortalForm.bind(null, projectId)} label="Manage billing" pendingLabel="Opening billing…" className="button secondary" /></Notice>
     : currentBilling && !currentBilling.interval && !chosenInterval ? <Notice>Your billing cycle could not be loaded, so these are monthly prices. If you pay yearly, choose Yearly in the plan comparison first.</Notice> : null;
@@ -82,7 +76,11 @@ function UpgradePaywall({ limit, selection, onClose, source }: { limit: PlanLimi
     const coversRequest = PAID_PLAN_IDS.indexOf(plan) >= minimum;
     if (context.planId === plan) actions[plan] = <span className="pricing-action pricing-action-current">Current plan</span>;
     else if (!coversRequest) actions[plan] = <span className="pricing-action pricing-action-current">Doesn’t cover this request</span>;
-    else if (!canManage) actions[plan] = <Button className={className} type="button" onClick={() => void copy(plan)}>Copy {catalog[plan].name} plan link</Button>;
+    else if (!canManage) actions[plan] = <CopyButton key={interval} primary inline className={className} label={`Copy ${catalog[plan].name} plan link`}
+      value={() => {
+        track(upgradeInteraction(plan, 'share'));
+        return new URL(path(plan), window.location.origin).href;
+      }} onCopySuccess={() => setCopyFailedFor(undefined)} onCopyFailure={() => setCopyFailedFor(plan)} />;
     else if (canChangeSubscription && !currentBilling) actions[plan] = <span className="pricing-action pricing-action-current">Loading billing…</span>;
     else if (currentBilling?.hold) actions[plan] = <span className="pricing-action pricing-action-current">Unavailable for now</span>;
     else if (billing?.hasSubscription) actions[plan] = billing.portalAvailable && billing.available[plan][interval] ? <BillingForm returnToSelection={Boolean(selection)} key={interval} action={changeProjectSubscriptionForm.bind(null, projectId, plan, interval)} label={planChangeLabel(context.planId, plan, interval)} pendingLabel="Opening plan change…" className={className} analytics={isPlanUpgrade(context.planId, plan) ? upgradeInteraction(plan, 'change_plan') : undefined} /> : <span className="pricing-action pricing-action-current">Billing unavailable</span>;

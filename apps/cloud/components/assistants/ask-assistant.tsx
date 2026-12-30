@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { PiCopy, PiX } from 'react-icons/pi';
+import { PiX } from 'react-icons/pi';
 import { AgentIdentityLogo, assistantSetup } from '@/app/dashboard/agents/agent-setup-guide';
 import { DashboardLink as Link } from '../dashboard/dashboard-navigation';
 import { Button, Textarea } from '../ui/controls';
@@ -26,7 +26,7 @@ export function AskAssistant({ projectId, userId, projectName, clientName, provi
     </Link>
     <ScrollRow className="ask-assistant-questions" current="" label="Copy a question">
       {assistantQuestions(projectName, providers, { projectId }).map(({ id, title, prompt }) => <CopyButton key={id} value={prompt} label={`Copy prompt: ${title}`}
-        caption={<>{title}<PiCopy aria-hidden="true" /></>} copiedMessage={`Prompt copied. Paste it into ${assistant}.`} onCopyFailure={() => setFailedPrompt(prompt)} />)}
+        caption={title} trailingIcon onCopyFailure={() => setFailedPrompt(prompt)} />)}
     </ScrollRow>
     <Button type="button" className="icon-button" aria-label="Hide suggested questions" onClick={() => {
       dismiss();

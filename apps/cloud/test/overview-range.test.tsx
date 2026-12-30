@@ -237,8 +237,8 @@ it('copies the API tool search configuration with a placeholder for the key', as
     ],
   });
   expect(writeText.mock.calls[2]![0]).toBe('https://app.adport.test/api/v1/accounts');
-  expect(await screen.findByText('Copied to clipboard.')).toBeTruthy();
-  expect(screen.getAllByText('Copied to clipboard.')).toHaveLength(1);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Copy List ad accounts URL' }).textContent).toContain('Copied!'));
+  expect(screen.queryByText('Copied to clipboard.')).toBeNull();
 });
 
 it('stops a stuck overview request and lets the user retry without displaying late results', async () => {
