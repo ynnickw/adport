@@ -31,8 +31,20 @@ const report = z.object({
 export function message(input: unknown, limit: z.infer<typeof limits>, base: string) {
   const { summary, errors, warnings, resolved_date_range: dates } = report.parse(input);
   if (errors.length && !summary.groups.length) throw Error('No providers available');
-  const lines = ['Adport · ' + dates.start + (dates.end === dates.start ? '' : ' to ' + dates.end)];
-  if (!summary.complete || errors.length || warnings.length) lines.push('Partial report or provider warning. Check Adport before acting.');
+  return renderReport(summary, Boolean(errors.length || warnings.length), limit, base, 'Adport · ' + dates.start + (dates.end === dates.start ? '' : ' to ' + dates.end));
+}
+
+export function sampleMessage(base: string) {
+  return renderReport({ complete: true, groups: [
+    { currency: 'USD', metrics: { spend: 540, conversions: 28, roas: 3.2 } },
+    { currency: 'EUR', metrics: { spend: 185, conversions: 15, roas: 4 } },
+  ] }, false, { currency: 'USD', threshold: 500 }, base, 'Adport · Sample data · Example USD 500 threshold');
+}
+
+function renderReport(summary: z.infer<typeof report>['summary'], hasWarnings: boolean,
+  limit: z.infer<typeof limits>, base: string, title: string) {
+  const lines = [title];
+  if (!summary.complete || hasWarnings) lines.push('Partial report or provider warning. Check Adport before acting.');
   const fmt = (n?: number | null) => n == null ? 'N/A' : n.toFixed(2);
   for (const { currency, metrics: m } of summary.groups) {
     const label = currency && /^[A-Z]{3}$/.test(currency) ? currency : 'Unknown currency';
