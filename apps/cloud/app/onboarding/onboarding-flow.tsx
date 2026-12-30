@@ -1,7 +1,7 @@
 'use client';
 
 import type { BriefView } from '@adport/core';
-import { DraftDialog, firstQuestion, useDraft } from '../dashboard/brief/brief-draft';
+import { firstQuestion } from '../dashboard/brief/brief-draft';
 import { FirstReport } from './first-report';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
@@ -29,8 +29,8 @@ import { PiQuestion } from 'react-icons/pi';
 type Step = 'welcome' | SetupStep | 'complete';
 type StepAction = 'next' | 'back' | 'revisit' | 'exit';
 
-export function OnboardingFlow({ brief, canEditBrief, userId, organizationId, projectName, setupKind, projectSwitcher, resuming = false, initialStep, initialAgent, initialAssistantStatus, baseUrl, listings, connectedProvider, pendingSelection, accountsSaved = false, accountsEnabled = false, oauthError, providers, connections, accounts, maxActiveAccounts, organizationActiveCount, returnTo }: {
-  brief?: BriefView; canEditBrief?: boolean; userId?: string;
+export function OnboardingFlow({ brief, organizationId, projectName, setupKind, projectSwitcher, resuming = false, initialStep, initialAgent, initialAssistantStatus, baseUrl, listings, connectedProvider, pendingSelection, accountsSaved = false, accountsEnabled = false, oauthError, providers, connections, accounts, maxActiveAccounts, organizationActiveCount, returnTo }: {
+  brief?: BriefView;
   organizationId: string;
   projectName: string;
   setupKind: 'first_project' | 'new_project';
@@ -111,8 +111,6 @@ export function OnboardingFlow({ brief, canEditBrief, userId, organizationId, pr
     finally { if (!leaving) { flight.current = false; setAction(undefined); } }
   }
 
-  const resumeDraft = useDraft(organizationId, userId ?? '');
-  const [draftOpen, setDraftOpen] = useState(false);
   const selectingAccounts = step === 'accounts' && Boolean(pendingSelection);
   const selectionInventory = pendingSelection?.replacesInventory ? [] : accounts.filter(account => account.provider === pendingSelection?.provider);
   const skip = () => void advance(step, { skip: true }, 'exit');
@@ -166,12 +164,6 @@ export function OnboardingFlow({ brief, canEditBrief, userId, organizationId, pr
               : null}
             <AssistantConnect organizationId={organizationId} briefQuestion={brief?.configured ? firstQuestion(brief) : undefined} baseUrl={baseUrl} projectName={projectName} initialAgent={agent} initialStatus={assistantStatus} listings={listings} onSelectionChange={setAgent} onStatusChange={setAssistantStatus} canManageAccounts
               accountAction={<Button type="button" className="link-button" disabled={busy} onClick={() => void advance(accountStepAvailable ? 'accounts' : 'connect', {}, 'back')}>{accountStepAvailable ? 'Enable an account' : 'Connect a platform'}</Button>} />
-            {brief && hasEnabledAccounts && canEditBrief && (!brief.configured || resumeDraft.draft) ? <div className="setup-draft">
-              <Button type="button" className="link-button" onClick={() => setDraftOpen(true)}>{resumeDraft.draft ? 'Resume draft' : 'Generate my brief'}</Button>
-              <span className="cell-sub">Optional</span>
-              {draftOpen ? <DraftDialog {...resumeDraft} projectId={organizationId} brief={brief}
-                onSave={() => router.refresh()} onClose={() => setDraftOpen(false)} /> : null}
-            </div> : null}
           </> : null}
           </div>
           {!selectingAccounts && (step !== 'connect' || accountStepAvailable) ? <div className="setup-flow-actions" data-step={step}>

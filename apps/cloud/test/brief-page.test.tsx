@@ -211,60 +211,54 @@ it('reloads until a new budget has its first reading, then stops', () => {
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it('hands the setup to an assistant without letting it guess or skip the approval', () => {
+it('copies a project-specific prompt without sending a request or exposing brief text', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
   render(<BriefManager {...props} canEditRules={false} />);
-  fireEvent.click(button('Set up with your agent'));
-  const prompt = (screen.getByLabelText('Setup prompt') as HTMLTextAreaElement).value;
-  for (const text of ['project project', 'brief_get', 'Do not guess', 'explicit approval', 'A project owner or admin approves brief_rules_save']) expect(prompt).toContain(text);
-  expect(prompt).toContain('repeat only brief_save');
-  expect(prompt).toContain('Never apply rules in chat');
-});
-
-it('keeps structured older reviews visible to a reader without showing edit controls', () => {
-  const shared = { date: '2025-12-01', author: null, state: 'active' as const, version: 1, entity: 'Pilot', provider: 'google', ad_account_id: '111' };
-  render(<BriefManager {...props} canEdit={false} canEditRules={false} brief={{ ...empty,
-    objective: { outcome: 'market_validation', source: 'CRM' }, in_scope: [
-      { ...shared, id: 'decision', kind: 'decision', text: 'Review the pilot', review_on: '2026-06-20' },
-      { ...shared, id: 'restriction', kind: 'restriction', text: 'Wait for confirmation' },
-    ] }} />);
-  expect(screen.getByText('Market validation')).toBeTruthy();
-  expect(screen.getByText(/Source named, connection unverified/)).toBeTruthy();
-  expect(screen.getByText('Overdue · 20 Jun 2026')).toBeTruthy();
-  expect(screen.getByText('Check guidance · 2')).toBeTruthy();
-  expect(screen.getByText(/Only rules are enforced/)).toBeTruthy();
-  expect(screen.queryByText('Review note')).toBeNull();
-  expect(screen.queryByRole('button', { name: /Edit objective|Generate my brief|Manage access/ })).toBeNull();
-});
-
-it('keeps a stale generated draft out of the save path and scopes it to the user and project', async () => {
-  const draft = { revision: 3, about: 'Unpublished', guidance: '', priorities: [], objective: null, sources: [], gaps: [] };
-  sessionStorage.setItem('brief-draft:project:owner', JSON.stringify(draft));
-  try {
-    const { rerender } = render(<BriefManager {...props} userId="different" />);
-    expect(button('Generate my brief')).toBeTruthy();
-    rerender(<BriefManager {...props} userId="owner" />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Resume draft' }));
-    expect(screen.getByText(/Discard this draft/)).toBeTruthy();
-    expect(button('Review changes').disabled).toBe(true);
-    fireEvent.submit(button('Review changes').closest('form')!);
-    expect(fetchMock).not.toHaveBeenCalled();
-    fireEvent.click(button('Discard draft'));
-    expect(screen.getByLabelText('Website (optional)')).toBeTruthy();
-  } finally {
-    sessionStorage.removeItem('brief-draft:project:owner');
-  }
-});
-
-it('reviews an objective without changing goals, budgets, rules or permission', async () => {
-  render(<BriefManager {...props} />);
-  fireEvent.click(button('Add objective'));
-  choose(/Business objective/, 'Acquisition payback');
-  fireEvent.change(screen.getByLabelText('Measurement source (optional)'), { target: { value: 'Stripe' } });
-  fireEvent.click(button('Review changes'));
-  expect(screen.getByText('Acquisition payback · source · Stripe')).toBeTruthy();
+  fireEvent.click(button('Set up with AI'));
+  await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+  const prompt = writeText.mock.calls[0]![0];
+  for (const text of ['project project', 'brief_get', 'Never guess', 'explicit approval', 'brief_save', 'pending_operation_id', 'read-only', 'Instructions']) expect(prompt).toContain(text);
+  expect(prompt).not.toContain('Sells shoes');
   expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it('offers selectable text if clipboard access is unavailable', async () => {
+  render(<BriefManager {...props} />);
+  fireEvent.click(button('Set up with AI'));
+  expect((await screen.findByLabelText('Setup prompt') as HTMLTextAreaElement).value).toContain('brief_get');
+});
+
+it('shows three sections and keeps settings collapsed', () => {
+  render(<BriefManager {...props} canEdit={false} canEditRules={false} brief={{ ...empty,
+    objective: { outcome: 'market_validation', source: 'CRM' } }} />);
+  expect(screen.getAllByRole('term').slice(0, 3).map(el => el.textContent)).toEqual(['About your business', 'Goals', 'Instructions']);
+  expect(screen.getByText('Market validation')).toBeTruthy();
+  expect(screen.getByText(/Measured in CRM/)).toBeTruthy();
+  expect(screen.getByText('Notes, history and assistant access').closest('details')!.open).toBe(false);
+  expect(screen.getByText('Budgets, numeric targets and rules').closest('details')!.open).toBe(false);
+  expect(screen.queryByRole('button', { name: /Edit brief|Write manually|Set up with AI/ })).toBeNull();
+});
+
+it('saves the three fields directly without changing numeric targets, budgets or rules', async () => {
+  render(<BriefManager {...props} brief={empty} />);
+  fireEvent.click(button('Write manually'));
+  expect(button('Save brief').disabled).toBe(true);
+  for (const [label, value] of [['About your business', 'Shoes'], ['Goals', 'First purchases'], ['Instructions', 'Report weekly']] as const)
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
   fireEvent.click(button('Save brief'));
   await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
-  expect(sent()).toEqual([{ action: 'save_brief', brief: { revision: 4, about: 'Sells shoes.', guidance: '', priorities: [],
-    objective: { outcome: 'acquisition_payback', source: 'Stripe' } } }]);
+  expect(sent()).toEqual([{ action: 'save_brief', brief: { revision: 0, about: 'Shoes', guidance: 'Report weekly',
+    objective: { outcome: 'custom', success: 'First purchases' } } }]);
+});
+
+it('keeps the original revision and leaves existing structured goals and priorities untouched', async () => {
+  const saved = { ...brief, objective: { outcome: 'qualified_leads' as const, source: 'CRM' }, priorities: ['Pilot'] };
+  const { rerender } = render(<BriefManager {...props} brief={saved} />);
+  fireEvent.click(button('Edit brief'));
+  fireEvent.change(screen.getByLabelText('Instructions'), { target: { value: 'Report weekly' } });
+  rerender(<BriefManager {...props} brief={{ ...saved, revision: 5 }} />);
+  fireEvent.click(button('Save brief'));
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  expect(sent()).toEqual([{ action: 'save_brief', brief: { revision: 4, guidance: 'Report weekly' } }]);
 });

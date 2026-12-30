@@ -75,12 +75,13 @@ try {
       if (width <= 430) {
         assert.ok(await page.locator('.setup-assistant-tabs button, .first-answer-topics button, .setup-progress button').evaluateAll(
           nodes => nodes.every(node => node.getBoundingClientRect().height >= 40)), 'Small setup target at ' + width);
-        assert.ok(await page.locator('.setup-connect-body').evaluate(el => el.getBoundingClientRect().top < 450));
+        if (stage === 'prompt') assert.ok(await button('Copy prompt').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+        else assert.ok(await page.locator('.setup-connect-body').evaluate(el => el.getBoundingClientRect().top < 450));
       }
       if ([390, 1366].includes(width)) await shot(stage + '-' + width);
     }
   };
-  await button('Generate my brief').waitFor();
+  await page.locator('.setup-connect').waitFor();
   assert.equal(await page.locator('.onboarding-title button, .onboarding-title a').count(), 0);
   await checkSetup('connect');
   await page.setViewportSize({ width: 390, height: 844 });
@@ -90,32 +91,10 @@ try {
   await page.keyboard.press('Escape');
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
   await page.setViewportSize({ width: 1366, height: 960 });
-  await button('Generate my brief').click();
-  await page.keyboard.press('Escape');
-  await page.getByRole('dialog').waitFor({ state: 'hidden' });
-  await button('Generate my brief').focus();
-  await page.keyboard.press('Enter');
-  await page.getByLabel('Client material (optional)').fill('Atlas helps indie developers market mobile apps. Focus on first-time purchasers.');
-  await button('Create draft').click();
-  await page.getByLabel('What counts as success?').fill('First purchase from a new customer');
-  await page.getByLabel('Measurement source (optional)').fill('Stripe');
-  await page.getByLabel(/Current priorities/).fill('Validate first-purchase tracking\nReview screenshot and competitor campaigns');
-  await button('Resume later').click();
-  await page.waitForLoadState('networkidle');
-  await page.reload();
-  await button('Resume draft').click();
-  assert.equal(await page.getByLabel('Measurement source (optional)').inputValue(), 'Stripe');
-  await button('Review changes').click();
-  await page.getByText('Only these brief fields', { exact: false }).waitFor();
-  await shot('review');
-  await accessibility('review', 'dialog');
-  await button('Save brief').click();
-  await page.getByRole('dialog').waitFor({ state: 'hidden' });
-  await page.locator('.setup-draft').waitFor({ state: 'detached' });
   assert.equal(await button('Generate my brief').count(), 0);
   assert.equal(await button('Edit brief').count(), 0);
   await shot('onboarding');
-  // Only the external assistant sign-in status is simulated. The saved brief is read from the test database.
+  // Only the external assistant sign-in status is simulated. The brief is still empty.
   await page.route(base + '/api/onboarding?organization_id=' + project + '&agent=*', route => route.fulfill({ json: {
     authorized: true, verified: false, hasAccounts: true, providers: ['google'], clientName: 'ChatGPT',
   } }));
@@ -125,7 +104,7 @@ try {
   await checkSetup('prompt');
   await page.getByText('View prompt', { exact: true }).click();
   const prompt = await page.getByLabel('Prompt to copy manually').inputValue();
-  assert.ok(prompt.includes(project) && prompt.includes('brief_get') && prompt.includes('new paying customers'));
+  assert.ok(prompt.includes(project) && prompt.includes('brief_get') && prompt.includes('If the brief is empty'));
   assert.ok(prompt.includes('Do not make any ad changes or save anything') && !prompt.includes('Stripe') && !prompt.includes('Atlas helps'));
   await page.unroute(base + '/api/onboarding?organization_id=' + project + '&agent=*');
   await button('Skip assistant setup').or(button('Continue to dashboard')).click();
@@ -141,7 +120,24 @@ try {
   await page.waitForURL(/\/dashboard\/brief/);
   await tabs.locator('a[href="/dashboard/brief"][aria-current="page"]').waitFor();
   await page.setViewportSize({ width: 1366, height: 960 });
-  await page.getByText('New paying customers', { exact: true }).waitFor();
+  const more = page.getByText('Notes, history and assistant access', { exact: true });
+  await button('Write manually').waitFor();
+  for (const width of [1366, 390, 320]) {
+    await page.setViewportSize({ width, height: width > 600 ? 960 : 844 });
+    await page.evaluate(() => document.fonts.ready);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Empty brief overflow at ' + width);
+    await shot('empty-' + width);
+  }
+  await button('Write manually').click();
+  await page.getByLabel('About your business').fill('Atlas helps indie developers market mobile apps.');
+  await page.getByLabel('Goals', { exact: true }).fill('First purchase from a new customer');
+  await page.getByLabel('Instructions', { exact: true }).fill('Report weekly.');
+  await shot('editor-mobile');
+  await accessibility('edit', 'dialog');
+  await button('Save brief').click();
+  await page.getByText('First purchase from a new customer', { exact: true }).waitFor();
+  await page.setViewportSize({ width: 1366, height: 960 });
+  await more.click();
   await button('Add note').click();
   const kind = page.getByRole('combobox', { name: 'Note type' });
   await kind.click();
@@ -175,8 +171,9 @@ try {
   await page.waitForLoadState('networkidle');
   await page.reload();
   // Scope to the active dashboard. A streamed Next response can also hold a hidden copy until hydration.
-  await page.getByRole('main').getByText(/Last assistant read · Atlas research assistant/).waitFor();
+  await more.click();
   await page.getByRole('main').getByText('Assistant access and reads').click();
+  await page.getByText(/Atlas research assistant · v1/).waitFor();
   await button('Preview what your assistant sees').click();
   await page.getByRole('dialog').getByText(/"access": "read"/).waitFor();
   await page.keyboard.press('Escape');
@@ -198,6 +195,7 @@ try {
   await page.getByText('Preview only', { exact: true }).waitFor();
   await page.getByRole('main').getByText('Assistant access and reads').click();
   await page.getByText('Assistant authority updated.', { exact: true }).first().waitFor({ state: 'hidden' });
+  await more.click();
   for (const width of [1366, 820, 430, 390, 320]) {
     await page.setViewportSize({ width, height: width > 600 ? 960 : 860 });
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -206,6 +204,7 @@ try {
     await shot('brief-' + width);
     if ([1366, 390].includes(width)) await accessibility('brief-' + width, 'main');
   }
+  await more.click();
   const experiment = page.locator('#notes li').filter({ hasText: 'acquisition pilot' });
   await experiment.getByText('Review note').click();
   await experiment.getByRole('combobox', { name: /Note status/ }).click();
@@ -218,11 +217,11 @@ try {
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
   await page.locator('#notes').getByText('The acquisition pilot needs a larger sample before we decide.', { exact: true }).waitFor();
   assert.equal(await button('Review suggestion').count(), 0);
-  await button('Edit objective').click();
-  await page.getByLabel('What counts as success?').fill('Revised definition');
-  await button('Review changes').click();
+  await button('Edit brief').click();
+  await page.getByLabel('Goals', { exact: true }).fill('Revised definition');
   await button('Save brief').click();
   await page.getByText('Revised definition', { exact: true }).waitFor();
+  await page.getByRole('main').getByText('Assistant access and reads').click();
   await page.getByText(/Changed since read/).first().waitFor();
   await page.getByText(/Revision history/).click();
   await button('Compare').first().click();
@@ -232,7 +231,7 @@ try {
   await page.getByText('First purchase from a new customer', { exact: true }).waitFor();
   const [saved] = await sql`select revision, objective from private.project_briefs where organization_id = ${project}`;
   assert.equal(saved.revision, 3);
-  assert.equal(saved.objective.source, 'Stripe');
+  assert.equal(saved.objective.success, 'First purchase from a new customer');
   const [access] = await sql`select mode, revision from private.brief_authority where organization_id = ${project}`;
   assert.equal(access.mode, 'preview');
   assert.equal(access.revision, 2);

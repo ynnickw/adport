@@ -6,18 +6,15 @@ Open **Assistants → Project brief** to tell the team and connected assistants 
 
 After enabling accounts, connect an assistant and choose **Copy prompt**. The performance question uses your project brief. If the brief is empty, the prompt asks the assistant to discuss your goal and offer a draft for review. It grants no permission to save changes.
 
-To draft in Adport, choose **Generate my brief** below the connection instructions or open **Assistants → Project brief**. Later, use **Copy first question** on the brief to start a read-only conversation.
+On **Assistants → Project brief**, choose **Set up with AI** to copy a prompt. Paste it into a connected assistant. It will inspect your accounts, ask about missing details and propose a brief. Review the proposed changes before approving a save. With read-only access, copy the draft into the manual editor.
 
-1. Optionally enter the final public HTTPS address for your site and paste a short client description or load a text or Markdown file. Leave out passwords and customer data. Adport reads the page title and description without following redirects.
-2. Select **Create draft**. Open **Observed evidence** to check sources and missing data. Adport samples up to four enabled accounts, up to five campaigns and two creatives per account, and campaign results for the last 28 complete days. Landing links come from ads. Their pages are never opened automatically. Some platforms need a campaign or ad group to read ads.
-3. Edit the proposed objective, priorities and background. The draft keeps existing values and can leave questions open. **Resume later** keeps the generated draft in this browser tab for this project and user. Closing the tab may lose the draft.
-4. Select **Review changes** to compare the saved and proposed text. **Save brief** updates only the reviewed fields. It leaves campaigns, numeric goals, budgets, rules and permissions alone. If another editor saved first, start again from their revision.
+Choose **Write manually** or **Edit brief** to fill in three sections.
 
-For a longer document, use **Set up with your agent**. Copy the prompt to a connected assistant and provide the document there. Ask it to identify sources and unknowns before proposing a change. An assistant needs write access to prepare a save. Owners and admins approve monthly budgets and rules separately in the dashboard.
+- **About your business** describes what you sell and who you serve.
+- **Goals** describes a successful result and how you measure it.
+- **Instructions** covers preferences such as reporting style and campaigns to leave alone.
 
-## Describe success
-
-Choose new paying customers, qualified leads, profitable revenue, market validation, acquisition payback or another outcome. Describe a successful result and where you measure it. Naming Stripe, PostHog or a CRM does not verify a connection. Platform conversions can include repeat purchases. Add platform metrics and numeric targets under **Goals** when you have agreed on them.
+Select **Save brief** to share the text with project members and connected assistants. Leave out passwords and customer data. Manage platform metrics, monthly budgets and enforceable rules separately under **Budgets, numeric targets and rules**.
 
 For example, a mobile app team could choose first purchases from new customers and leave the target open. Its screenshot and competitor campaigns showed average daily budgets of €6 and €3. Save those as a dated observation, review holiday spend on January 2, and review the pilot on January 17. Neither observation sets a monthly cap or authorizes a budget change.
 
@@ -29,9 +26,9 @@ For example, a mobile app team could choose first purchases from new customers a
 
 ## Keep decisions useful
 
-Under **Notes**, record a decision, experiment, learning, reminder or restriction. Add evidence, a reason, an account, an entity and a review date as needed. For matching previews, enter the exact campaign or entity ID. Project-wide text is shared with everyone who can read the brief. Select an account to limit a note to its platform. **Restrictions are advisory.** Use **Rules for ad changes** to enforce a block.
+Open **Notes, history and assistant access**. Under **Notes**, record a decision, experiment, learning, reminder or restriction. Add evidence, a reason, an account, an entity and a review date as needed. For matching previews, enter the exact campaign or entity ID. Project-wide text is shared with everyone who can read the brief. Select an account to limit a note to its platform. **Restrictions are advisory.** Use **Rules for ad changes** to enforce a block.
 
-The overview shows upcoming and overdue reviews in the project time zone. Use **Review note** to reschedule, resolve, supersede or reopen a note. Active structured items and dated reminders stay in the assistant's `in_scope` even when 50 newer notes exist. Plain dated notes remain searchable.
+Use **Review note** to reschedule, resolve, supersede or reopen a note. Active structured items and dated reminders stay in the assistant's `in_scope` even when 50 newer notes exist. Plain dated notes remain searchable.
 
 **Worth saving?** suggests decisions to record based on recent changes to campaign status, budgets and experiments. After you resolve an experiment, it prompts you to record what you learned. Suggestions never edit the brief automatically.
 

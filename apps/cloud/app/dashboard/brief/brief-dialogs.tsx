@@ -3,6 +3,7 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import type { BriefBudget, BriefFreeze, BriefGoal, BriefView, MetricName } from '@adport/core';
 import { PiPlus, PiStack, PiTrash } from 'react-icons/pi';
+import { outcomes } from './brief-draft';
 import { providerLabel } from '@/components/connections/logos';
 import { accountBrand, accountKey, accountOptions, FormActions, Recipients, TimeZoneInput, useSubmit, type Mutate, type ProjectAccount } from '@/components/dashboard/project-form';
 import { Button, Checkbox, Input, Textarea } from '@/components/ui/controls';
@@ -181,19 +182,28 @@ export function RulesDialog({ brief, mutate, onClose }: Props) {
   </Dialog>;
 }
 
-export function BackgroundDialog({ brief, mutate, onClose }: Props) {
+export function BriefDialog({ brief, mutate, onClose }: Props) {
   const id = useId(), { error, saving, submit } = useSubmit(mutate, onClose);
   const [stored] = useState(brief);
+  const initialGoal = stored.objective?.success || (stored.objective ? outcomes[stored.objective.outcome] : '');
   const [about, setAbout] = useState(stored.about ?? ''), [guidance, setGuidance] = useState(stored.guidance ?? '');
-  const unchanged = about.trim() === (stored.about ?? '') && guidance.trim() === (stored.guidance ?? '');
-  return <Dialog title="Background" onClose={onClose} className="monitoring-dialog brief-dialog">
-    <form className="form" onSubmit={event => void submit(event, { action: 'save_brief', brief: { revision: stored.revision, about, guidance } })}>
+  const [goal, setGoal] = useState(initialGoal);
+  const patch = {
+    ...(about.trim() !== (stored.about ?? '') && { about: about.trim() }),
+    ...(guidance.trim() !== (stored.guidance ?? '') && { guidance: guidance.trim() }),
+    ...(goal.trim() !== initialGoal && { objective: goal.trim() ? {
+      outcome: 'custom', success: goal.trim(), source: stored.objective?.source,
+    } : null }),
+  };
+  return <Dialog title="Edit brief" onClose={onClose} className="monitoring-dialog brief-dialog">
+    <form className="form" onSubmit={event => void submit(event, { action: 'save_brief', brief: { revision: stored.revision, ...patch } })}>
       <div className="monitoring-fields">
-        <Field label="About the business" htmlFor={`${id}-about`}><Textarea className="brief-area" id={`${id}-about`} rows={6} maxLength={4000} placeholder="What do you sell, where and to whom?" value={about} onChange={event => setAbout(event.target.value)} /></Field>
-        <Field label="Working preferences" htmlFor={`${id}-guidance`}><Textarea className="brief-area" id={`${id}-guidance`} rows={6} maxLength={4000} placeholder="Ad tone, reporting style and campaigns to leave alone" value={guidance} onChange={event => setGuidance(event.target.value)} /></Field>
-        <p className="field-hint">All connected assistants can read this. Leave out passwords and personal customer data.</p>
+        <Field label="About your business" htmlFor={id + '-about'}><Textarea className="brief-area" id={id + '-about'} rows={4} maxLength={4000} placeholder="What do you sell and who are your customers?" value={about} onChange={event => setAbout(event.target.value)} /></Field>
+        <Field label="Goals" htmlFor={id + '-goal'}><Textarea className="brief-area" id={id + '-goal'} rows={3} maxLength={500} placeholder="What would success look like? How do you measure it?" value={goal} onChange={event => setGoal(event.target.value)} /></Field>
+        <Field label="Instructions" htmlFor={id + '-guidance'}><Textarea className="brief-area" id={id + '-guidance'} rows={3} maxLength={4000} placeholder="Reporting preferences, tone or campaigns to leave alone" value={guidance} onChange={event => setGuidance(event.target.value)} /></Field>
+        <p className="field-hint">Shared with project members and connected assistants. Leave out passwords and customer data.</p>
       </div>
-      <FormActions error={error} saving={saving} disabled={unchanged} label="Save background" onClose={onClose} />
+      <FormActions error={error} saving={saving} disabled={!Object.keys(patch).length} label="Save brief" onClose={onClose} />
     </form>
   </Dialog>;
 }

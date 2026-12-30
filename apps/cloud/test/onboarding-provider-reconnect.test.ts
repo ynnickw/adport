@@ -46,7 +46,7 @@ it('resumes at the assistant only for a usable saved account, while honoring an 
     .mockResolvedValueOnce([{ provider: 'google', accountId: 'a', enabled: true }])
     .mockResolvedValueOnce([{ provider: 'google', accountId: 'a', enabled: false }]);
   mocks.state.mockResolvedValueOnce({ currentStep: 'welcome' }).mockResolvedValueOnce({ currentStep: 'welcome' });
-  expect(flowProps(await OnboardingPage({ searchParams: Promise.resolve({}) }))).toMatchObject({ initialStep: 'agent', brief: { configured: true, revision: 3 }, canEditBrief: true });
+  expect(flowProps(await OnboardingPage({ searchParams: Promise.resolve({}) }))).toMatchObject({ initialStep: 'agent', brief: { configured: true, revision: 3 } });
   expect(flowProps(await OnboardingPage({ searchParams: Promise.resolve({ step: 'connect' }) }))?.initialStep).toBe('connect');
   expect(flowProps(await OnboardingPage({ searchParams: Promise.resolve({ accounts_saved: 'google', access_enabled: '1' }) }))?.accountsEnabled).toBe(false);
 });
