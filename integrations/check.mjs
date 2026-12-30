@@ -18,6 +18,7 @@ for (const adapter of ["automation/activepieces", "raycast", "automation/zapier"
 execFileSync(process.execPath, [
   "--test",
   "reports.test.mjs",
+  "reporting/report.test.mjs",
   "browser/package.test.mjs",
   "discord/smoke.mjs",
   "supabase/edge.test.mjs",
