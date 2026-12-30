@@ -27,14 +27,27 @@ afterEach(() => {
 
 it('only permits Teams framing on the personal tab', async () => {
   const entries = await config.headers!();
-  const frames = entries.map((x) => [
-    x.source,
-    x.headers.find((h) => h.key === 'Content-Security-Policy')?.value,
-  ]);
-  expect(frames.filter(([, v]) => v?.includes('teams.microsoft.com')).map(([path]) => path)).toEqual([
-    '/teams',
-  ]);
-  expect(frames[0]![1]).toContain("frame-ancestors 'none'");
+  const policies = entries.flatMap(({ source, headers }) =>
+    headers
+      .filter((h) => h.key === 'Content-Security-Policy')
+      .map(({ value }) => ({
+        source,
+        ancestors: value
+          .split(';')
+          .map((part) => part.trim())
+          .filter((part) => part.startsWith('frame-ancestors ')),
+      })),
+  );
+  expect(policies.map(({ source }) => source)).toEqual(expect.arrayContaining(['/(.*)', '/teams']));
+  for (const { source, ancestors } of policies) {
+    expect(ancestors, source).toEqual(
+      source === '/teams'
+        ? [
+            'frame-ancestors https://teams.microsoft.com https://*.teams.microsoft.com https://teams.cloud.microsoft',
+          ]
+        : ["frame-ancestors 'none'"],
+    );
+  }
 });
 it('filters account details and rejects incomplete reports', () => {
   expect(JSON.stringify(summary(data))).not.toContain('private');
