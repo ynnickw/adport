@@ -9,6 +9,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { ToolCatalogEditor } from '@/components/assistants/tool-catalog-editor';
 import { ToolCatalogFields } from '@/components/assistants/tool-catalog-fields';
+import { CopyButton } from '@/components/ui/copy-button';
 import { useToast } from '@/components/ui/toast';
 import { formatDate } from '@/components/ui/ui';
 import { useConfirm } from '@/components/ui/use-confirm';
@@ -116,7 +117,6 @@ function CreateApiKeyDialog({ organizationId, suggestedProviders, onClose, onCre
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const keyNotice = useRef<HTMLParagraphElement>(null);
-  const toast = useToast();
 
   useEffect(() => {
     if (createdKey) keyNotice.current?.focus();
@@ -153,17 +153,6 @@ function CreateApiKeyDialog({ organizationId, suggestedProviders, onClose, onCre
     }
   }
 
-  async function copyKey() {
-    if (!createdKey) return;
-    setError(undefined);
-    try {
-      await navigator.clipboard.writeText(createdKey);
-      toast('API key copied.');
-    } catch {
-      setError('Could not copy the key. Use Show key to copy it manually.');
-    }
-  }
-
   return <Dialog title={createdKey ? 'API key created' : 'Create API key'} onClose={() => { if (!busy) onClose(); }}>
     {createdKey ? <div className="stack">
       <p className="settings-note" tabIndex={-1} ref={keyNotice}>Copy this key now. You can only view it here once.</p>
@@ -171,7 +160,8 @@ function CreateApiKeyDialog({ organizationId, suggestedProviders, onClose, onCre
       {error ? <p className="field-error" role="alert">{error}</p> : null}
       <div className="settings-row-actions">
         <Button type="button" className="button secondary" onClick={() => setRevealed(value => !value)}>{revealed ? 'Hide key' : 'Show key'}</Button>
-        <Button type="button" className="button" onClick={() => void copyKey()}>Copy key</Button>
+        <CopyButton primary inline label="Copy key" value={createdKey} onCopySuccess={() => setError(undefined)}
+          onCopyFailure={() => setError('Could not copy the key. Use Show key to copy it manually.')} />
         <Button type="button" className="button secondary" onClick={onClose}>Done</Button>
       </div>
     </div> : <form className="form" onSubmit={event => void create(event)} aria-busy={busy}>

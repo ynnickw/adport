@@ -104,7 +104,7 @@ export function BriefManager({ projectId, userEmail, workspace, brief, accounts,
   return <>
     <DashboardPageHeader title="Project brief" action={canEdit ? <>
       <CopyButton primary className="small" label="Set up with AI" value={agentPrompt(projectId)}
-        copiedMessage="Prompt copied. Paste it into your connected AI assistant." onCopyFailure={() => setCopyFailed(true)} />
+        onCopyFailure={() => setCopyFailed(true)} />
       <Button type="button" className="button secondary small" onClick={() => setForm('brief')}>{hasText ? 'Edit brief' : 'Write manually'}</Button>
     </> : undefined} />
     {confirmation}

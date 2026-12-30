@@ -75,7 +75,7 @@ it('submits a selected existing profile by email and clears it only after confir
   fireEvent.click(screen.getByRole('button', { name: 'Invite' }));
   expect(email).toHaveProperty('value', 'alex@example.invalid');
   await act(async () => respond({ success: 'Member added.' }));
-  expect(screen.getByText('Member added.')).toBeTruthy();
+  expect(await screen.findByText('Member added.')).toBeTruthy();
   expect(email).toHaveProperty('value', '');
 });
 

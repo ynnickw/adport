@@ -24,7 +24,8 @@ it('copies each question with one click and names the connected assistant', asyn
   expect(writeText).toHaveBeenLastCalledWith(expect.stringMatching(/Northstar.*Google Ads, Meta Ads.*last 7 complete days.*Do not make any ad changes/));
   fireEvent.click(screen.getByRole('button', { name: 'Copy prompt: What needs my attention?' }));
   expect(writeText).toHaveBeenLastCalledWith(expect.stringMatching(/Run an Adport audit.*Do not make any ad changes/));
-  expect(await screen.findByText('Prompt copied. Paste it into Claude Code.')).toBeTruthy();
+  expect(await screen.findAllByText('Copied!')).toHaveLength(2);
+  expect(screen.queryByText(/Prompt copied/)).toBeNull();
 });
 
 it('stays hidden for this person after it is dismissed', () => {

@@ -1449,21 +1449,15 @@ input.control-checkbox:disabled { cursor: not-allowed; opacity: .45; }
   :root { --control-height: 2.75rem; }
   :is(.app-shell, .onboarding-page, .app-dialog) .search-field .control-input { font-size: 1rem; }
 }
-.toast-stack {
-  position: fixed; z-index: 100; right: max(1rem, env(safe-area-inset-right));
-  bottom: calc(4.2rem + env(safe-area-inset-bottom)); width: min(24rem, calc(100vw - 2rem));
-  display: grid; gap: .55rem; pointer-events: none;
+[data-sonner-toaster] .toast-item[data-sonner-toast] {
+  background: var(--paper); color: var(--ink); border-color: var(--line); border-radius: .65rem;
+  box-shadow: var(--shadow-float); font-family: inherit; font-size: .875rem; overflow-wrap: anywhere;
 }
-.toast-item {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .6rem;
-  padding: .45rem .55rem .45rem .8rem; border: 1px solid var(--line); border-radius: .65rem;
-  background: var(--paper); color: var(--ink); box-shadow: var(--shadow-float); pointer-events: auto;
-  font-size: .875rem; overflow-wrap: anywhere;
+[data-sonner-toaster] .toast-item[data-sonner-toast] [data-icon] {
+  justify-content: center;
+  width: 1.4rem; height: 1.4rem; border-radius: 50%; background: var(--bg); color: var(--ink);
 }
-.toast-item .icon-button { width: var(--control-height); min-height: var(--control-height); font-size: 1.15rem; }
-.toast-icon svg { width: .8rem; height: .8rem; }
-.toast-icon { display: grid; place-items: center; width: 1.4rem; height: 1.4rem; border-radius: 50%; background: var(--success-soft); color: var(--success); }
-.toast-item[data-tone="info"] .toast-icon { background: var(--bg); color: var(--ink); font-weight: 650; }
+[data-sonner-toaster] .toast-item[data-type="success"] [data-icon] { background: var(--success-soft); color: var(--success); }
 
 /* ── Interaction polish ─────────────────────────────────────────────── */
 /* Motion earns its place: feedback and spatial context, never animated reporting data. */

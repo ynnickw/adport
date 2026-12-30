@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CheckoutStatus } from '@/app/dashboard/billing/checkout-status';
@@ -12,7 +12,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => router }));
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
-const notifications = () => screen.getByRole('status', { name: 'Notifications' });
+const notifications = () => screen.getByRole('region', { name: 'Notifications' });
 
 function NestedDialogs() {
   const [outerOpen, setOuterOpen] = useState(false);
@@ -29,7 +29,7 @@ function NestedDialogs() {
   </>;
 }
 
-it('shows a single shared notification in the top dialog, and keeps it when dialogs close', () => {
+it('shows a single shared notification in the top dialog, and keeps it when dialogs close', async () => {
   render(<ToastProvider><NestedDialogs /></ToastProvider>);
   fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
   fireEvent.click(screen.getByRole('button', { name: 'Open review' }));
@@ -37,14 +37,14 @@ it('shows a single shared notification in the top dialog, and keeps it when dial
   fireEvent.click(within(review).getByRole('button', { name: 'Save' }));
   fireEvent.click(within(review).getByRole('button', { name: 'Save' }));
   expect(review.contains(notifications())).toBe(true);
-  expect(screen.getAllByText('Saved successfully.')).toHaveLength(1);
+  expect(await screen.findAllByText('Saved successfully.')).toHaveLength(1);
   fireEvent.click(within(review).getByRole('button', { name: 'Close Review' }));
   const settings = screen.getByRole('dialog', { name: 'Settings' });
   expect(settings.contains(notifications())).toBe(true);
   fireEvent.click(within(settings).getByRole('button', { name: 'Close Settings' }));
   expect(within(notifications()).getByText('Saved successfully.')).toBeTruthy();
   fireEvent.click(within(notifications()).getByRole('button', { name: 'Dismiss notification' }));
-  expect(screen.queryByText('Saved successfully.')).toBeNull();
+  await waitFor(() => expect(screen.queryByText('Saved successfully.')).toBeNull());
 });
 
 it('keeps checkout recovery visible until the subscription is confirmed', async () => {
@@ -61,7 +61,7 @@ it('keeps checkout recovery visible until the subscription is confirmed', async 
 it('uses an informational toast for a canceled checkout', async () => {
   render(<ToastProvider><CheckoutStatus status="canceled" planName="Pro" /></ToastProvider>);
   const notice = await within(notifications()).findByText('Checkout canceled. Your current plan is unchanged.');
-  expect(notice.closest('[data-tone]')?.getAttribute('data-tone')).toBe('info');
+  expect(notice.closest('[data-type]')?.getAttribute('data-type')).toBe('info');
   expect(screen.queryByRole('button', { name: 'Refresh plan' })).toBeNull();
 });
 
