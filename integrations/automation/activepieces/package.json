@@ -14,7 +14,7 @@
     "@activepieces/pieces-framework": "0.32.0"
   },
   "devDependencies": {
-    "typescript": "^5.9.3",
+    "typescript": "^7.1.2",
     "@types/node": "^26"
   }
 }
