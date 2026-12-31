@@ -130,11 +130,29 @@ it('accepts only authenticated Shopify compliance deliveries', async () => {
       'x-shopify-topic': 'customers/redact',
       'x-shopify-hmac-sha256': createHmac('sha256', 'test-secret').update('{}').digest('base64'),
     };
-    const send = (body: string) => POST(new Request('https://app.adport.dev/api/compare/shopify/privacy', {method:'POST', headers, body}));
+    const send = (body: string) =>
+      POST(
+        new Request('https://app.adport.dev/api/compare/shopify/privacy', { method: 'POST', headers, body }),
+      );
     expect((await send('{}')).status).toBe(200);
     expect((await send('{"other":1}')).status).toBe(401);
   } finally {
     vi.unstubAllEnvs();
     resetEnvForTests();
   }
+});
+
+it('keeps the Shopify example offline and groups yesterday’s sample spend and sales by currency', async () => {
+  const { sampleComparison, sampleSpend } = await import('@/lib/marketplace/commerce');
+  const fetcher = vi.fn();
+  vi.stubGlobal('fetch', fetcher);
+  expect(sampleSpend(new Date('2027-01-01T00:01Z')).resolved_date_range).toEqual({
+    start: '2026-12-31',
+    end: '2026-12-31',
+  });
+  expect(sampleComparison().rows).toEqual([
+    { currency: 'USD', spend: 120, sales: 420, ratio: 3.5 },
+    { currency: 'EUR', spend: 80, sales: 200, ratio: 2.5 },
+  ]);
+  expect(fetcher).not.toHaveBeenCalled();
 });

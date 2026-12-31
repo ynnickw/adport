@@ -1,10 +1,10 @@
 import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
-import { Button, Input } from '@/components/ui/controls';
+import { Button, Checkbox, Input } from '@/components/ui/controls';
 import { sessionPrincipal } from '@/lib/auth/principal';
 import { decryptSecret } from '@/lib/crypto';
 import { env } from '@/lib/env';
-import { provider, type compare } from '@/lib/marketplace/commerce';
+import { provider, sampleComparison, type compare } from '@/lib/marketplace/commerce';
 
 export default async function Compare({
   params,
@@ -30,13 +30,18 @@ export default async function Compare({
   const key = '__Host-compare-' + app + '-result';
   const value = (await cookies()).get(key)?.value;
   let report;
+  let sample = false;
   if (value && principal && allowed) {
     try {
-      const result = decryptSecret<{ until: number; report: Awaited<ReturnType<typeof compare>> }>(
-        value,
-        key + ':' + principal.userId + ':' + principal.organizationId,
-      );
-      if (result.until > Date.now()) report = result.report;
+      const result = decryptSecret<{
+        sample?: boolean;
+        until: number;
+        report: Awaited<ReturnType<typeof compare>>;
+      }>(value, key + ':' + principal.userId + ':' + principal.organizationId);
+      if (result.until > Date.now()) {
+        report = result.report;
+        sample = shop && result.sample === true;
+      }
     } catch {
       /* A result from another user or project cannot be displayed here. */
     }
@@ -55,21 +60,26 @@ export default async function Compare({
         <p>Registration is in progress. Check back soon.</p>
       ) : !principal || !allowed ? (
         <p>
-          <a href="/dashboard">Sign in and select a project</a> as its owner or administrator, then return
-          here.
+          <a href={principal ? '/dashboard' : '/login?return_to=/compare/' + app}>
+            Sign in and select a project
+          </a>{' '}
+          as its owner or administrator, then return here.
         </p>
       ) : (
         <>
           {report && (
-            <section>
-              <h2>{report.day}</h2>
-              {report.rows.map((r) => (
-                <p key={r.currency}>
-                  <strong>{r.currency}</strong> · Spend {r.spend?.toFixed(2) ?? 'N/A'} ·{' '}
-                  {shop ? 'Sales' : 'Won deals'} {r.sales.toFixed(2)} · {r.ratio?.toFixed(2) ?? 'N/A'}× spend
-                </p>
-              ))}
-            </section>
+            <Totals
+              report={report}
+              title={sample ? 'Sample ad spend with Shopify sales' : name + ' comparison'}
+              shop={shop}
+            />
+          )}
+          {shop && (
+            <details style={{ marginBlock: 24 }}>
+              <summary style={{ cursor: 'pointer' }}>View sample comparison</summary>
+              <Totals report={sampleComparison()} title="Sample sales and ad spend" shop />
+              <p>All figures in this example are fictional. No accounts are queried.</p>
+            </details>
           )}
           {(await searchParams).error && (
             <p role="alert">
@@ -88,6 +98,12 @@ export default async function Compare({
                 Store domain <Input required name="shop" placeholder="store.myshopify.com" />
               </label>
             )}
+            {shop && (
+              <label>
+                <Checkbox name="sample" /> Use sample ad spend (120 USD and 80 EUR) with this store’s actual
+                sales. No ad account required.
+              </label>
+            )}
             <Button type="submit" className="button">
               Compare with {name}
             </Button>
@@ -95,5 +111,46 @@ export default async function Compare({
         </>
       )}
     </main>
+  );
+}
+
+function Totals({
+  report,
+  title,
+  shop,
+}: {
+  report: Awaited<ReturnType<typeof compare>>;
+  title: string;
+  shop: boolean;
+}) {
+  return (
+    <section style={{ marginBlock: 20 }}>
+      <h2>{title}</h2>
+      <p>{report.day} UTC</p>
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+          <thead>
+            <tr>
+              <th style={{ textAlign: 'left' }}>Currency</th>
+              <th>Spend</th>
+              <th>{shop ? 'Sales' : 'Won deals'}</th>
+              <th>Multiple</th>
+            </tr>
+          </thead>
+          <tbody>
+            {report.rows.map((r) => (
+              <tr key={r.currency}>
+                <th scope="row" style={{ textAlign: 'left', paddingBlock: 8 }}>
+                  {r.currency}
+                </th>
+                <td>{r.spend?.toFixed(2) ?? 'N/A'}</td>
+                <td>{r.sales.toFixed(2)}</td>
+                <td>{r.ratio == null ? 'N/A' : r.ratio.toFixed(2) + '×'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
