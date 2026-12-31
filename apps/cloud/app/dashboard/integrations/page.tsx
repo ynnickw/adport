@@ -12,6 +12,10 @@ export default dashboardPage('/dashboard/integrations', metadata.title, Integrat
 
 const guides = 'https://www.adport.dev/integrations/';
 const apps = {
+  shopify: {
+    name: 'Shopify', description: 'Check advertised products and discount codes, or draft a paused campaign.',
+    href: '/shopify', action: 'Open Shopify',
+  },
   discord: {
     name: 'Discord', description: 'Use /adport for setup help. Daily reports require your own bot and scheduler.',
     href: 'https://discord.com/discovery/applications/1586737858348191846', action: 'Add to Discord',
@@ -63,6 +67,7 @@ async function IntegrationsPage({ searchParams }: { searchParams?: Promise<Recor
     </section>
     <section className="settings-section" aria-labelledby="automation">
       <div className="settings-section-head"><h2 id="automation">Automation &amp; data</h2></div>
+      <AppRow id="shopify" />
       <AppRow id="n8n" />
       <AppRow id="supabase" />
     </section>

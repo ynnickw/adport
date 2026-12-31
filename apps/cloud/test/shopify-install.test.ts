@@ -45,7 +45,7 @@ it('starts Shopify authorization before Adport sign-in and exchanges only the ma
   expect(start.status).toBe(303);
   const url = new URL(start.headers.get('location')!);
   expect(url.origin + url.pathname).toBe('https://sample.myshopify.com/admin/oauth/authorize');
-  expect(url.searchParams.get('scope')).toBe('read_orders');
+  expect(url.searchParams.get('scope')).toBe('read_products,read_discounts');
   const state = url.searchParams.get('state')!;
   if (!(start instanceof NextResponse)) throw Error('Missing installation redirect');
   const cookie = start.cookies.get('__Host-compare-shopify-install')!;
@@ -60,7 +60,7 @@ it('starts Shopify authorization before Adport sign-in and exchanges only the ma
   expect((await finish(state + 'x')).headers.get('location')).toContain('error=1');
   expect(fetcher).not.toHaveBeenCalled();
   const done = await finish(state);
-  expect(new URL(done.headers.get('location')!).pathname).toBe('/compare/shopify');
+  expect(new URL(done.headers.get('location')!).pathname).toBe('/shopify');
   expect(done.headers.get('location')).not.toContain('error');
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(fetcher.mock.calls[0]?.[0]).toBe('https://sample.myshopify.com/admin/oauth/access_token');

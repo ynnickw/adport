@@ -1,0 +1,84 @@
+.page {
+  max-width: 920px;
+  margin: auto;
+  padding: clamp(1rem, 5vw, 4rem) 1.25rem;
+  overflow-wrap: anywhere;
+}
+.page header,
+.row,
+.page form {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.page header a,
+.page header button,
+.row button {
+  margin-left: auto;
+}
+.page section {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: clamp(1rem, 3vw, 2rem);
+  margin: 1.5rem 0;
+  box-shadow: 0 2px 6px #00000005;
+}
+.page h1,
+.page h2 {
+  margin: 0;
+  letter-spacing: -0.035em;
+}
+.page h1 {
+  font-size: clamp(1.5rem, 4vw, 2rem);
+}
+.page h2 {
+  font-size: 1.28rem;
+}
+.page p {
+  color: var(--muted);
+  line-height: 1.5;
+}
+.page form {
+  align-items: end;
+  margin: 1rem 0;
+}
+.page label,
+.page form > input,
+.row > div {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.page select,
+.page textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  padding: 12px;
+  font: inherit;
+}
+.page select,
+.page label > input:not([type='checkbox']) {
+  display: block;
+  margin-top: 0.4rem;
+  width: 100%;
+}
+.row {
+  padding: 1rem 0;
+  border-top: 1px solid var(--line-soft);
+}
+.row p {
+  margin: 0.25rem 0 0;
+}
+.page .issue {
+  color: var(--warning);
+}
+.page [role='alert'] {
+  color: var(--danger);
+}
+.draft {
+  background: var(--signal-wash);
+  padding: 1rem;
+  border-radius: 12px;
+}

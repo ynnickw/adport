@@ -1,9 +1,9 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { sales as orders } from '../../../../integrations/reporting/shopify/sales.mjs';
 import { sales as deals } from '../../../../integrations/reporting/hubspot/sales.mjs';
 import { summary } from './summary';
 
+export const shopScopes = 'read_products,read_discounts';
 export const provider = z.enum(['shopify', 'hubspot']);
 export const store = z.string().regex(/^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]?\.myshopify\.com$/);
 export type Connection = {
@@ -25,7 +25,7 @@ export function authorize(c: Connection, state: string) {
     client_id: c.client,
     redirect_uri: c.callback,
     state,
-    scope: shopify ? 'read_orders' : 'oauth crm.objects.deals.read',
+    scope: shopify ? shopScopes : 'oauth crm.objects.deals.read',
   }).toString();
   if (shopify) url.searchParams.append('grant_options[]', 'per-user');
   return url;
@@ -100,39 +100,9 @@ export async function exchangeCode(c: Connection, code: string) {
 export async function compare(c: Connection, code: string, raw: unknown) {
   const report = summary(raw);
   if (!report.rows.length || report.start !== report.end) throw Error('No daily data');
-  const shopify = c.app === 'shopify';
+  if (c.app !== 'hubspot') throw Error('Only HubSpot supports sales comparison');
   const token = await exchangeCode(c, code);
-  const values = shopify
-    ? await orders(report, { SHOPIFY_ADMIN_TOKEN: token, SHOPIFY_SHOP: c.shop })
-    : await deals(report, { HUBSPOT_TOKEN: token });
-  return totalsByCurrency(report, values);
-}
-
-export function sampleSpend(now = new Date()) {
-  const day = new Date(now.getTime() - 86400000).toISOString().slice(0, 10);
-  return {
-    resolved_date_range: { start: day, end: day },
-    summary: {
-      complete: true,
-      groups: [
-        { currency: 'USD', metrics: { spend: 120 } },
-        { currency: 'EUR', metrics: { spend: 80 } },
-      ],
-    },
-    warnings: [],
-    errors: [],
-  };
-}
-
-export function sampleComparison() {
-  return totalsByCurrency(summary(sampleSpend()), [
-    { currency: 'USD', amount: 250 },
-    { currency: 'USD', amount: 170 },
-    { currency: 'EUR', amount: 200 },
-  ]);
-}
-
-function totalsByCurrency(report: ReturnType<typeof summary>, values: Awaited<ReturnType<typeof orders>>) {
+  const values = await deals(report, { HUBSPOT_TOKEN: token });
   const totals = new Map<string, number>();
   for (const { currency, amount } of values) {
     if (
