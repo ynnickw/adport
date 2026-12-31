@@ -6,7 +6,7 @@ export const DASHBOARD_PAGES = {
   '/approvals': 'Approvals', '/audit': 'History', '/policies': 'Policies',
   '/agents': 'AI assistants', '/brief': 'Project brief', '/assets': 'Creative library',
   '/accounts': 'Ad accounts', '/connections': 'Ad platforms', '/analytics': 'Analytics & tracking',
-  '/projects': 'Projects', '/organization': 'Organization', '/team': 'Project team', '/billing': 'Plan & billing', '/developer': 'Developer', '/preferences': 'Account',
+  '/projects': 'Projects', '/organization': 'Organization', '/team': 'Project team', '/billing': 'Plan & billing', '/integrations': 'Integrations', '/developer': 'Developer', '/preferences': 'Account',
 } as const;
 export type DashboardPagePath = keyof typeof DASHBOARD_PAGES;
 

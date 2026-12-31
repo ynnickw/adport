@@ -94,7 +94,7 @@ it('requires same-origin admin consent and binds state to the authorizing projec
   network.mockResolvedValueOnce(Response.json({ ok: true, team: { id: 'T', name: 'Team' },
     incoming_webhook: { channel: '#private', channel_id: 'C', url: hook } }));
   sql.mockResolvedValueOnce([{ id: 'install' }]);
-  expect((await finish(state)).headers.get('location')).toContain('slack=connected');
+  expect((await finish(state)).headers.get('location')).toBe(base + '/dashboard/integrations?slack=connected#slack');
   const args = sql.mock.calls[0]!;
   expect(args).not.toContain(hook);
   expect(decryptSecret(args[8], 'slack:' + args[1])).toBe(hook);

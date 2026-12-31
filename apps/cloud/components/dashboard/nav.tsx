@@ -1,6 +1,6 @@
 'use client';
 
-import { PiBell, PiBriefcase, PiChartBar, PiCheckCircle, PiClipboardText, PiClockCounterClockwise, PiCreditCard, PiGear, PiImages, PiLightbulb, PiLinkSimple, PiRobot, PiShieldCheck, PiSquaresFour, PiUsers, PiSidebarSimple, PiPlugs, PiChartLineUp, PiCode, PiUser, PiBuildings, PiFolder } from 'react-icons/pi';
+import { PiPuzzlePiece, PiBell, PiBriefcase, PiChartBar, PiCheckCircle, PiClipboardText, PiClockCounterClockwise, PiCreditCard, PiGear, PiImages, PiLightbulb, PiLinkSimple, PiRobot, PiShieldCheck, PiSquaresFour, PiUsers, PiSidebarSimple, PiPlugs, PiChartLineUp, PiCode, PiUser, PiBuildings, PiFolder } from 'react-icons/pi';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { IconType } from 'react-icons';
@@ -26,7 +26,7 @@ const areas: Area[] = [
   ] },
   { name: 'Settings', icon: PiGear, pages: [
     ['/projects', PiFolder], ['/organization', PiBuildings], ['/team', PiUsers],
-    ['/billing', PiCreditCard], ['/developer', PiCode], ['/preferences', PiUser],
+    ['/billing', PiCreditCard], ['/integrations', PiPuzzlePiece], ['/developer', PiCode], ['/preferences', PiUser],
   ] },
 ];
 
@@ -48,7 +48,7 @@ export function ContextNav({ canManage = false, area: shown, onSelect }: { canMa
   const { active, area: current } = useSection();
   const area = shown ?? current;
   return <ScrollRow as="nav" className="nav area-pages" label={area.name} current={active}>
-    {area.pages.map(([href, Icon]) => href === '/developer' && !canManage ? null :
+    {area.pages.map(([href, Icon]) => (href === '/developer' || href === '/integrations') && !canManage ? null :
       <DashboardLink key={href} href={'/dashboard' + href} aria-current={active === href ? 'page' : undefined} onClick={onSelect}>
         <Icon aria-hidden="true" />{phoneLabels[href] ? <>
           <span className="tab-full">{DASHBOARD_PAGES[href]}</span><span className="tab-short">{phoneLabels[href]}</span>
