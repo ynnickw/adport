@@ -289,6 +289,8 @@ describeDatabase('project brief', () => {
   });
 
   it('does not tell a connection limited to some platforms what the others spend', async () => {
+    // Keep enough days left for the projected spend to trigger the warning.
+    vi.useFakeTimers({ toFake: ['Date'] }); at('2026-12-21T12:00:00Z');
     await saveRules(as('owner'), { revision: 0, budgets: [{ amount: 1234, currency: 'EUR' }] });
     spends({ [google]: { month: 1200, week: 700 }, [second]: { month: 0, week: 0 } });
     await refreshBudgets(project);
