@@ -41,24 +41,39 @@ export function checkCallback(c: Connection, params: URLSearchParams, state: str
   )
     throw Error('Invalid response');
   if (c.app === 'shopify') {
-    const query = new URLSearchParams(params);
-    const signature = query.get('hmac') ?? '';
-    query.delete('hmac');
-    query.sort();
-    const expected = createHmac('sha256', c.secret).update(query.toString()).digest();
-    if (
-      query.get('shop') !== store.parse(c.shop) ||
-      !/^[a-f0-9]{64}$/.test(signature) ||
-      !timingSafeEqual(expected, Buffer.from(signature, 'hex'))
-    )
-      throw Error('Invalid Shopify signature');
+    verifyShopify(params, c.shop, c.secret);
   }
   return params.get('code')!;
 }
 
-export async function compare(c: Connection, code: string, raw: unknown) {
-  const report = summary(raw);
-  if (!report.rows.length || report.start !== report.end) throw Error('No daily data');
+function verifyShopify(params: URLSearchParams, shop: string, secret: string) {
+  const query = new URLSearchParams(params);
+  const signature = query.get('hmac') ?? '';
+  query.delete('hmac');
+  query.sort();
+  const expected = createHmac('sha256', secret).update(query.toString()).digest();
+  if (
+    query.get('shop') !== store.parse(shop) ||
+    !/^[a-f0-9]{64}$/.test(signature) ||
+    !timingSafeEqual(expected, Buffer.from(signature, 'hex'))
+  )
+    throw Error('Invalid Shopify signature');
+}
+
+export function installShop(params: URLSearchParams, secret: string) {
+  const shop = store.parse(params.get('shop'));
+  const timestamp = params.get('timestamp') ?? '';
+  if (
+    new Set(params.keys()).size !== params.size ||
+    !/^\d{10}$/.test(timestamp) ||
+    Math.abs(Date.now() - Number(timestamp) * 1000) > 300000
+  )
+    throw Error('Invalid install request');
+  verifyShopify(params, shop, secret);
+  return shop;
+}
+
+export async function exchangeCode(c: Connection, code: string) {
   const shopify = c.app === 'shopify';
   const url = shopify
     ? 'https://' + store.parse(c.shop) + '/admin/oauth/access_token'
@@ -76,10 +91,17 @@ export async function compare(c: Connection, code: string, raw: unknown) {
     signal: AbortSignal.timeout(12000),
   });
   if (!res.ok) throw Error('Connection failed');
-  const token = z
+  return z
     .string()
     .min(1)
     .parse((await res.json()).access_token);
+}
+
+export async function compare(c: Connection, code: string, raw: unknown) {
+  const report = summary(raw);
+  if (!report.rows.length || report.start !== report.end) throw Error('No daily data');
+  const shopify = c.app === 'shopify';
+  const token = await exchangeCode(c, code);
   const values = shopify
     ? await orders(report, { SHOPIFY_ADMIN_TOKEN: token, SHOPIFY_SHOP: c.shop })
     : await deals(report, { HUBSPOT_TOKEN: token });

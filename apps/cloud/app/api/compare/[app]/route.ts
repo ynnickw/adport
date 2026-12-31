@@ -6,7 +6,7 @@ import { createTenantRuntime } from '@/lib/runtime/runtime';
 import { encryptSecret, decryptSecret } from '@/lib/crypto';
 import { env } from '@/lib/env';
 import { isSameOrigin } from '@/lib/http';
-import { authorize, checkCallback, compare, provider, store } from '@/lib/marketplace/commerce';
+import { authorize, checkCallback, compare, exchangeCode, provider, store } from '@/lib/marketplace/commerce';
 
 type Context = { params: Promise<{ app: string }> };
 type Pending = { state: string; shop: string; user: string; project: string; until: number };
@@ -69,6 +69,33 @@ export async function GET(request: NextRequest, ctx: Context) {
   if (!app.success) return new Response(null, { status: 404 });
   const key = '__Host-compare-' + app.data;
   const back = new URL('/compare/' + app.data, env().ADPORT_CLOUD_BASE_URL);
+  if (app.data === 'shopify' && request.nextUrl.searchParams.get('state')?.startsWith('install-')) {
+    const installKey = key + '-install';
+    try {
+      const pending = decryptSecret<Pick<Pending, 'shop' | 'state' | 'until'>>(
+        request.cookies.get(installKey)?.value ?? '',
+        installKey,
+      );
+      const { SHOPIFY_CLIENT_ID: client, SHOPIFY_CLIENT_SECRET: secret } = env();
+      if (!client || !secret || pending.until <= Date.now()) throw Error('Unavailable');
+      const c = {
+        app: app.data,
+        shop: pending.shop,
+        client,
+        secret,
+        callback: new URL('/api/compare/shopify', back).href,
+      };
+      const code = checkCallback(c, request.nextUrl.searchParams, pending.state);
+      // Installation never selects an Adport project or reads orders. Discard the online token.
+      await exchangeCode(c, code);
+    } catch {
+      back.searchParams.set('error', '1');
+    }
+    const response = NextResponse.redirect(back, 303);
+    response.headers.set('Referrer-Policy', 'no-referrer');
+    response.cookies.set(installKey, '', { ...options, maxAge: 0 });
+    return response;
+  }
   let result = '';
   try {
     const pending = decryptSecret<Pending>(request.cookies.get(key)?.value ?? '', key);
