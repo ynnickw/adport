@@ -161,7 +161,7 @@
         530
       ],
       "parameters": {
-        "jsCode": "const rows=$input.all().map(x=>x.json).filter(r=>r.review);\nif(!rows.length)return [];\nconst fmt=x=>Number.isFinite(x)?x.toFixed(2):'n/a';\nconst lines=rows.map(r=>r.currency+' — '+r.review+' | spend '+fmt(r.spend)+' | CPA '+fmt(r.cost_per_conversion)+' | target '+fmt(r.target)+' | 7d CPA '+fmt(r.seven_day_cpa));\nreturn [{json:{text:['CPA review for '+rows[0].start,...lines].join('\\n')}}];"
+        "jsCode": "const rows=$input.all().map(x=>x.json).filter(r=>r.review);\nif(!rows.length)return [];\nconst fmt=x=>Number.isFinite(x)?x.toFixed(2):'n/a';\nconst lines=rows.map(r=>r.currency+' - '+r.review+' | spend '+fmt(r.spend)+' | CPA '+fmt(r.cost_per_conversion)+' | target '+fmt(r.target)+' | 7d CPA '+fmt(r.seven_day_cpa));\nreturn [{json:{text:['CPA review for '+rows[0].start,...lines].join('\\n')}}];"
       }
     },
     {
