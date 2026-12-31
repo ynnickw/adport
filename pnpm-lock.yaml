@@ -30,8 +30,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/core
       '@adport/integrations':
-        specifier: https://codeload.github.com/ynnickw/adport-integrations/tar.gz/ad4445c5562638a0c92efb5ae1bb6b3a2e16431e
-        version: https://codeload.github.com/ynnickw/adport-integrations/tar.gz/ad4445c5562638a0c92efb5ae1bb6b3a2e16431e(@microsoft/teams-js@2.60.0)(react@19.3.1)(zod@4.6.7)
+        specifier: https://codeload.github.com/ynnickw/adport-integrations/tar.gz/0e80b0bca9bb20ff39eaefa30510f1211e62460e
+        version: https://codeload.github.com/ynnickw/adport-integrations/tar.gz/0e80b0bca9bb20ff39eaefa30510f1211e62460e(@microsoft/teams-js@2.60.0)(react@19.3.1)(zod@4.6.7)
       '@adport/mcp':
         specifier: workspace:*
         version: link:../../packages/mcp
@@ -714,8 +714,8 @@ importers:
 
 packages:
 
-  '@adport/integrations@https://codeload.github.com/ynnickw/adport-integrations/tar.gz/ad4445c5562638a0c92efb5ae1bb6b3a2e16431e':
-    resolution: {gitHosted: true, integrity: sha512-YvV9E11vlhS2NOtWRo6Bi9yVApSsdS9Y+3phk5VA287Pi1qILagBiKS9MF1ixX6iD6E6tFlPbieMiuqfEYpvUw==, tarball: https://codeload.github.com/ynnickw/adport-integrations/tar.gz/ad4445c5562638a0c92efb5ae1bb6b3a2e16431e}
+  '@adport/integrations@https://codeload.github.com/ynnickw/adport-integrations/tar.gz/0e80b0bca9bb20ff39eaefa30510f1211e62460e':
+    resolution: {gitHosted: true, integrity: sha512-iQXrWCfduaLyKdPDqUuUiyN/RjIi2LYdoFPPXWSc4NCXuKmvqDrM1l9zkBNQn5JZ+dq4U/51WbWlxa3ElAlNaQ==, tarball: https://codeload.github.com/ynnickw/adport-integrations/tar.gz/0e80b0bca9bb20ff39eaefa30510f1211e62460e}
     version: 0.1.0
     peerDependencies:
       '@microsoft/teams-js': ^2.60.0
@@ -2507,7 +2507,7 @@ packages:
 
 snapshots:
 
-  '@adport/integrations@https://codeload.github.com/ynnickw/adport-integrations/tar.gz/ad4445c5562638a0c92efb5ae1bb6b3a2e16431e(@microsoft/teams-js@2.60.0)(react@19.3.1)(zod@4.6.7)':
+  '@adport/integrations@https://codeload.github.com/ynnickw/adport-integrations/tar.gz/0e80b0bca9bb20ff39eaefa30510f1211e62460e(@microsoft/teams-js@2.60.0)(react@19.3.1)(zod@4.6.7)':
     dependencies:
       '@microsoft/teams-js': 2.60.0
       react: 19.3.1
