@@ -5,6 +5,7 @@ import { REQUEST_PATH_HEADER } from '@/lib/auth/return-path';
 export async function updateSession(request: NextRequest) {
   const next = () => {
     const headers = new Headers(request.headers);
+    headers.delete('x-adport-verified-agent');
     // Always overwrite the client header; return destinations come from the actual request.
     headers.set(REQUEST_PATH_HEADER, request.nextUrl.pathname + request.nextUrl.search);
     return NextResponse.next({ request: { headers } });
