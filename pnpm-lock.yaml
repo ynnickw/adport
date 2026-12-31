@@ -146,6 +146,9 @@ importers:
       undici:
         specifier: 8.14.1
         version: 8.14.1
+      web-bot-auth:
+        specifier: 0.3.0
+        version: 0.3.0
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -1980,6 +1983,9 @@ packages:
     resolution: {integrity: sha512-UikN5yr7xsCDAq87Or5or0PAlD3HJJOKVzM05az588WnpDJ4Ux7a2A53Qi6gofGg2/EtvF/H4hCi/TXfCW4Y6w==}
     engines: {node: ^22.13.0 || >=24.0.0}
 
+  http-message-sig@0.4.0:
+    resolution: {integrity: sha512-CdhCl1YuGrimqAfhNUJsLhO/F0SOru70JOwITAk0PM5WEvuVOuLL61OC1WypMpZIyylNsP7vEJDKbmXeG/i/dQ==}
+
   iceberg-js@0.8.1:
     resolution: {integrity: sha512-1dhVQZXhcHje7798IVM+xoo/1ZdVfzOMIc8/rgVSijRK38EDqOJoGula9N/8ZI5RD8QTxNQtK/Gozpr+qUqRRA==}
     engines: {node: '>=20.0.0'}
@@ -2021,6 +2027,9 @@ packages:
     peerDependenciesMeta:
       '@napi-rs/canvas':
         optional: true
+
+  jsonwebkey-thumbprint@0.2.0:
+    resolution: {integrity: sha512-ZJ5/4zXtDmgep9xtCVZiw9X5dy2sPvkvkbm3Z48/Yor+m7huY0+hTBBY97vnyF+Frk3dxuUC1cNCfbYgWirYhA==}
 
   lilconfig@3.1.3:
     resolution: {integrity: sha512-/vlFKAoH5Cgt3Ie+JLhRbwOsCQePABiU3tJ1egGvyQ+33R/vcwM2Zl2QR/LzjsBeItPt3oSVXapn+m4nQDvpzw==}
@@ -2259,6 +2268,10 @@ packages:
       '@types/node':
         optional: true
 
+  structured-headers@2.1.1:
+    resolution: {integrity: sha512-Ub9mpW7mtzUC7yM7Vrl+CwvHvXa4WhKWROUM9YKmkOsI55dMSg2rhiA7Q5vwRixQk1ndQ2m8YiM6YhO+GJn9LQ==}
+    engines: {node: '>=18', npm: '>=6'}
+
   styled-jsx@5.1.6:
     resolution: {integrity: sha512-qSVyDTeMotdvQYoHWLNGwRFJHC+i+ZvdBRYosOFgC+Wg1vx4frN2/RG/NA7SYqqvKNLf39P2LSRA2pu6n0XYZA==}
     engines: {node: '>= 12.0.0'}
@@ -2451,6 +2464,9 @@ packages:
   w3c-xmlserializer@6.0.0:
     resolution: {integrity: sha512-4Nsy8K5Tr6SPDH9jhKJOHf7ChDrc1zufZTVSF7x72hwuEXBqxqk9G6cK+K2NRUtB3iELRJqjXb4JPDMBjMTl2Q==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
+
+  web-bot-auth@0.3.0:
+    resolution: {integrity: sha512-LaCrcb/N8sIcqCf+kmMMyNImCjn7j1wX8RH5lhDXReCGPdpjw00MK2L1+EfeL6Kqq0mc3XmF3pj94oJpVVXvlQ==}
 
   webidl-conversions@8.0.1:
     resolution: {integrity: sha512-BMhLD/Sw+GbJC21C/UgyaZX41nPt8bUTg+jWyDeg7e7YN4xOM05YPSIXceACnXVtqyEw/LMClUQMtMZ+PGGpqQ==}
@@ -3473,6 +3489,10 @@ snapshots:
     transitivePeerDependencies:
       - '@noble/hashes'
 
+  http-message-sig@0.4.0:
+    dependencies:
+      structured-headers: 2.1.1
+
   iceberg-js@0.8.1: {}
 
   ipaddr.js@2.5.0: {}
@@ -3521,6 +3541,8 @@ snapshots:
       '@napi-rs/canvas': 1.2.1
     transitivePeerDependencies:
       - '@noble/hashes'
+
+  jsonwebkey-thumbprint@0.2.0: {}
 
   lilconfig@3.1.3: {}
 
@@ -3765,6 +3787,8 @@ snapshots:
     optionalDependencies:
       '@types/node': 26.6.12
 
+  structured-headers@2.1.1: {}
+
   styled-jsx@5.1.6(react@19.3.1):
     dependencies:
       client-only: 0.0.1
@@ -3928,6 +3952,12 @@ snapshots:
   w3c-xmlserializer@6.0.0:
     dependencies:
       xml-name-validator: 5.0.0
+
+  web-bot-auth@0.3.0:
+    dependencies:
+      http-message-sig: 0.4.0
+      jsonwebkey-thumbprint: 0.2.0
+      structured-headers: 2.1.1
 
   webidl-conversions@8.0.1: {}
 
