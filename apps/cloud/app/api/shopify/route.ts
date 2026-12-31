@@ -4,17 +4,7 @@ import { sessionPrincipal, requireScope } from '@/lib/auth/principal';
 import { loadToolSelection } from '@/lib/assistants/tool-catalog';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
 import { fixedError, HttpError, isSameOrigin, noStoreJson, readInput } from '@/lib/http';
-import {
-  binding,
-  campaign,
-  fields,
-  schema,
-  readStore,
-  query,
-  shopCookie,
-  type Product,
-  type Session,
-} from '@adport/integrations/shopify';
+import { binding, schema, readStore, shopCookie, type Session } from '@adport/integrations/shopify';
 
 export async function POST(req: NextRequest) {
   if (!isSameOrigin(req)) return new Response(null, { status: 403 });
@@ -36,49 +26,11 @@ export async function POST(req: NextRequest) {
       return response;
     }
     const runtime = await createTenantRuntime(p, { surface: 'api', catalog: await loadToolSelection(p) });
-    const call = (name: string, args: Record<string, unknown>) =>
-      runtime.registry.call(name, args, runtime.ctx);
-    if (input.action === 'load' || input.action === 'scan')
-      return noStoreJson(await readStore(s, input, call));
-    const { provider, account: account_id } = input;
-    requireScope(p, 'tools:write');
-    let tool: string, args: Record<string, unknown>;
-    if (input.action === 'pause') {
-      tool = 'ad_set_status';
-      args = {
-        provider,
-        account_id,
-        ad_id: input.ad,
-        status: 'paused',
-        ...(input.group ? { ad_group_id: input.group } : {}),
-        ...(input.campaign ? { campaign_id: input.campaign } : {}),
-      };
-    } else {
-      if (provider === 'meta' && input.category !== 'none')
-        throw new HttpError('Confirm special ad category eligibility.', 400);
-      if (provider === 'meta') {
-        const { accounts } = (await call('accounts_list', { provider })) as {
-          accounts: { id: string; currency?: string }[];
-        };
-        const currency = accounts.find((a) => a.id === account_id)?.currency;
-        if (
-          !currency ||
-          new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions()
-            .maximumFractionDigits !== 2
-        )
-          throw new HttpError('Meta drafts require a known two-decimal account currency.', 400);
-      }
-      const { productByIdentifier: product } = await query<{ productByIdentifier: Product | null }>(
-        s,
-        'query($handle:String!){productByIdentifier(identifier:{handle:$handle}){' + fields + '}}',
-        { handle: input.handle },
-      );
-      if (!product) throw new HttpError('Product not found. Refresh the catalog.', 409);
-      tool = provider + '_create_campaign';
-      args = campaign(provider, account_id, product, input.budget);
-    }
-    if (input.pending) args.pending_operation_id = input.pending;
-    return noStoreJson(await call(tool, args));
+    const result = await readStore(s, input, (name, args) => {
+      if (name !== 'accounts_list' && name !== 'ads_list') throw new HttpError('Unsupported read.', 403);
+      return runtime.registry.call(name, args, runtime.ctx);
+    });
+    return noStoreJson(result);
   } catch (e) {
     return fixedError(
       'shopify',

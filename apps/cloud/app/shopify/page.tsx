@@ -50,8 +50,7 @@ export default async function Shopify({ searchParams }: { searchParams: Promise<
           <section>
             <h2>Check ads against your store</h2>
             <p>
-              Find ads for sold-out products, missing variants and expired codes. Start a paused campaign from
-              a product you can sell.
+              Find ads for sold-out products, missing variants and expired codes. No ads are changed.
             </p>
             {!p ? (
               <a className="button" href="/login?return_to=/shopify">

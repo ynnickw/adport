@@ -13,7 +13,7 @@ export default dashboardPage('/dashboard/integrations', metadata.title, Integrat
 const guides = 'https://www.adport.dev/integrations/';
 const apps = {
   shopify: {
-    name: 'Shopify', description: 'Check advertised products and discount codes, or draft a paused campaign.',
+    name: 'Shopify', description: 'Check ads for sold-out products and expired discount codes.',
     href: '/shopify', action: 'Open Shopify',
   },
   discord: {
