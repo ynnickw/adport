@@ -6,10 +6,25 @@ import { createTenantRuntime } from '@/lib/runtime/runtime';
 import { encryptSecret, decryptSecret } from '@/lib/crypto';
 import { env } from '@/lib/env';
 import { isSameOrigin } from '@/lib/http';
-import { authorize, checkCallback, compare, exchangeCode, provider, store } from '@/lib/marketplace/commerce';
+import {
+  authorize,
+  checkCallback,
+  compare,
+  exchangeCode,
+  provider,
+  sampleSpend,
+  store,
+} from '@/lib/marketplace/commerce';
 
 type Context = { params: Promise<{ app: string }> };
-type Pending = { state: string; shop: string; user: string; project: string; until: number };
+type Pending = {
+  sample?: boolean;
+  state: string;
+  shop: string;
+  user: string;
+  project: string;
+  until: number;
+};
 const options = { httpOnly: true, secure: true, sameSite: 'lax', maxAge: 600, path: '/' } as const;
 async function connection(ctx: Context) {
   const app = provider.parse((await ctx.params).app);
@@ -42,6 +57,7 @@ export async function POST(request: NextRequest, ctx: Context) {
     const pending: Pending = {
       shop,
       state: randomBytes(32).toString('base64url'),
+      sample: c.app === 'shopify' && form.get('sample') === 'on',
       user: c.user,
       project: c.project,
       until: Date.now() + 600000,
@@ -103,18 +119,11 @@ export async function GET(request: NextRequest, ctx: Context) {
     if (pending.until <= Date.now() || pending.user !== c.user || pending.project !== c.project)
       throw Error('Expired');
     const code = checkCallback(c, request.nextUrl.searchParams, pending.state);
-    const runtime = await createTenantRuntime(c.principal, {
-      surface: 'api',
-      catalog: await loadToolSelection(c.principal),
-    });
-    const data = await runtime.registry.call(
-      'report',
-      { date_range: 'yesterday', level: 'account', limit: 1000, metrics: ['spend'] },
-      runtime.ctx,
-    );
+    const sample = c.app === 'shopify' && pending.sample === true;
+    const data = sample ? sampleSpend() : await projectSpend(c.principal);
     const report = await compare(c, code, data);
     const encrypted = encryptSecret(
-      { report, until: Date.now() + 300000 },
+      { report, sample, until: Date.now() + 300000 },
       key + '-result:' + c.user + ':' + c.project,
     );
     if (encrypted.length > 3600) throw Error('Report too large');
@@ -127,4 +136,16 @@ export async function GET(request: NextRequest, ctx: Context) {
   response.cookies.set(key, '', { ...options, maxAge: 0 });
   response.cookies.set(key + '-result', result, { ...options, maxAge: result ? 300 : 0 });
   return response;
+}
+
+async function projectSpend(principal: Awaited<ReturnType<typeof connection>>['principal']) {
+  const runtime = await createTenantRuntime(principal, {
+    surface: 'api',
+    catalog: await loadToolSelection(principal),
+  });
+  return runtime.registry.call(
+    'report',
+    { date_range: 'yesterday', level: 'account', limit: 1000, metrics: ['spend'] },
+    runtime.ctx,
+  );
 }

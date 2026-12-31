@@ -105,6 +105,34 @@ export async function compare(c: Connection, code: string, raw: unknown) {
   const values = shopify
     ? await orders(report, { SHOPIFY_ADMIN_TOKEN: token, SHOPIFY_SHOP: c.shop })
     : await deals(report, { HUBSPOT_TOKEN: token });
+  return totalsByCurrency(report, values);
+}
+
+export function sampleSpend(now = new Date()) {
+  const day = new Date(now.getTime() - 86400000).toISOString().slice(0, 10);
+  return {
+    resolved_date_range: { start: day, end: day },
+    summary: {
+      complete: true,
+      groups: [
+        { currency: 'USD', metrics: { spend: 120 } },
+        { currency: 'EUR', metrics: { spend: 80 } },
+      ],
+    },
+    warnings: [],
+    errors: [],
+  };
+}
+
+export function sampleComparison() {
+  return totalsByCurrency(summary(sampleSpend()), [
+    { currency: 'USD', amount: 250 },
+    { currency: 'USD', amount: 170 },
+    { currency: 'EUR', amount: 200 },
+  ]);
+}
+
+function totalsByCurrency(report: ReturnType<typeof summary>, values: Awaited<ReturnType<typeof orders>>) {
   const totals = new Map<string, number>();
   for (const { currency, amount } of values) {
     if (
