@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@microsoft/teams-js": "^2.60.0",
+    "@adport/integrations": "https://codeload.github.com/ynnickw/adport-integrations/tar.gz/f169c4c181d5ae996dc62f5809d128cd6bfd9706",
     "@adport/core": "workspace:*",
     "@adport/mcp": "workspace:*",
     "@adport/provider-apple": "workspace:*",

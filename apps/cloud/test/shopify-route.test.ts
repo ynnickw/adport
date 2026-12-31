@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { POST } from '@/app/api/shopify/route';
 import { encryptSecret } from '@/lib/crypto';
-import { binding, shopCookie } from '@/lib/marketplace/shopify';
+import { binding, shopCookie } from '@adport/integrations/shopify';
 const { call, user } = vi.hoisted(() => ({
   call: vi.fn(),
   user: { userId: 'u', organizationId: 'p', role: 'owner', scopes: ['tools:read'] },

@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
-import { authorize, checkCallback, compare } from '@/lib/marketplace/commerce';
-import { summary } from '@/lib/marketplace/summary';
+import { authorize, checkCallback, compare } from '@adport/integrations/commerce';
+import { summary } from '@adport/integrations/summary';
 import config from '../next.config';
 
 const shop = {

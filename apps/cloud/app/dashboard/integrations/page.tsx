@@ -23,7 +23,7 @@ const apps = {
   },
   teams: {
     name: 'Microsoft Teams', description: 'Check spend with a read-only key. Scheduled channel reports use Teams Workflows.',
-    href: '/teams', action: 'Open report', guide: 'https://github.com/ynnickw/adport/blob/main/integrations/reporting/README.md#L12',
+    href: '/teams', action: 'Open report', guide: 'https://github.com/ynnickw/adport-integrations/blob/main/integrations/reporting/README.md#cloud-installation-entry-points',
   },
   n8n: {
     name: 'n8n', description: 'Schedule reports and send the results to your next workflow step.',

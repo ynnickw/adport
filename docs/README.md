@@ -56,7 +56,7 @@ Platform offerings and authorization requirements vary. See the [provider guide]
 - [Account selection](cloud/account-selection.md) and [Meta Page selection](cloud/meta-page-selection.md)
 - [Organizations and projects](cloud/organizations-and-projects.md)
 - [Cloud pricing](https://adport.dev/pricing)
-- [Assistant plugins](../integrations/assistants/README.md) and [reporting integrations](../integrations/README.md)
+- [Assistant plugins](../integrations/assistants/README.md) and [reporting integrations](https://github.com/ynnickw/adport-integrations)
 
 ## Contribute and maintain
 

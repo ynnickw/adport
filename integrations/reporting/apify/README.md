@@ -1,3 +1,3 @@
-# Adport Advertising Reports
+# Adport integrations
 
-Export one row per currency for today, yesterday or the last seven days. Connect your ad accounts at [Adport](https://www.adport.dev) and save a dedicated read-only project key in the secret input. The Actor sends the key only to app.adport.dev. Incomplete reports stop the run. The output excludes account names and identifiers. Keep datasets private and delete them when no longer needed. Null ROAS means unavailable.
+[Open the current source and setup guide](https://github.com/ynnickw/adport-integrations/tree/main/integrations/reporting/apify).

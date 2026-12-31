@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { encryptSecret } from '@/lib/crypto';
 import { env } from '@/lib/env';
-import { authorize, installShop } from '@/lib/marketplace/commerce';
+import { authorize, installShop } from '@adport/integrations/commerce';
 
 export async function GET(request: NextRequest) {
   const { SHOPIFY_CLIENT_ID: client, SHOPIFY_CLIENT_SECRET: secret, ADPORT_CLOUD_BASE_URL } = env();

@@ -6,7 +6,7 @@ import { encryptSecret, decryptSecret, safeEqual } from '@/lib/crypto';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
 import { configured } from '@/lib/slack/service';
-import { slackUrl } from '@/lib/slack/messages';
+import { slackUrl } from '@adport/integrations/slack';
 
 const destination = z.object({
   ok: z.literal(true),

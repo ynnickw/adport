@@ -3,7 +3,7 @@ import { env } from '@/lib/env';
 import { decryptSecret } from '@/lib/crypto';
 import { applyPlanToPrincipal } from '@/lib/billing/plans';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
-import { message, sampleMessage, slackUrl } from './messages';
+import { message, sampleMessage, slackUrl } from '@adport/integrations/slack';
 
 export function configured() {
   const e = env();

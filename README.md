@@ -204,7 +204,7 @@ The repository pins pnpm in `package.json`. Advertising credentials are unnecess
 | [`packages/cli`](packages/cli/), [`packages/mcp`](packages/mcp/) | CLI and stdio MCP adapters |
 | [`apps/cloud`](apps/cloud/) | Dashboard, authorization, REST and remote MCP |
 | [`supabase`](supabase/) | Cloud database migrations and tenant-isolation checks |
-| [`integrations`](integrations/) | [Assistants](integrations/assistants/), automation, browser, Raycast, Discord and Supabase |
+| [`integrations/assistants`](integrations/assistants/) | MCP assistant configurations |
 | [`docs`](docs/), [`apps/docs`](apps/docs/) | Guides, release notes and documentation site generator |
 | [`scripts`](scripts/) | Repository checks, release and operations tooling |
 
@@ -212,9 +212,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow and the [repository
 
 ## Workflow automation
 
-Browse [all integrations](integrations/) to check spend in your browser or Raycast, send a daily Discord digest, sync reports to Supabase or build a Zapier workflow.
+Browse [all integrations](https://github.com/ynnickw/adport-integrations) to check spend in your browser or Raycast, send a daily Discord digest, sync reports to Supabase or build a Zapier workflow.
 
-Use the [Adport node for n8n](https://www.npmjs.com/package/n8n-nodes-adport) or the [Adport piece for Activepieces](https://www.npmjs.com/package/@adport/piece-adport) to schedule read-only account reports. See the [installation guide](integrations/README.md#n8n-and-activepieces) for credentials and examples.
+Use the [Adport node for n8n](https://www.npmjs.com/package/n8n-nodes-adport) or the [Adport piece for Activepieces](https://www.npmjs.com/package/@adport/piece-adport) to schedule read-only account reports. See the [installation guide](https://github.com/ynnickw/adport-integrations/blob/main/integrations/README.md#n8n-and-activepieces) for credentials and examples.
 
 ## Contributing and support
 

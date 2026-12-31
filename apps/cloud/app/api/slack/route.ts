@@ -6,7 +6,7 @@ import { db } from '@/lib/db';
 import { env } from '@/lib/env';
 import { apiError, isSameOrigin } from '@/lib/http';
 import { configured } from '@/lib/slack/service';
-import { limits } from '@/lib/slack/messages';
+import { limits } from '@adport/integrations/slack';
 
 export async function POST(request: Request) {
   if (!configured() || !isSameOrigin(request)) return new Response(null, { status: 403 });
