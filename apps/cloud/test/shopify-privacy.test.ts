@@ -9,29 +9,27 @@ vi.mock('@/lib/auth/principal', () => ({
   requireScope: vi.fn(),
 }));
 
-it('requires an explicit merchant agreement for each Shopify grant, including sample spend', async () => {
+it('never requests orders, even from a stale order comparison form', async () => {
   vi.stubEnv('SHOPIFY_CLIENT_ID', 'client');
   vi.stubEnv('SHOPIFY_CLIENT_SECRET', 'secret');
   const origin = new URL(env().ADPORT_CLOUD_BASE_URL).origin;
   const submit = (acceptance?: string) => {
     const body = new URLSearchParams({ project: 'project', shop: 'sample.myshopify.com', sample: 'on' });
     if (acceptance) body.set('shopify_privacy', acceptance);
-    return POST(new NextRequest(origin + '/api/compare/shopify', { method: 'POST', headers: { origin }, body }),
-      { params: Promise.resolve({ app: 'shopify' }) });
+    return POST(
+      new NextRequest(origin + '/api/compare/shopify', { method: 'POST', headers: { origin }, body }),
+      { params: Promise.resolve({ app: 'shopify' }) },
+    );
   };
-  for (const value of [undefined, 'false']) {
-    const rejected = await submit(value);
-    expect(rejected.status).toBe(400);
-    expect(rejected.headers.has('set-cookie')).toBe(false);
-    expect(await rejected.text()).toContain('privacy terms');
-  }
   const accepted = await submit('accepted');
-  expect(accepted.status).toBe(200);
   if (!(accepted instanceof NextResponse)) throw Error('Missing grant');
   const key = '__Host-compare-shopify';
   expect(decryptSecret(accepted.cookies.get(key)!.value, key)).toMatchObject({
-    shopifyPrivacyAccepted: true, shop: 'sample.myshopify.com', sample: true,
+    catalog: true,
+    shop: 'sample.myshopify.com',
   });
-  expect((await submit()).status).toBe(400);
+  const html = await accepted.text();
+  expect(html).toContain('read_products%2Cread_discounts');
+  expect(html).not.toContain('read_orders');
   vi.unstubAllEnvs();
 });

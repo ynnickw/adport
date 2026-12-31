@@ -60,7 +60,7 @@ it('filters account details and rejects incomplete reports', () => {
     expect(() => summary({ ...data, ...change })).toThrow();
 });
 it('binds callbacks to the store and browser state', () => {
-  expect(authorize(shop, 'test').searchParams.get('scope')).toBe('read_orders');
+  expect(authorize(shop, 'test').searchParams.get('scope')).toBe('read_products,read_discounts');
   expect(authorize(hub, 'test').searchParams.get('scope')).toBe('oauth crm.objects.deals.read');
   expect(() => authorize({ ...shop, shop: 'sample.myshopify.com.attacker.test' }, 'test')).toThrow();
   const params = new URLSearchParams('code=a&shop=sample.myshopify.com&state=ok&timestamp=1');
@@ -97,27 +97,11 @@ it('keeps won deals in separate currencies and refuses ambiguous currency', asyn
     .mockImplementationOnce(() => Response.json({ total: 1, results: [{ properties: { amount: 3 } }] }));
   await expect(compare(hub, 'code', data)).rejects.toThrow('Incomplete sales');
 });
-it('uses shop money and drops cancelled orders', async () => {
-  const order = {
-    displayFinancialStatus: 'PAID',
-    currentTotalPriceSet: { shopMoney: { amount: '75', currencyCode: 'USD' } },
-  };
-  const fetcher = vi
-    .fn()
-    .mockImplementationOnce(() => Response.json({ access_token: 'test' }))
-    .mockImplementationOnce(() =>
-      Response.json({
-        data: {
-          orders: {
-            nodes: [order, { ...order, cancelledAt: 'yesterday' }],
-            pageInfo: { hasNextPage: false },
-          },
-        },
-      }),
-    );
+it('does not request Shopify orders', async () => {
+  const fetcher = vi.fn();
   vi.stubGlobal('fetch', fetcher);
-  expect((await compare(shop, 'code', data)).rows[0]?.ratio).toBe(3);
-  expect(fetcher.mock.calls[0]![0]).toBe('https://sample.myshopify.com/admin/oauth/access_token');
+  await expect(compare(shop, 'code', data)).rejects.toThrow('Only HubSpot');
+  expect(fetcher).not.toHaveBeenCalled();
 });
 
 it('accepts only authenticated Shopify compliance deliveries', async () => {
@@ -140,19 +124,4 @@ it('accepts only authenticated Shopify compliance deliveries', async () => {
     vi.unstubAllEnvs();
     resetEnvForTests();
   }
-});
-
-it('keeps the Shopify example offline and groups yesterday’s sample spend and sales by currency', async () => {
-  const { sampleComparison, sampleSpend } = await import('@/lib/marketplace/commerce');
-  const fetcher = vi.fn();
-  vi.stubGlobal('fetch', fetcher);
-  expect(sampleSpend(new Date('2027-01-01T00:01Z')).resolved_date_range).toEqual({
-    start: '2026-12-31',
-    end: '2026-12-31',
-  });
-  expect(sampleComparison().rows).toEqual([
-    { currency: 'USD', spend: 120, sales: 420, ratio: 3.5 },
-    { currency: 'EUR', spend: 80, sales: 200, ratio: 2.5 },
-  ]);
-  expect(fetcher).not.toHaveBeenCalled();
 });

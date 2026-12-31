@@ -1,3 +1,4 @@
+import { binding, shopCookie } from '@/lib/marketplace/shopify';
 import { randomBytes } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { sessionPrincipal, requireScope } from '@/lib/auth/principal';
@@ -6,20 +7,11 @@ import { createTenantRuntime } from '@/lib/runtime/runtime';
 import { encryptSecret, decryptSecret } from '@/lib/crypto';
 import { env } from '@/lib/env';
 import { isSameOrigin } from '@/lib/http';
-import {
-  authorize,
-  checkCallback,
-  compare,
-  exchangeCode,
-  provider,
-  sampleSpend,
-  store,
-} from '@/lib/marketplace/commerce';
+import { authorize, checkCallback, compare, exchangeCode, provider, store } from '@/lib/marketplace/commerce';
 
 type Context = { params: Promise<{ app: string }> };
 type Pending = {
-  shopifyPrivacyAccepted?: boolean;
-  sample?: boolean;
+  catalog?: boolean;
   state: string;
   shop: string;
   user: string;
@@ -55,19 +47,18 @@ export async function POST(request: NextRequest, ctx: Context) {
     const form = await request.formData();
     if (form.get('project') !== c.project) throw Error('Project changed');
     const shop = c.app === 'shopify' ? store.parse(form.get('shop')) : '';
-    if (c.app === 'shopify' && form.get('shopify_privacy') !== 'accepted') {
-      return new Response('Accept the Shopify order comparison privacy terms to continue.', { status: 400 });
-    }
+    const catalog = c.app === 'shopify';
     const pending: Pending = {
-      shopifyPrivacyAccepted: c.app === 'shopify',
+      catalog,
       shop,
-      state: randomBytes(32).toString('base64url'),
-      sample: c.app === 'shopify' && form.get('sample') === 'on',
+      state: (catalog ? 'catalog-' : '') + randomBytes(32).toString('base64url'),
       user: c.user,
       project: c.project,
       until: Date.now() + 600000,
     };
-    const url = authorize({ ...c, shop }, pending.state).href.replaceAll('&', '&amp;');
+    const grant = authorize({ ...c, shop }, pending.state);
+
+    const url = grant.href.replaceAll('&', '&amp;');
     const response = new NextResponse(
       '<!doctype html><meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url=' +
         url +
@@ -89,7 +80,7 @@ export async function GET(request: NextRequest, ctx: Context) {
   const app = provider.safeParse((await ctx.params).app);
   if (!app.success) return new Response(null, { status: 404 });
   const key = '__Host-compare-' + app.data;
-  const back = new URL('/compare/' + app.data, env().ADPORT_CLOUD_BASE_URL);
+  const back = new URL(app.data === 'shopify' ? '/shopify' : '/compare/hubspot', env().ADPORT_CLOUD_BASE_URL);
   if (app.data === 'shopify' && request.nextUrl.searchParams.get('state')?.startsWith('install-')) {
     const installKey = key + '-install';
     try {
@@ -123,13 +114,26 @@ export async function GET(request: NextRequest, ctx: Context) {
     const c = { ...(await connection(ctx)), shop: pending.shop };
     if (pending.until <= Date.now() || pending.user !== c.user || pending.project !== c.project)
       throw Error('Expired');
-    if (c.app === 'shopify' && pending.shopifyPrivacyAccepted !== true) throw Error('Missing privacy acceptance');
+    if (c.app === 'shopify' && pending.catalog) {
+      back.pathname = '/shopify';
+      const token = await exchangeCode(c, checkCallback(c, request.nextUrl.searchParams, pending.state));
+      const response = NextResponse.redirect(back, 303);
+      response.headers.set('Referrer-Policy', 'no-referrer');
+      response.cookies.set(key, '', { ...options, maxAge: 0 });
+      response.cookies.set(
+        shopCookie,
+        encryptSecret({ shop: c.shop, token, until: Date.now() + 1800000 }, binding(c.user, c.project)),
+        { ...options, maxAge: 1800 },
+      );
+      return response;
+    }
+    if (c.app === 'shopify') throw Error('Expired connection');
     const code = checkCallback(c, request.nextUrl.searchParams, pending.state);
-    const sample = c.app === 'shopify' && pending.sample === true;
-    const data = sample ? sampleSpend() : await projectSpend(c.principal);
+
+    const data = await projectSpend(c.principal);
     const report = await compare(c, code, data);
     const encrypted = encryptSecret(
-      { report, sample, until: Date.now() + 300000 },
+      { report, until: Date.now() + 300000 },
       key + '-result:' + c.user + ':' + c.project,
     );
     if (encrypted.length > 3600) throw Error('Report too large');

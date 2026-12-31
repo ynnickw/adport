@@ -12,6 +12,6 @@ export async function POST(request: Request) {
   if (!['customers/data_request', 'customers/redact', 'shop/redact'].includes(topic)) {
     return new Response(null, { status: 400 });
   }
-  // No Shopify identifiers, individual orders or merchant tokens are persisted.
+  // The store token lives only in a short-lived encrypted browser cookie. No orders are requested.
   return new Response(null, { status: 200 });
 }
