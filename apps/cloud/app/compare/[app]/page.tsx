@@ -104,6 +104,16 @@ export default async function Compare({
                 sales. No ad account required.
               </label>
             )}
+            {shop && (
+              <label>
+                <Checkbox required name="shopify_privacy" value="accepted" autoComplete="off" /> On behalf of
+                this store, I agree to the{' '}
+                <a href="https://www.adport.dev/privacy#shopify" target="_blank" rel="noopener noreferrer">
+                  Shopify order comparison privacy terms
+                </a>{' '}
+                for this comparison.
+              </label>
+            )}
             <Button type="submit" className="button">
               Compare with {name}
             </Button>
