@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { expect, it, vi } from 'vitest';
 import { POST } from '@/app/api/compare/[app]/route';
-import { decryptSecret } from '@/lib/crypto';
+import { launchCookie } from '@/lib/marketplace/commerce';
+import { encryptSecret, decryptSecret } from '@/lib/crypto';
 import { env } from '@/lib/env';
 
 vi.mock('@/lib/auth/principal', () => ({
@@ -13,15 +14,22 @@ it('never requests orders, even from a stale order comparison form', async () =>
   vi.stubEnv('SHOPIFY_CLIENT_ID', 'client');
   vi.stubEnv('SHOPIFY_CLIENT_SECRET', 'secret');
   const origin = new URL(env().ADPORT_CLOUD_BASE_URL).origin;
-  const submit = (acceptance?: string) => {
-    const body = new URLSearchParams({ project: 'project', shop: 'sample.myshopify.com', sample: 'on' });
-    if (acceptance) body.set('shopify_privacy', acceptance);
-    return POST(
-      new NextRequest(origin + '/api/compare/shopify', { method: 'POST', headers: { origin }, body }),
+  const until = Date.now() + 60000;
+  const handoff = encryptSecret({ shop: 'sample.myshopify.com', until }, launchCookie);
+  const submit = (data: Record<string, string>, cookie = '') =>
+    POST(
+      new NextRequest(origin + '/api/compare/shopify', {
+        method: 'POST',
+        headers: { origin, cookie: launchCookie + '=' + cookie },
+        body: new URLSearchParams({ project: 'project', ...data }),
+      }),
       { params: Promise.resolve({ app: 'shopify' }) },
     );
-  };
-  const accepted = await submit('accepted');
+  expect((await submit({ shop: 'sample.myshopify.com', shopify_privacy: 'accepted' })).status).toBe(400);
+  expect((await submit({ launch: String(until) })).status).toBe(400);
+  expect((await submit({ launch: '123' }, handoff)).status).toBe(400);
+  expect((await submit({ launch: String(until), shop: 'other.myshopify.com' }, handoff)).status).toBe(400);
+  const accepted = await submit({ launch: String(until) }, handoff);
   if (!(accepted instanceof NextResponse)) throw Error('Missing grant');
   const key = '__Host-compare-shopify';
   expect(decryptSecret(accepted.cookies.get(key)!.value, key)).toMatchObject({
