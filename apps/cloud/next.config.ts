@@ -37,6 +37,15 @@ const config: NextConfig = {
       bodySizeLimit: '1mb',
     },
   },
+  async rewrites() {
+    return {
+      beforeFiles: [{
+        source: '/compare/shopify',
+        has: [{ type: 'query', key: 'hmac' }],
+        destination: '/api/compare/shopify/install',
+      }],
+    };
+  },
   async headers() {
     const supabaseOrigin = process.env.NEXT_PUBLIC_SUPABASE_URL
       ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).origin
