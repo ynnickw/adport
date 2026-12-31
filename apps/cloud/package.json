@@ -50,6 +50,7 @@
     "sharp": "0.35.6",
     "sonner": "^2.0.8",
     "stripe": "^23.4.0",
+    "web-bot-auth": "0.3.0",
     "zod": "^4.6.7",
     "@modelcontextprotocol/client": "^2.6.0",
     "@modelcontextprotocol/server": "^2.6.0",

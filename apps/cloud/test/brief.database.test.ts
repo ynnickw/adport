@@ -289,10 +289,10 @@ describeDatabase('project brief', () => {
   });
 
   it('does not tell a connection limited to some platforms what the others spend', async () => {
-    // Keep enough days left for the projected spend to trigger the warning.
+    // 10.5 days left: €1,231.50 projected, then €1,252.50 with the €2 daily increase.
     vi.useFakeTimers({ toFake: ['Date'] }); at('2026-12-21T12:00:00Z');
     await saveRules(as('owner'), { revision: 0, budgets: [{ amount: 1234, currency: 'EUR' }] });
-    spends({ [google]: { month: 1200, week: 700 }, [second]: { month: 0, week: 0 } });
+    spends({ [google]: { month: 1200, week: 21 }, [second]: { month: 0, week: 0 } });
     await refreshBudgets(project);
     const notes = async (providers?: Array<'google' | 'meta'>) => {
       const { registry, ctx } = await assistant('owner', providers);
