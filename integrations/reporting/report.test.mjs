@@ -93,3 +93,25 @@ test('Teams uses the configured endpoint and sends only totals',async t=>{
   await import('./teams/digest.mjs');
   assert.equal(network.mock.callCount(),2);
 });
+
+test('Sheets disconnect clears current and obsolete targets only for the selected file', () => {
+  const properties = new Map(Object.entries({
+    first:'test-key', 'timer-first':'1', 'target-1':'first', 'target-0':'first',
+    other:'another-key', 'timer-other':'2', 'target-2':'other',
+  }));
+  const deleted = [];
+  const context = {
+    PropertiesService:{getUserProperties:()=>({
+      getKeys:()=>[...properties.keys()], getProperty:key=>properties.get(key),
+      deleteProperty:key=>properties.delete(key),
+    })},
+    ScriptApp:{
+      getProjectTriggers:()=>['1','2'].map(id=>({getUniqueId:()=>id})),
+      deleteTrigger:t=>deleted.push(t.getUniqueId()),
+    },
+    SpreadsheetApp:{getActive:()=>({getId:()=>'first'})},
+  };
+  runInNewContext(read('google-sheets/Code.gs')+'\ndisconnectAdport(); disconnectAdport();',context);
+  assert.deepEqual(deleted,['1']);
+  assert.deepEqual(Object.fromEntries(properties),{other:'another-key','timer-other':'2','target-2':'other'});
+});

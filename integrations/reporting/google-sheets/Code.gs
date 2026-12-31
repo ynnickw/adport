@@ -17,8 +17,16 @@ function connectAdport() {
 }
 function UserStore_() { return PropertiesService.getUserProperties(); }
 function removeSchedule_(id) {
-  ScriptApp.getProjectTriggers().filter(t => t.getUniqueId() === UserStore_().getProperty('timer-'+id)).forEach(t => ScriptApp.deleteTrigger(t));
-  UserStore_().deleteProperty('timer-'+id);
+  const store = UserStore_();
+  const timer = store.getProperty('timer-'+id);
+  if (timer) {
+    ScriptApp.getProjectTriggers().filter(t => t.getUniqueId() === timer).forEach(t => ScriptApp.deleteTrigger(t));
+  }
+  // Also clear target IDs left by schedules replaced in earlier versions.
+  for (const key of store.getKeys()) {
+    if (key.startsWith('target-') && store.getProperty(key) === id) store.deleteProperty(key);
+  }
+  store.deleteProperty('timer-'+id);
 }
 function disconnectAdport() {
   const id = SpreadsheetApp.getActive().getId();
