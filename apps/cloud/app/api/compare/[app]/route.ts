@@ -7,7 +7,15 @@ import { createTenantRuntime } from '@/lib/runtime/runtime';
 import { encryptSecret, decryptSecret } from '@/lib/crypto';
 import { env } from '@/lib/env';
 import { isSameOrigin } from '@/lib/http';
-import { authorize, checkCallback, compare, exchangeCode, provider, store } from '@/lib/marketplace/commerce';
+import {
+  authorize,
+  launchCookie,
+  checkCallback,
+  compare,
+  exchangeCode,
+  provider,
+  store,
+} from '@/lib/marketplace/commerce';
 
 type Context = { params: Promise<{ app: string }> };
 type Pending = {
@@ -46,8 +54,18 @@ export async function POST(request: NextRequest, ctx: Context) {
     const c = await connection(ctx);
     const form = await request.formData();
     if (form.get('project') !== c.project) throw Error('Project changed');
-    const shop = c.app === 'shopify' ? store.parse(form.get('shop')) : '';
     const catalog = c.app === 'shopify';
+    let shop = '';
+    if (catalog) {
+      if (form.has('shop')) throw Error('Manual store entry is not supported');
+      const launch = decryptSecret<{ shop: string; until: number }>(
+        request.cookies.get(launchCookie)?.value ?? '',
+        launchCookie,
+      );
+      if (!(launch.until > Date.now()) || form.get('launch') !== String(launch.until))
+        throw Error('Reopen Adport in Shopify');
+      shop = store.parse(launch.shop);
+    }
     const pending: Pending = {
       catalog,
       shop,
@@ -69,6 +87,7 @@ export async function POST(request: NextRequest, ctx: Context) {
     );
     const key = '__Host-compare-' + c.app;
     response.cookies.set(key, encryptSecret(pending, key), options);
+    if (catalog) response.cookies.set(launchCookie, '', { ...options, maxAge: 0 });
     response.cookies.delete({ name: key + '-result', secure: true, path: '/' });
     return response;
   } catch {
@@ -83,6 +102,7 @@ export async function GET(request: NextRequest, ctx: Context) {
   const back = new URL(app.data === 'shopify' ? '/shopify' : '/compare/hubspot', env().ADPORT_CLOUD_BASE_URL);
   if (app.data === 'shopify' && request.nextUrl.searchParams.get('state')?.startsWith('install-')) {
     const installKey = key + '-install';
+    let launch = '';
     try {
       const pending = decryptSecret<Pick<Pending, 'shop' | 'state' | 'until'>>(
         request.cookies.get(installKey)?.value ?? '',
@@ -100,12 +120,15 @@ export async function GET(request: NextRequest, ctx: Context) {
       const code = checkCallback(c, request.nextUrl.searchParams, pending.state);
       // Installation never selects an Adport project or reads orders. Discard the online token.
       await exchangeCode(c, code);
+      launch = encryptSecret({ shop: c.shop, until: Date.now() + 600000 }, launchCookie);
     } catch {
       back.searchParams.set('error', '1');
     }
     const response = NextResponse.redirect(back, 303);
     response.headers.set('Referrer-Policy', 'no-referrer');
     response.cookies.set(installKey, '', { ...options, maxAge: 0 });
+    response.cookies.set(launchCookie, launch, { ...options, maxAge: launch ? 600 : 0 });
+    if (launch) response.cookies.set(shopCookie, '', { ...options, maxAge: 0 });
     return response;
   }
   let result = '';

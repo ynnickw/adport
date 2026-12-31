@@ -1,7 +1,8 @@
 import { cookies } from 'next/headers';
 import Image from 'next/image';
-import { Button, Input } from '@/components/ui/controls';
+import { Button } from '@/components/ui/controls';
 import { sessionPrincipal } from '@/lib/auth/principal';
+import { launchCookie } from '@/lib/marketplace/commerce';
 import { decryptSecret } from '@/lib/crypto';
 import { binding, shopCookie, type Session } from '@/lib/marketplace/shopify';
 import { Workspace } from './workspace';
@@ -11,7 +12,18 @@ export const metadata = { title: 'Shopify ad checks' };
 export default async function Shopify({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const p = await sessionPrincipal().catch(() => null);
   const allowed = p?.userId && p.scopes.includes('tools:read') && ['owner', 'admin'].includes(p.role ?? '');
-  const cookie = (await cookies()).get(shopCookie)?.value;
+  const jar = await cookies();
+  const cookie = jar.get(shopCookie)?.value;
+  let launch: { shop: string; until: number } | undefined;
+  const hint = jar.get(launchCookie)?.value;
+  if (hint && allowed) {
+    try {
+      const data = decryptSecret<{ shop: string; until: number }>(hint, launchCookie);
+      if (data.until > Date.now()) launch = data;
+    } catch {
+      /* Ask for a fresh signed launch. */
+    }
+  }
   let shop = '';
   if (cookie && allowed && p?.userId) {
     try {
@@ -47,17 +59,20 @@ export default async function Shopify({ searchParams }: { searchParams: Promise<
               </a>
             ) : !allowed ? (
               <p>Choose a project you administer.</p>
-            ) : (
+            ) : launch ? (
               <form action="/api/compare/shopify" method="post">
                 <input type="hidden" name="project" value={p.organizationId} />
-                <label>
-                  Store domain
-                  <Input name="shop" required placeholder="store.myshopify.com" />
-                </label>
+                <input type="hidden" name="launch" value={launch.until} />
+                <strong>{launch.shop}</strong>
                 <Button type="submit" className="button">
                   Connect Shopify
                 </Button>
               </form>
+            ) : (
+              <p>
+                Open Adport from Apps in Shopify admin to connect your store. You can try the sample below
+                without connecting.
+              </p>
             )}
             <p>Read-only access to products and discounts for 30 minutes. No orders or customer profiles.</p>
           </section>

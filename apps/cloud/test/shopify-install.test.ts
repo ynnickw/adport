@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { afterEach, expect, it, vi } from 'vitest';
 import { GET as install } from '@/app/api/compare/shopify/install/route';
 import { GET as callback } from '@/app/api/compare/[app]/route';
-import { installShop } from '@/lib/marketplace/commerce';
+import { decryptSecret } from '@/lib/crypto';
+import { installShop, launchCookie } from '@/lib/marketplace/commerce';
 
 const shop = 'sample.myshopify.com';
 const timestamp = String(Math.floor(Date.now() / 1000));
@@ -66,4 +67,8 @@ it('starts Shopify authorization before Adport sign-in and exchanges only the ma
   expect(fetcher.mock.calls[0]?.[0]).toBe('https://sample.myshopify.com/admin/oauth/access_token');
   if (!(done instanceof NextResponse)) throw Error('Missing callback redirect');
   expect(done.cookies.get(cookie.name)?.value).toBe('');
+  expect(decryptSecret(done.cookies.get(launchCookie)!.value, launchCookie)).toEqual({
+    shop,
+    until: expect.any(Number),
+  });
 });

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { sales as deals } from '../../../../integrations/reporting/hubspot/sales.mjs';
 import { summary } from './summary';
 
+export const launchCookie = '__Host-adport-shop-launch';
 export const shopScopes = 'read_products,read_discounts';
 export const provider = z.enum(['shopify', 'hubspot']);
 export const store = z.string().regex(/^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]?\.myshopify\.com$/);
