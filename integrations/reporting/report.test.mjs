@@ -39,7 +39,7 @@ for(const name of readdirSync(new URL('n8n/',import.meta.url)).filter(s=>s.endsW
   test(name,()=>{
     const w=JSON.parse(read('n8n/'+name));
     assert(!w.active);
-    const run=data=>runInNewContext('(function(){'+w.nodes[2].parameters.jsCode+'})()',{$input:{first:()=>({json:data})}});
+    const run=data=>runInNewContext('(function(){'+w.nodes[2].parameters.jsCode+'})()',{$input:{first:()=>({json:data})},$:()=>({first:()=>({json:data})})});
     assert.throws(()=>run({...r,truncated:true}));
     assert.throws(()=>run({...r,errors:[{}]}));
     assert.throws(()=>run({...r,warnings:['partial']}));
@@ -114,4 +114,22 @@ test('Sheets disconnect clears current and obsolete targets only for the selecte
   runInNewContext(read('google-sheets/Code.gs')+'\ndisconnectAdport(); disconnectAdport();',context);
   assert.deepEqual(deleted,['1']);
   assert.deepEqual(Object.fromEntries(properties),{other:'another-key','timer-other':'2','target-2':'other'});
+});
+
+test('CPA review compares matching currencies and sends one exception digest only',()=>{
+  const w=JSON.parse(read('n8n/cost-per-conversion.json'));
+  const run=(id,rows,week=r)=>runInNewContext('(function(){'+w.nodes.find(n=>n.id===id).parameters.jsCode+'})()',{
+    $input:{all:()=>rows.map(json=>({json}))},$:()=>({first:()=>({json:week})}),
+  }).map(item=>item.json);
+  const usd={currency:'USD',status:'within target',cost_per_conversion:33.75,start:'2026-12-29'};
+  const eur={currency:'EUR',status:'spend without conversions',spend:25,cost_per_conversion:null};
+  const rows=run('compare',[eur,usd]);
+  assert.equal(rows[0].change_pct,null);
+  assert.equal(rows[1].change_pct,25);
+  const digest=run('digest',rows);
+  assert.equal(digest.length,1);
+  assert.match(digest[0].text,/EUR.*without conversions/);
+  assert.match(digest[0].text,/USD.*25%/);
+  assert.equal(run('digest',run('compare',[{...usd,cost_per_conversion:25}])).length,0);
+  assert.throws(()=>run('compare',[usd],{...r,truncated:true}));
 });
