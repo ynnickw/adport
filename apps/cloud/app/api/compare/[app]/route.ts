@@ -18,6 +18,7 @@ import {
 
 type Context = { params: Promise<{ app: string }> };
 type Pending = {
+  shopifyPrivacyAccepted?: boolean;
   sample?: boolean;
   state: string;
   shop: string;
@@ -54,7 +55,11 @@ export async function POST(request: NextRequest, ctx: Context) {
     const form = await request.formData();
     if (form.get('project') !== c.project) throw Error('Project changed');
     const shop = c.app === 'shopify' ? store.parse(form.get('shop')) : '';
+    if (c.app === 'shopify' && form.get('shopify_privacy') !== 'accepted') {
+      return new Response('Accept the Shopify order comparison privacy terms to continue.', { status: 400 });
+    }
     const pending: Pending = {
+      shopifyPrivacyAccepted: c.app === 'shopify',
       shop,
       state: randomBytes(32).toString('base64url'),
       sample: c.app === 'shopify' && form.get('sample') === 'on',
@@ -118,6 +123,7 @@ export async function GET(request: NextRequest, ctx: Context) {
     const c = { ...(await connection(ctx)), shop: pending.shop };
     if (pending.until <= Date.now() || pending.user !== c.user || pending.project !== c.project)
       throw Error('Expired');
+    if (c.app === 'shopify' && pending.shopifyPrivacyAccepted !== true) throw Error('Missing privacy acceptance');
     const code = checkCallback(c, request.nextUrl.searchParams, pending.state);
     const sample = c.app === 'shopify' && pending.sample === true;
     const data = sample ? sampleSpend() : await projectSpend(c.principal);
