@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { GET as install } from '@/app/api/compare/shopify/install/route';
 import { GET as callback } from '@/app/api/compare/[app]/route';
 import { decryptSecret } from '@/lib/crypto';
-import { installShop, launchCookie } from '@/lib/marketplace/commerce';
+import { installShop, launchCookie } from '@adport/integrations/commerce';
 
 const shop = 'sample.myshopify.com';
 const timestamp = String(Math.floor(Date.now() / 1000));

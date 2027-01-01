@@ -28,7 +28,6 @@ jobs:
         with:
           node-version: 24
       - run: pnpm check
-      - run: pnpm check:integrations
 
   dco:
     name: DCO

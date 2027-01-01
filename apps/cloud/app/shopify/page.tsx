@@ -2,9 +2,9 @@ import { cookies } from 'next/headers';
 import Image from 'next/image';
 import { Button } from '@/components/ui/controls';
 import { sessionPrincipal } from '@/lib/auth/principal';
-import { launchCookie } from '@/lib/marketplace/commerce';
+import { launchCookie } from '@adport/integrations/commerce';
 import { decryptSecret } from '@/lib/crypto';
-import { binding, shopCookie, type Session } from '@/lib/marketplace/shopify';
+import { binding, shopCookie, type Session } from '@adport/integrations/shopify';
 import { Workspace } from './workspace';
 import styles from './shop.module.css';
 
@@ -50,8 +50,7 @@ export default async function Shopify({ searchParams }: { searchParams: Promise<
           <section>
             <h2>Check ads against your store</h2>
             <p>
-              Find ads for sold-out products, missing variants and expired codes. Start a paused campaign from
-              a product you can sell.
+              Find ads for sold-out products, missing variants and expired codes. No ads are changed.
             </p>
             {!p ? (
               <a className="button" href="/login?return_to=/shopify">

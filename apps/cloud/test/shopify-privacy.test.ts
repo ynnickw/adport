@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { expect, it, vi } from 'vitest';
 import { POST } from '@/app/api/compare/[app]/route';
-import { launchCookie } from '@/lib/marketplace/commerce';
+import { launchCookie } from '@adport/integrations/commerce';
 import { encryptSecret, decryptSecret } from '@/lib/crypto';
 import { env } from '@/lib/env';
 

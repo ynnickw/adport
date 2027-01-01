@@ -49,8 +49,7 @@
   flex: 1 1 240px;
   min-width: 0;
 }
-.page select,
-.page textarea {
+.page select {
   width: 100%;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -58,8 +57,7 @@
   padding: 12px;
   font: inherit;
 }
-.page select,
-.page label > input:not([type='checkbox']) {
+.page select {
   display: block;
   margin-top: 0.4rem;
   width: 100%;
@@ -76,9 +74,4 @@
 }
 .page [role='alert'] {
   color: var(--danger);
-}
-.draft {
-  background: var(--signal-wash);
-  padding: 1rem;
-  border-radius: 12px;
 }

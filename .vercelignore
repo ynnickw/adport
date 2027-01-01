@@ -2,15 +2,6 @@
 .git/
 .vercel/
 private/
-integrations/*
-!integrations/reporting/
-integrations/reporting/*
-!integrations/reporting/shopify/
-!integrations/reporting/hubspot/
-integrations/reporting/shopify/*
-integrations/reporting/hubspot/*
-!integrations/reporting/shopify/sales.*
-!integrations/reporting/hubspot/sales.*
 .codex/
 .local-test/
 .pnpm-store/

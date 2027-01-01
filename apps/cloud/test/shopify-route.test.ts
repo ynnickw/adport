@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { POST } from '@/app/api/shopify/route';
 import { encryptSecret } from '@/lib/crypto';
-import { binding, shopCookie } from '@/lib/marketplace/shopify';
+import { binding, shopCookie } from '@adport/integrations/shopify';
 const { call, user } = vi.hoisted(() => ({
   call: vi.fn(),
   user: { userId: 'u', organizationId: 'p', role: 'owner', scopes: ['tools:read'] },
@@ -29,7 +29,7 @@ function send(
       shop,
       provider: 'google',
       account: 'a',
-      action: 'pause',
+      action: 'load',
       ad: 'ad1',
       group: 'g',
       ...extra,
@@ -42,47 +42,50 @@ beforeEach(() => {
   call.mockReset();
   user.scopes = ['tools:read', 'tools:write'];
 });
-it('rejects mismatched projects, shops, origins, expired cookies and read-only writes', async () => {
+it('rejects mismatched projects, shops, origins, and expired cookies', async () => {
   expect((await send({ project: 'other' })).status).toBe(403);
   expect((await send({ shop: 'other.myshopify.com' })).status).toBe(401);
   expect((await send({}, 0)).status).toBe(401);
   expect((await send({}, Date.now() + 10000, 'https://other.example')).status).toBe(403);
-  user.scopes = ['tools:read'];
-  expect((await send()).status).toBe(403);
   expect(call).not.toHaveBeenCalled();
 });
-it('allows only a pause and forwards the approval token on confirmation', async () => {
-  call.mockResolvedValueOnce({ pending_operation_id: 'review' }).mockResolvedValueOnce({ applied: true });
-  const args = { provider: 'google', account_id: 'a', ad_id: 'ad1', ad_group_id: 'g', status: 'paused' };
-  expect((await send({ status: 'active' })).status).toBe(200);
-  expect(call).toHaveBeenNthCalledWith(1, 'ad_set_status', args, {});
-  expect((await send({ pending: 'review' })).status).toBe(200);
-  expect(call).toHaveBeenNthCalledWith(2, 'ad_set_status', { ...args, pending_operation_id: 'review' }, {});
+it('rejects legacy writes even with write scope and a pending token', async () => {
+  for (const action of ['pause', 'campaign']) {
+    expect((await send({ action, pending: 'review', handle: 'bag', budget: '25' })).status).toBe(400);
+  }
+  expect(call).not.toHaveBeenCalled();
 });
-it('rechecks product availability on confirmation before forwarding an approved creation', async () => {
-  const product = {
-    handle: 'bag',
-    title: 'Bag',
-    status: 'ACTIVE',
-    onlineStoreUrl: 'https://demo.myshopify.com/products/bag',
-    variants: { nodes: [{ id: '1', availableForSale: true }], pageInfo: { hasNextPage: false } },
-  };
-  const fetcher = vi
-    .fn()
-    .mockResolvedValueOnce(Response.json({ data: { productByIdentifier: product } }))
-    .mockResolvedValueOnce(Response.json({ data: { productByIdentifier: null } }));
+it('loads supported accounts with read scope only', async () => {
+  user.scopes = ['tools:read'];
+  call.mockResolvedValueOnce({ accounts: [{ provider: 'google', id: 'a' }], errors: [] });
+  expect(await (await send()).json()).toEqual({ accounts: [{ provider: 'google', id: 'a' }], partial: false });
+  expect(call).toHaveBeenCalledWith('accounts_list', { continue_on_error: true }, {});
+});
+
+it('scans enabled ads without writing or following their landing links', async () => {
+  user.scopes = ['tools:read'];
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json({ data: { shop: { primaryDomain: { host: shop } } } }))
+    .mockResolvedValueOnce(Response.json({ data: { r0: {
+      status: 'ACTIVE', onlineStoreUrl: 'https://' + shop + '/products/bag',
+      variants: { nodes: [{ id: '1', availableForSale: false }], pageInfo: { hasNextPage: false } },
+    } } }));
   vi.stubGlobal('fetch', fetcher);
   try {
-    const input = { action: 'campaign', handle: 'bag', budget: '25' };
-    call.mockResolvedValueOnce({ pending_operation_id: 'review' });
-    expect((await send(input)).status).toBe(200);
-    expect(call).toHaveBeenCalledWith(
-      'google_create_campaign',
-      expect.objectContaining({ status: 'PAUSED', daily_budget_micros: 25000000 }),
-      {},
-    );
-    expect((await send({ ...input, pending: 'review' })).status).toBe(409);
-    expect(call).toHaveBeenCalledTimes(1);
+    call.mockResolvedValueOnce({
+      ads: [{ id: '1' }, { id: '2' }], truncated: true,
+      creatives: [{ id: '1', status: 'ENABLED', name: 'Sale', landing_urls: ['https://' + shop + '/products/bag'],
+        headlines: [], descriptions: [] }, { id: '2', status: 'PAUSED' }],
+    });
+    const response = await send({ action: 'scan' });
+    expect(await response.json()).toMatchObject({
+      rows: [{ id: '1', issues: ['bag · Product sold out'] }], omitted: 1, truncated: true,
+    });
+    expect(call).toHaveBeenCalledExactlyOnceWith('ads_list', {
+      provider: 'google', account_id: 'a', include_creatives: true, limit: 100,
+    }, {});
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    for (const [url] of fetcher.mock.calls) expect(url).toMatch(/^https:\/\/demo\.myshopify\.com\/admin\/api\//);
   } finally {
     vi.unstubAllGlobals();
   }

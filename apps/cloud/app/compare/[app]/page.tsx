@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/controls';
 import { sessionPrincipal } from '@/lib/auth/principal';
 import { decryptSecret } from '@/lib/crypto';
 import { env } from '@/lib/env';
-import { provider, type compare } from '@/lib/marketplace/commerce';
+import { provider, type compare } from '@adport/integrations/commerce';
 
 export default async function Compare({
   params,

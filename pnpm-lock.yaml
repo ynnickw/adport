@@ -29,6 +29,9 @@ importers:
       '@adport/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@adport/integrations':
+        specifier: https://codeload.github.com/ynnickw/adport-integrations/tar.gz/0e80b0bca9bb20ff39eaefa30510f1211e62460e
+        version: https://codeload.github.com/ynnickw/adport-integrations/tar.gz/0e80b0bca9bb20ff39eaefa30510f1211e62460e(@microsoft/teams-js@2.60.0)(react@19.3.1)(zod@4.6.7)
       '@adport/mcp':
         specifier: workspace:*
         version: link:../../packages/mcp
@@ -710,6 +713,14 @@ importers:
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(jsdom@31.3.0(@napi-rs/canvas@1.2.1))(vite@7.3.8(@types/node@26.6.12)(yaml@2.9.1))
 
 packages:
+
+  '@adport/integrations@https://codeload.github.com/ynnickw/adport-integrations/tar.gz/0e80b0bca9bb20ff39eaefa30510f1211e62460e':
+    resolution: {gitHosted: true, integrity: sha512-iQXrWCfduaLyKdPDqUuUiyN/RjIi2LYdoFPPXWSc4NCXuKmvqDrM1l9zkBNQn5JZ+dq4U/51WbWlxa3ElAlNaQ==, tarball: https://codeload.github.com/ynnickw/adport-integrations/tar.gz/0e80b0bca9bb20ff39eaefa30510f1211e62460e}
+    version: 0.1.0
+    peerDependencies:
+      '@microsoft/teams-js': ^2.60.0
+      react: ^19.0.0
+      zod: ^4.6.7
 
   '@aws-sdk/client-sesv2@3.1197.0':
     resolution: {integrity: sha512-6iZU5CDexZCNYME25MXR46mzNci1xv2gll8jQJeEuLF3VKOgemprhsGlAl8kI+PKCMGtupGKnMxAusXhPwzeyg==}
@@ -2495,6 +2506,12 @@ packages:
     resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
 snapshots:
+
+  '@adport/integrations@https://codeload.github.com/ynnickw/adport-integrations/tar.gz/0e80b0bca9bb20ff39eaefa30510f1211e62460e(@microsoft/teams-js@2.60.0)(react@19.3.1)(zod@4.6.7)':
+    dependencies:
+      '@microsoft/teams-js': 2.60.0
+      react: 19.3.1
+      zod: 4.6.7
 
   '@aws-sdk/client-sesv2@3.1197.0':
     dependencies:

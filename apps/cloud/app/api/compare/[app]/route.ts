@@ -1,4 +1,4 @@
-import { binding, shopCookie } from '@/lib/marketplace/shopify';
+import { binding, shopCookie } from '@adport/integrations/shopify';
 import { randomBytes } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { sessionPrincipal, requireScope } from '@/lib/auth/principal';
@@ -15,7 +15,7 @@ import {
   exchangeCode,
   provider,
   store,
-} from '@/lib/marketplace/commerce';
+} from '@adport/integrations/commerce';
 
 type Context = { params: Promise<{ app: string }> };
 type Pending = {

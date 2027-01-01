@@ -21,7 +21,7 @@ packages/
   {provider}/                one advertising-platform adapter per workspace
   cli/                       terminal adapter over the shared registry
   mcp/                       stdio adapter and embedded MCP views
-integrations/                clients of the reporting API and MCP server
+integrations/assistants/     MCP discovery files and assistant packages
   assistants/                assistant packages and setup guides
   automation/                Activepieces and Zapier
   browser/ raycast/ discord/ user-facing reporting tools
@@ -48,9 +48,9 @@ In `apps/cloud`, put new modules in the domain folder that owns them and new con
 
 ## Integration boundaries
 
-Add platform API adapters to `packages/`. Put clients of the hosted reporting API in [integrations](../../integrations/) and assistant packages in [assistants](../../integrations/assistants/). The Claude Directory and Cursor depend on `plugins/adport/`, the only exception. Keep private business analysis, research, launch plans and marketing materials outside the published tree. The root `supabase/` directory owns the Cloud database. The independent export in `integrations/supabase/` has its own schema and deployment instructions.
+Add platform API adapters to `packages/`. Put reporting clients and hosted adapters in [adport-integrations](https://github.com/ynnickw/adport-integrations) and assistant packages in [assistants](../../integrations/assistants/). The Claude Directory and Cursor depend on `plugins/adport/`, the only exception. Keep private business analysis, research, launch plans and marketing materials outside the published tree. The root `supabase/` directory owns the Cloud database. The independent export in `integrations/supabase/` has its own schema and deployment instructions.
 
-Only `apps/*` and `packages/*` are pnpm workspaces. Keep npm lockfiles with independently installed integrations and run `pnpm check:integrations` when changing them. Preserve discovery paths for `.cursor-plugin/`, `plugin.json`, `mcp.json`, `gemini-extension.json` and `server.json` at the repository root.
+Only `apps/*` and `packages/*` are pnpm workspaces. Cloud pins the hosted adapters by commit and lockfile integrity. Run their checks in the integrations repository and verify the Cloud routes when updating the pin. Preserve discovery paths for `.cursor-plugin/`, `plugin.json`, `mcp.json`, `gemini-extension.json` and `server.json` at the repository root.
 
 ## What belongs in Git
 

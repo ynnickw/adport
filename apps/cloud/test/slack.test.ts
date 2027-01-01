@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { limits, message, slackUrl, verifySlack } from '@/lib/slack/messages';
+import { limits, message, slackUrl, verifySlack } from '@adport/integrations/slack';
 import { resetEnvForTests } from '@/lib/env';
 import { encryptSecret, decryptSecret } from '@/lib/crypto';
 import { POST as connect } from '@/app/api/slack/route';

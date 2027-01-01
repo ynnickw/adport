@@ -3,7 +3,7 @@ import { env } from '@/lib/env';
 import { db } from '@/lib/db';
 import { readLimited } from '@/lib/http';
 import { configured, deliver, sendSlack, type Install } from '@/lib/slack/service';
-import { slackUrl, verifySlack } from '@/lib/slack/messages';
+import { slackUrl, verifySlack } from '@adport/integrations/slack';
 
 export const maxDuration = 120;
 const reply = (text: string) => Response.json({ response_type: 'ephemeral', text });
