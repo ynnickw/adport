@@ -22,6 +22,7 @@
     "check:packages": "node scripts/release/check-packages.mjs",
     "release:prepare": "node scripts/release/prepare-release.mjs",
     "check:boundaries": "node scripts/repository/check-boundaries.mjs",
+    "setup:oss": "pnpm --filter adport-monorepo --filter './packages/**' install --frozen-lockfile && pnpm build:oss",
     "build:oss": "turbo run build --filter='./packages/**'",
     "typecheck:oss": "turbo run typecheck --filter='./packages/**'",
     "test:oss": "VITEST_MAX_WORKERS=4 turbo run test --filter='./packages/**' --concurrency=1",

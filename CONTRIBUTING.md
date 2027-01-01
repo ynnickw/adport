@@ -20,15 +20,19 @@ Contributions are welcome: documentation fixes, reproducible bug reports, provid
    git clone https://github.com/YOUR_GITHUB_USERNAME/adport.git
    cd adport
    corepack enable
-   pnpm install --frozen-lockfile
    git remote add upstream https://github.com/ynnickw/adport.git
    git switch -c fix/describe-the-change
-   pnpm build
+   pnpm setup:oss
+   node packages/cli/dist/index.js tools list
    ```
 
 Open pull requests against `ynnickw/adport:main`.
 
-The build and default tests run without advertising credentials. Use `node packages/cli/dist/index.js tools list` to inspect the CLI without connecting a platform. Keep local `.env` files, account data, provider credentials, and generated output out of commits. Follow the [Cloud setup guide](docs/cloud/local-development.md) for changes that need a Cloud runtime.
+The public packages build without advertising credentials, Docker or Supabase. `pnpm setup:oss` installs root tooling and public packages with the frozen lockfile and builds the CLI and MCP server. Run `pnpm test:oss` and `pnpm typecheck:oss` to check those packages.
+
+For documentation changes, run `pnpm check`. To preview the documentation build, run `pnpm --filter @adport/docs install --frozen-lockfile`, then `pnpm --filter @adport/docs build` and `pnpm --filter @adport/docs test`. Pull requests limited to Markdown in `docs/` and selected top-level guides run repository checks, contributor checks and documentation builds on both supported Node versions.
+
+For all workspaces, run `pnpm install --frozen-lockfile` before the full checks below. Keep local `.env` files, account data, provider credentials, and generated output out of commits. Follow the [Cloud setup guide](docs/cloud/local-development.md) for changes that need a Cloud runtime.
 
 ## Make a focused change
 

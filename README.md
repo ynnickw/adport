@@ -195,6 +195,8 @@ pnpm typecheck
 
 The [documentation website](https://docs.adport.dev/) is built from the Markdown files in this repository with `pnpm --filter @adport/docs build`. To publish a new guide, add it to `apps/docs/navigation.mjs`.
 
+For a [first contribution](CONTRIBUTING.md#get-started), use `pnpm setup:oss` to build the CLI, MCP server and providers without the Cloud application.
+
 The repository pins pnpm in `package.json`. Advertising credentials are unnecessary for the default build and tests. Optional database and HTTP integration checks are documented in the [Cloud development guide](docs/cloud/local-development.md).
 
 | Path | Purpose |

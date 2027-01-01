@@ -73,11 +73,13 @@ export async function createGravityModule(store: CredentialStore): Promise<Provi
 
 | Where | What to add |
 | --- | --- |
-| `packages/core/src/tools/catalog.ts` | The ID in `TOOL_PROVIDERS` and its display name in `PROVIDER_LABELS`. |
+| `packages/core/src/tools/providers.ts` | One ID and label pair. The catalog derives the provider IDs, labels and TypeScript union. |
 | `packages/core/src/policy/failure.ts` | A resource-ID pattern for the provider's entity IDs. |
 | `packages/core/src/tools/campaign-mappings.ts` | How the shared campaign list, budget and status tools map to your native tools. |
-| `packages/cli` | The package dependency, a `src/connect/<id>.ts` wizard, its entry in `connectors` in `src/program.ts`, and a connect test. |
-| `packages/mcp` | The package dependency, the factory in `assembleRuntime()` in `src/index.ts`, a mark in `src/ui/provider-logos.ts`, and a fixture in `test/provider-fixtures.ts` so the shared surface tests cover the provider. |
+| `packages/cli` | The package dependency, a `src/connect/<id>.ts` wizard, its entry in `connectors` in `src/connectors.ts`, and a connect test. |
+| `packages/mcp` | The package dependency, the factory keyed by provider ID in `src/providers.ts`, a mark in `src/ui/provider-logos.ts`, and a fixture in `test/provider-fixtures.ts` so the shared surface tests cover the provider. |
+
+Run `pnpm typecheck:oss` to find missing CLI connectors or MCP factories. Both maps use the core provider IDs. Local runtime assembly checks that each connected factory returns the expected provider. Cloud constructs its own modules with tenant credentials and account restrictions.
 
 ## 7. Test the wire contract
 

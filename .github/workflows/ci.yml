@@ -17,12 +17,19 @@ concurrency:
 jobs:
   repository:
     name: Repository checks
+    outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Identify documentation-only pull requests
+        id: scope
+        if: github.event_name == 'pull_request'
+        run: node scripts/repository/ci-scope.mjs >> "$GITHUB_OUTPUT"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -57,6 +64,7 @@ jobs:
         run: node scripts/repository/check-cla.mjs
 
   build-test:
+    needs: repository
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -72,19 +80,31 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: pnpm typecheck
+      - name: Build and test the documentation site
+        if: needs.repository.outputs.docs_only == 'true'
+        run: |
+          pnpm --filter @adport/docs install --frozen-lockfile
+          pnpm --filter @adport/docs build
+          pnpm --filter @adport/docs test
+      - if: needs.repository.outputs.docs_only != 'true'
+        run: pnpm install --frozen-lockfile
+      - if: needs.repository.outputs.docs_only != 'true'
+        run: pnpm build
+      - if: needs.repository.outputs.docs_only != 'true'
+        run: pnpm typecheck
       # Set the worker count through the environment. Arguments after `--` change
       # the hash of every build task, so turbo would build all packages again.
-      - run: pnpm exec turbo run test --concurrency=1
+      - if: needs.repository.outputs.docs_only != 'true'
+        run: pnpm exec turbo run test --concurrency=1
         env:
           VITEST_MAX_WORKERS: 4
       - name: Verify packed packages and isolated CLI installation
-        if: matrix.node == 24
+        if: matrix.node == 24 && needs.repository.outputs.docs_only != 'true'
         run: pnpm check:packages
 
   cloud-integration:
+    if: needs.repository.outputs.docs_only != 'true'
+    needs: repository
     name: Cloud integration (disposable Supabase)
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -104,6 +124,8 @@ jobs:
       - run: pnpm test:cloud-integration --restore-drill --capacity
 
   cloud-container:
+    if: needs.repository.outputs.docs_only != 'true'
+    needs: repository
     name: Cloud container smoke
     runs-on: ubuntu-latest
     timeout-minutes: 30
