@@ -32,6 +32,8 @@ export interface BudgetDelta {
   target: string;
   /** What the amount is, when the words of the target do not say it, such as "target CPA". */
   kind?: 'bid' | 'daily' | 'total';
+  /** Campaign ID only when the budget belongs exclusively to one campaign. */
+  campaignId?: string;
   /** Native budget ID when several campaigns can share it. */
   resource?: string;
   /** Currency reported by the provider; omit when unknown. */

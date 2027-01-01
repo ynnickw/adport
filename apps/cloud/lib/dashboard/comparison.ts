@@ -64,6 +64,20 @@ export function percentChange(current: number | null | undefined, previous: numb
 
 // Account identifiers are only unique within a provider. Exclude ambiguous matches.
 const campaignKey = (row: ReportRow) => JSON.stringify([row.currency, row.provider, row.accountId, row.entity.id]);
+
+// readReport already scopes both complete windows to the audit event's provider and account.
+export function compareChange(before: ReportRow[], after: ReportRow[], campaignId: string | null) {
+  if (campaignId) {
+    const matches = (row: ReportRow) => row.entity.level === 'campaign' && row.entity.id === campaignId;
+    const left = before.filter(matches), right = after.filter(matches);
+    if (left.length === 1 && right.length === 1 && /^[A-Z]{3}$/.test(left[0]!.currency ?? '')
+      && campaignKey(left[0]!) === campaignKey(right[0]!)) {
+      return { groups: compareAccounts(left, right), campaign: right[0]!.entity };
+    }
+  }
+  return { groups: compareAccounts(before, after), campaign: null };
+}
+
 export function campaignChanges(before: ReportRow[], after: ReportRow[]) {
   const index = new Map<string, ReportRow | null>();
   for (const row of before) {

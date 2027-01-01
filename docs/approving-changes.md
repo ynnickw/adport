@@ -1,10 +1,10 @@
 # Preview and approve changes
 
-An assistant cannot change an ad through Adport in a single step. The first request returns a preview, and a second, identical request applies it.
+Adport previews each proposed ad change. An assistant with permission to apply changes can send the matching second request itself. To require a person to approve in Adport Cloud, turn on [Require approval in Adport](#approve-only-in-adport).
 
 This is the same in ChatGPT, Claude, the command line and the API.
 
-## What happens
+## What happens when you review a change
 
 1. **You ask for a change.** For example: "Lower the daily budget of Brand Search by 10%."
 2. **Adport checks your limits** and returns a preview. It shows the old value, the new value and any adjustment.
@@ -15,15 +15,15 @@ If anything in the request differs from the preview, Adport rejects it and you n
 
 ### Where you can approve
 
-ChatGPT, Claude and other apps that support cards show the preview as a card. You can then approve in any of these places:
+ChatGPT, Claude and other apps that support cards show the preview as a card. Your permissions and project policy determine which options are available.
 
 - **On the card:** hold **Hold to apply** for a second.
 - **In the chat:** tell the assistant to go ahead. It applies the change itself.
-- **In Adport Cloud:** open **Changes → Approvals** and hold **Hold to apply**. **Decline** closes the preview without changing anything. Everyone except viewers can do both.
+- **In Adport Cloud:** open **Changes → Approvals** and hold **Hold to apply**. **Decline** closes the preview without changing anything. Projects can restrict approval to owners and admins.
 
 All of them use the same approval, and it works only once. In apps that let cards read from Adport, the card shrinks to one line as soon as it is no longer needed.
 
-**Approved** means the change was made from the chat or the dashboard. **Replaced by a newer preview** means the assistant prepared the same change again with other values. **Not applied** means that the platform refused the change, someone declined it, or it was never sent.
+**Approved** means the change was made from the chat or the dashboard. **Newer preview available** means the card no longer shows an apply button. The earlier approval ID may still work until it expires. To cancel an open preview in Cloud, choose **Decline** under **Changes → Approvals**. **Not applied** means that the platform refused the change, someone declined it, or it was never sent.
 
 When the project allows in-chat approval, the assistant can apply immediately after preview if you already requested that change without further review.
 
@@ -65,6 +65,14 @@ The same request works on every ad platform, apart from what a platform does not
 | Campaign budget | Spotify keeps budgets on ad sets |
 | Ad group budget | Not on Apple, Google, Microsoft, OpenAI and Gravity, which keep budgets on campaigns |
 | Ad groups | LinkedIn and eBay have none |
+
+## Try a budget preview
+
+Start with a Google campaign that has its own daily budget. Check the account currency and [policy](write-safety.md) first. This example assumes a $40 daily budget and a 25% change limit.
+
+> Preview raising Brand Search from $40 to $48 a day. Show the campaign ID, currency and percentage change. Stop after the preview.
+
+The change is $8 ÷ $40 = 20%. It passes this limit. Other rules and platform validation can still block it. Check the ID and decline the open preview in Cloud or let it expire. For comparison, $52 would be a 30% increase and exceed the limit. You can check both calculations on paper without connecting an account.
 
 ## The default limits
 

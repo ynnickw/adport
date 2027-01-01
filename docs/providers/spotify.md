@@ -1,6 +1,6 @@
 # Spotify Ads
 
-Report on Spotify Ads, adjust budgets and delivery, and prepare campaign drafts from your assistant. You approve every change before it reaches your account.
+Report on Spotify Ads, adjust budgets and delivery, and prepare campaign drafts from your assistant. [Who can apply a preview?](../approving-changes.md)
 
 ## Connect
 

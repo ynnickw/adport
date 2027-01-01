@@ -3,7 +3,8 @@ import { percentChange, type compareAccounts, type comparisonWindows } from '@/l
 
 export const metrics = { spend: 'Spend', conversions: 'Conversions', cpa: 'Cost per conversion', clicks: 'Clicks' };
 const keys = Object.keys(metrics) as (keyof typeof metrics)[];
-export function Comparison({ groups, windows }: {
+export function Comparison({ groups, windows, campaign }: {
+  campaign: { id: string; name: string } | null;
   groups: ReturnType<typeof compareAccounts>; windows: ReturnType<typeof comparisonWindows>;
 }) {
   return <>
@@ -13,6 +14,9 @@ export function Comparison({ groups, windows }: {
         : key === 'spend' || key === 'cpa' ? money(n) : formatNumber(n);
       return <section className="card review-block" key={JSON.stringify([provider,account,currency])}>
         <div className="card-head"><Provider name={provider} /><span className="card-note">7 days after vs. before · {account} · {currency || 'Currency unavailable'}</span></div>
+        <p className="review-note">{campaign
+          ? <>Campaign · <strong>{campaign.name || 'Unnamed'}</strong> · ID {campaign.id}</>
+          : <>Whole account · Could not isolate one campaign across both weeks.</>}</p>
         <div className="review-grid">{keys.map(key => {
           const a = previous[key], b = current[key];
           const monetary = key === 'spend' || key === 'cpa';
@@ -25,11 +29,11 @@ export function Comparison({ groups, windows }: {
           {flags.slice(0, 3).map((flag,i) => <div key={i}>{flag.name} · {money(flag.spend)} spent · 0 tracked conversions</div>)}
         </div>}
         <details className="review-details">
-          <summary>Details</summary>
+          <summary>Dates and previous results (UTC)</summary>
           <p>Before · {windows.before.start} – {windows.before.end}</p>
           <p>{keys.map(key => metrics[key] + ' ' + format(key, previous[key])).join(' · ')}</p>
           <p>After · {windows.after.start} – {windows.after.end}</p>
-          <p>Other changes may also affect account results.</p>
+          <p>Other edits and seasonal changes can affect these results.</p>
           <p>Conversions can arrive late. N/A means unavailable.</p>
         </details>
       </section>;

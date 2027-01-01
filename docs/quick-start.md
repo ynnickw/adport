@@ -71,7 +71,7 @@ Ask for a preview before you ask for a change. If you started the local server w
 Preview pausing the campaign I name. Show me the status before and after, and wait for my approval.
 ```
 
-Nothing changes until the preview is approved.
+A preview alone changes nothing. A permitted assistant can send both requests. To require human review in Cloud, [turn on dashboard approval](approving-changes.md#approve-only-in-adport).
 
 ## Next steps
 

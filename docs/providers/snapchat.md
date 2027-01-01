@@ -1,6 +1,6 @@
 # Snapchat Ads
 
-See what your Snapchat campaigns cost and what they lead to, and prepare changes from your assistant. You approve every change before it reaches your account.
+See what your Snapchat campaigns cost and what they lead to, and prepare changes from your assistant. [Who can apply a preview?](../approving-changes.md)
 
 ## Connect
 

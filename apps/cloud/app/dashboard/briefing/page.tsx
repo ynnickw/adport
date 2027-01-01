@@ -6,7 +6,7 @@ import { db } from '@/lib/db';
 import { DashboardPageHeader, Empty, formatMoney, formatNumber } from '@/components/ui/ui';
 import { readReport } from '@/lib/runtime/reads';
 import { readableRecord } from '@/lib/dashboard/readable-summary';
-import { comparisonWindows, compareAccounts, compareCurrencies, percentChange } from '@/lib/dashboard/comparison';
+import { comparisonWindows, compareChange, compareCurrencies, percentChange } from '@/lib/dashboard/comparison';
 import { DataTable, DataCell } from '@/components/ui/data-table';
 import { Comparison, metrics } from './comparison';
 
@@ -20,22 +20,25 @@ async function Briefing({ searchParams }: { searchParams: Promise<{ change?: str
   const tenant = await requireDashboardTenant();
   if (agency !== undefined) return Portfolio({ tenant, page: Number(agency) });
   if (typeof change !== 'string' || !/^[1-9]\d{0,18}$/.test(change) || BigInt(change) > 9223372036854775807n) notFound();
-  const [event] = await db()<Array<{ createdAt: Date; provider: string; accountId: string; summary: string }>>`
-    select created_at, provider, account_id, summary from public.audit_events
+  const [event] = await db()<Array<{ createdAt: Date; provider: string; accountId: string; campaignId: string | null; summary: string }>>`
+    select created_at, provider, account_id, summary,
+      case when details #> '{budgetDeltas,1}' is null
+        then details #>> '{budgetDeltas,0,campaignId}' end as campaign_id
+    from public.audit_events
     where organization_id = ${tenant.organizationId} and id = ${change}::text::bigint and event = 'applied'
   `;
   if (!event) notFound();
   const windows = comparisonWindows(new Date(), event.createdAt);
-  const header = <DashboardPageHeader title="Change impact"
+  const header = <DashboardPageHeader title="Compare results"
     description={readableRecord(event.summary)}
     action={<Link className="button secondary small" href="/dashboard/audit">History</Link>} />;
   if (!windows.ready) return <main className="page">{header}<Empty title="Waiting for a full week" copy={`Available ${windows.available} UTC.`} /></main>;
   const principal = { organizationId: tenant.organizationId, userId: tenant.userId, role: tenant.role, scopes: ['tools:read'] };
   const scope = { provider: event.provider, account: event.accountId };
   const data = await loadComparison(principal, windows, scope);
-  const groups = data && compareAccounts(data.before, data.after);
-  if (!groups) return <main className="page">{header}<Empty title="Incomplete report" copy="Some campaign data is missing." href="/dashboard/reports" action="Open report" /></main>;
-  return <main className="page">{header}{groups.length ? <Comparison groups={groups} windows={windows} />
+  if (!data) return <main className="page">{header}<Empty title="Incomplete report" copy="Some campaign data is missing." href="/dashboard/reports" action="Open report" /></main>;
+  const { groups, campaign } = compareChange(data.before, data.after, event.campaignId);
+  return <main className="page">{header}{groups.length ? <Comparison groups={groups} windows={windows} campaign={campaign} />
     : <Empty title="No campaign data" copy="Check your connected accounts." href="/dashboard/accounts" action="Check accounts" />}</main>;
 }
 

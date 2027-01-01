@@ -20,7 +20,7 @@ A profile that is already promoted in the line item is rejected. Budgets and set
 | --- | --- |
 | `x_promoted_accounts` | Lists the profile ads of one line item, with links to the profiles |
 | `x_get_promoted_account` | Reads one, including removed ones, and returns its `context_hash` |
-| `x_delete_promoted_account` | Removes one after your approval |
+| `x_delete_promoted_account` | Removes one when the change is applied |
 
 Removing the ad keeps the profile, its posts and your other ads. There is no way to rename, edit or pause a profile ad.
 

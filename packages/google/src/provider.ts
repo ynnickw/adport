@@ -627,6 +627,7 @@ export class GoogleAdsProvider implements AdProvider {
         {
           target: `campaign "${current.name}" daily budget`,
           resource: current.budgetResource,
+          ...(current.budgetShared === false ? { campaignId: payload.campaign_id } : {}),
           fromMicros: current.budgetMicros,
           toMicros: payload.daily_budget_micros,
         },
@@ -947,7 +948,7 @@ export class GoogleAdsProvider implements AdProvider {
   private async lookupCampaign(
     cid: string,
     campaignId: string,
-  ): Promise<{ name: string; status: string; budgetResource: string; budgetMicros: number; budgetShared: boolean }> {
+  ): Promise<{ name: string; status: string; budgetResource: string; budgetMicros: number; budgetShared: boolean | undefined }> {
     if (!/^\d+$/.test(campaignId)) throw new AdportError('INVALID_INPUT', 'google: invalid campaign ID');
     const rows = await this.client.search(
       cid,
@@ -969,7 +970,7 @@ export class GoogleAdsProvider implements AdProvider {
       status: campaign.status ?? 'UNKNOWN',
       budgetResource: budget.resourceName ?? '',
       budgetMicros: Number(budget.amountMicros ?? 0),
-      budgetShared: budget.explicitlyShared ?? false,
+      budgetShared: budget.explicitlyShared,
     };
   }
 }

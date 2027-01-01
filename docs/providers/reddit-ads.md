@@ -1,6 +1,6 @@
 # Reddit Ads
 
-Compare Reddit campaigns, review shared budgets and prepare new ads from your assistant. You approve every change before it reaches Reddit.
+Compare Reddit campaigns, review shared budgets and prepare new ads from your assistant. [Who can apply a preview?](../approving-changes.md)
 
 ## Connect
 

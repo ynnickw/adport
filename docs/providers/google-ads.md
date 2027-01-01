@@ -1,6 +1,6 @@
 # Google Ads
 
-Report on Google Ads, find wasted spend and prepare changes from your assistant. You approve every change before it reaches your account.
+Report on Google Ads, find wasted spend and prepare changes from your assistant. [Who can apply a preview?](../approving-changes.md)
 
 ## Connect
 
