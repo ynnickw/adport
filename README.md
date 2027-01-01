@@ -186,18 +186,11 @@ See [Cloud pricing](https://adport.dev/pricing), [team access](docs/cloud/organi
 git clone https://github.com/ynnickw/adport.git
 cd adport
 corepack enable
-pnpm install --frozen-lockfile
-pnpm check
-pnpm build
-pnpm test
-pnpm typecheck
+pnpm install
+pnpm dev
 ```
 
-The [documentation website](https://docs.adport.dev/) is built from the Markdown files in this repository with `pnpm --filter @adport/docs build`. To publish a new guide, add it to `apps/docs/navigation.mjs`.
-
-For a [first contribution](CONTRIBUTING.md#get-started), use `pnpm setup:oss` to build the CLI, MCP server and providers without the Cloud application. Then try `pnpm demo` to explore synthetic campaign reports offline.
-
-The repository pins pnpm in `package.json`. Advertising credentials are unnecessary for the default build and tests. Optional database and HTTP integration checks are documented in the [Cloud development guide](docs/cloud/local-development.md).
+This builds the CLI, MCP server and providers and watches for changes. Run `node packages/cli/dist/index.js tools list` in another terminal to explore the tools without credentials.
 
 | Path | Purpose |
 | --- | --- |

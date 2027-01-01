@@ -12,27 +12,9 @@ Contributions are welcome: documentation fixes, reproducible bug reports, provid
 
 ## Get started
 
-1. **[Fork Adport](https://github.com/ynnickw/adport/fork)** on GitHub if you do not have write access.
-2. **Install Node.js** 22.13 or newer. CI runs Node.js 22 and 24. Corepack picks the right pnpm version.
-3. **Clone and build.** Replace `YOUR_GITHUB_USERNAME`:
+Use Node.js 22.19 or newer and enable Corepack for the pinned pnpm version. From the repository root, run `pnpm install` and `pnpm dev`. The watcher builds the CLI, MCP and providers without advertising credentials, Docker or Supabase.
 
-   ```sh
-   git clone https://github.com/YOUR_GITHUB_USERNAME/adport.git
-   cd adport
-   corepack enable
-   git remote add upstream https://github.com/ynnickw/adport.git
-   git switch -c fix/describe-the-change
-   pnpm setup:oss
-   pnpm demo  # choose a synthetic account, no credentials or network required
-   ```
-
-Open pull requests against `ynnickw/adport:main`.
-
-The public packages build without advertising credentials, Docker or Supabase. `pnpm setup:oss` installs root tooling and public packages with the frozen lockfile and builds the CLI and MCP server. Run `pnpm test:oss` and `pnpm typecheck:oss` to check those packages.
-
-For documentation changes, run `pnpm check`. To preview the documentation build, run `pnpm --filter @adport/docs install --frozen-lockfile`, then `pnpm --filter @adport/docs build` and `pnpm --filter @adport/docs test`. Pull requests limited to Markdown in `docs/` and selected top-level guides run repository checks, contributor checks and documentation builds on both supported Node versions.
-
-For all workspaces, run `pnpm install --frozen-lockfile` before the full checks below. Keep local `.env` files, account data, provider credentials, and generated output out of commits. Follow the [Cloud setup guide](docs/cloud/local-development.md) for changes that need a Cloud runtime.
+For documentation edits, run `pnpm check` and `pnpm --filter @adport/docs build`. For dashboard work, see [Cloud development](docs/cloud/local-development.md).
 
 ## Make a focused change
 
