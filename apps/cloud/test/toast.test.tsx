@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { hydrateRoot } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
 import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CheckoutStatus } from '@/app/dashboard/billing/checkout-status';
@@ -13,6 +15,28 @@ vi.mock('next/navigation', () => ({ useRouter: () => router }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
 const notifications = () => screen.getByRole('region', { name: 'Notifications' });
+
+it('hydrates the existing page before mounting the notification portal', async () => {
+  const page = <ToastProvider><main>Dashboard</main></ToastProvider>;
+  const host = document.createElement('div');
+  vi.stubGlobal('document', undefined);
+  try {
+    host.innerHTML = renderToString(page);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  const original = host.firstElementChild;
+  const onRecoverableError = vi.fn();
+  let root: ReturnType<typeof hydrateRoot> | undefined;
+  try {
+    await act(async () => { root = hydrateRoot(host, page, { onRecoverableError }); });
+    expect(onRecoverableError).not.toHaveBeenCalled();
+    expect(host.firstElementChild).toBe(original);
+    expect(notifications()).toBeTruthy();
+  } finally {
+    await act(async () => root?.unmount());
+  }
+});
 
 function NestedDialogs() {
   const [outerOpen, setOuterOpen] = useState(false);
