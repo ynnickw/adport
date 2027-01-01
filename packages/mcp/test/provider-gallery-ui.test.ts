@@ -147,7 +147,7 @@ describe('scoped provider gallery controls', () => {
     it.each([
       ['applied', 'Approved', 'Changed copy'],
       ['used', 'Approval used', 'Changed copy'],
-      ['replaced', 'Replaced by a newer preview', 'Original title'],
+      ['replaced', 'Newer preview available', 'Original title'],
     ])('leads back to the gallery once the approval is %s elsewhere', async (state, title, copy) => {
       const f = await review(state);
       await vi.waitFor(() => expect(f.document.querySelector('.line-text b')?.textContent).toBe(title)); f.back().click();

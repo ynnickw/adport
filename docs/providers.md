@@ -12,6 +12,18 @@ Choose a platform to see how to connect it, what an assistant can read and chang
 
 Which platforms are available in Adport Cloud depends on each platform's approval of Adport.
 
+## Check a specific action
+
+Ask your assistant to run `capabilities_list` with a provider and a query, such as `spotify` and `budget`. Look for the matching tool, its access requirements and any blockers. This lookup does not change permissions.
+
+| Task | Implemented coverage | How to verify |
+| --- | --- | --- |
+| List campaigns or change their status | All 14 ad platforms | Try a read first. Status changes require separate write access. |
+| Change a campaign budget | 13 ad platforms | [Spotify](providers/spotify.md) uses ad set budgets. Check the budget type and entity before previewing. |
+| Ask the platform to validate a preview | Selected Google and Meta operations | Inspect `serverValidated` on that preview. A local policy check cannot guarantee platform acceptance. |
+
+The table describes the implemented tools. Automated tests use sample responses. For a live connection, verify the account with a read. A successful read only confirms that operation. Check [who can apply changes](approving-changes.md) before granting write access.
+
 ## What the command line needs
 
 | Platform | Credentials |

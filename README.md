@@ -13,11 +13,14 @@
   <p><a href="https://docs.adport.dev/">Documentation</a> · <a href="#connect-an-ai-agent">Connect an assistant</a> · <a href="#providers">Providers</a> · <a href="#how-write-approval-works">Write safety</a> · <a href="https://github.com/ynnickw/adport/releases">Releases</a> · <a href="#contributing-and-support">Contribute</a></p>
 </div>
 
+**Would you exclude “free”?** Four searches containing that word spent €222 and generated no leads. A blanket exclusion would also block the active keyword “free crm trial”. Check the individual queries first. [Inspect the sample CSV and decision in Ads Autopilot](https://github.com/ynnickw/ads-autopilot) without connecting an account.
+
 | I want to… | Start here |
 | --- | --- |
-| Compare my campaigns | [Performance comparison](docs/cloud/weekly-review.md) · [Reporting guide](docs/reporting-semantics.md) |
+| Compare two accounts | [Keep currencies and missing conversions separate](docs/cloud/weekly-review.md#compare-two-accounts) |
 | Give an assistant read-only access | [Connect an AI agent](#connect-an-ai-agent) |
-| Review an ad change safely | [Preview and approval](#how-write-approval-works) |
+| Review a budget increase | [Check a $40 → $48 preview](docs/approving-changes.md#try-a-budget-preview) |
+| Explain results to a client | [Compare the weeks before and after an edit](docs/cloud/weekly-review.md#write-a-client-update) |
 | Add support for a platform | [Provider development](docs/adding-a-provider.md) |
 
 ## See Adport in action
@@ -104,7 +107,7 @@ The standard profile lets you request a preview. Try “Preview pausing this cam
 
 ## Providers
 
-The advertising providers below have local connection commands, normalized reports, and guarded write tools. Check the capability and setup guides for each provider's supported operations and live verification status.
+The advertising providers below have local connection commands, normalized reports, and guarded write tools. [Check a specific action](docs/providers.md#check-a-specific-action) for your connection. A listed tool may require additional permission.
 
 | Provider | Connection ID | Capabilities and setup |
 | --- | --- | --- |
@@ -115,7 +118,7 @@ The advertising providers below have local connection commands, normalized repor
 | Microsoft Advertising | `microsoft` | [Detailed reports, campaigns, ad groups, keywords/exclusions, RSAs, images/extensions, targeting, budgets, status](docs/providers/microsoft-ads.md) |
 | Reddit Ads | `reddit` | [Campaign children, creative/media, structured posts, targeting, reports](docs/providers/reddit-ads.md) |
 | Snapchat Ads | `snapchat` | [Campaign hierarchy, creative/media, targeting, audiences, measurement](docs/providers/snapchat.md) |
-| Spotify Ads | `spotify` | [Reports, unpublished drafts, campaign status, ad-set delivery](docs/providers/spotify.md) |
+| Spotify Ads | `spotify` | [Reports, unpublished drafts, campaign status, ad-set budgets and delivery](docs/providers/spotify.md) |
 | Pinterest Ads | `pinterest` | [Discovery, reports, campaigns, budgets, status](docs/providers/pinterest.md) |
 | LinkedIn Ads | `linkedin` | [Campaigns/groups, targeting, bids, text creatives and image library](docs/providers/linkedin.md) |
 | X Ads | `x` | [Campaigns, line items, targeting, draft creatives, cards/media and analytics](docs/providers/x.md) |
@@ -137,6 +140,8 @@ For tracking configuration, [Google Tag Manager](docs/providers/google-tag-manag
 Provider application approval, account access, and available metrics depend on the platform. The [connection guides](docs/providers.md) record prerequisites and testing limits. Reports preserve currency and attribution differences; see [reporting semantics](docs/reporting-semantics.md) before comparing providers.
 
 ## How write approval works
+
+An assistant with write access can send both requests when policy allows it. To require a signed-in person to apply changes, enable [dashboard approval in Cloud](docs/approving-changes.md#approve-only-in-adport).
 
 ```mermaid
 flowchart LR

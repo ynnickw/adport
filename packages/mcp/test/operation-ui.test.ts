@@ -220,7 +220,7 @@ describe('minimal guarded operation review', () => {
 
     it.each([
       ['applied', '<b>Approved</b>', 'Brand search'],
-      ['replaced', '<b>Replaced by a newer preview</b>', 'Brand search'],
+      ['replaced', '<b>Newer preview available</b>', 'This approval may still work until it expires.'],
       ['used', '<b>Approval used</b>', 'Check the result in chat'],
     ])('withdraws the button once the approval is %s', async (state, title, text) => {
       const ui = connect(); send(ui, preview());

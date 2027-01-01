@@ -1,6 +1,6 @@
 # Meta Ads
 
-Report on Facebook and Instagram ads, compare ad sets and prepare changes from your assistant. You approve every change before it reaches your account.
+Report on Facebook and Instagram ads, compare ad sets and prepare changes from your assistant. [Who can apply a preview?](../approving-changes.md)
 
 ## Connect
 

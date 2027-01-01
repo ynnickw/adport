@@ -1,6 +1,6 @@
 # Gravity
 
-Report on ads shown inside AI assistants and chat apps, check conversion tracking, and prepare campaigns, ads and budget changes. You approve every change first.
+Report on ads shown inside AI assistants and chat apps, check conversion tracking, and prepare campaigns, ads and budget changes. [Who can apply a preview?](../approving-changes.md)
 
 ## Connect
 

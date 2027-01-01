@@ -1,6 +1,6 @@
 # eBay Ads
 
-Report on eBay Promoted Listings, check which programs a seller may use, and change status, budgets and ad rates after your approval.
+Report on eBay Promoted Listings, check which programs a seller may use, and change status, budgets and ad rates. [Who can apply a preview?](../approving-changes.md)
 
 ## Connect
 

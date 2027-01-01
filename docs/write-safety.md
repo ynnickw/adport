@@ -6,7 +6,7 @@ The command line, the local MCP server, the hosted MCP server and the REST API s
 
 ## The two calls
 
-1. **Preview.** Call a write tool without `pending_operation_id`. Adport checks the policy, lets the platform validate the change, applies adjustments such as paused creation and checks the budget difference. It records a `validated` event and returns the preview, an ID and an expiry time.
+1. **Preview.** Call a write tool without `pending_operation_id`. Adport checks the policy, requests platform validation where supported, applies adjustments such as paused creation and checks the budget difference. It records a `validated` event and returns the preview, an ID and an expiry time.
 2. **Review.** Check the summary, the changed fields, the adjustments and the budget difference.
 3. **Apply.** Call the same tool with the same arguments and the ID. Adport checks again, uses up the approval, records the start and calls the platform once.
 

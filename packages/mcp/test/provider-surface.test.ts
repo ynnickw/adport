@@ -18,6 +18,13 @@ describe('all-provider shared tool surface', () => {
     names = runtime.registry.list().map((tool) => tool.name);
   });
 
+  it('exposes Spotify budgets only at ad set level in shared tools', () => {
+    const budgets = runtime.registry.get('campaign_set_budget').sourceProviders;
+    expect(budgets).toHaveLength(13);
+    expect(budgets).not.toContain('spotify');
+    expect(runtime.registry.get('ad_group_set_budget').sourceProviders).toContain('spotify');
+  });
+
   it('discovers hidden Meta workflows through a schema-valid MCP response while keeping execution disabled', async () => {
     const selected = selectRuntimeCatalog(runtime, { profile: 'standard', providers: ['google', 'meta'] }, false,
       { canWrite: true, manageAccessUrl: 'https://app.adport.test/dashboard/agents?connection=fixture' });

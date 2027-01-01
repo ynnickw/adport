@@ -1,6 +1,6 @@
 # Apple Ads campaigns and keywords
 
-Create Apple Ads campaigns, choose keywords, show custom product pages and research search terms. You approve every change.
+Create Apple Ads campaigns, choose keywords, show custom product pages and research search terms. [Who can apply a preview?](../approving-changes.md)
 
 ## Create a campaign
 
@@ -81,7 +81,7 @@ An ad shows your App Store page. To show a different version, use a custom produ
 | `apple_suggestions` | Suggests keywords, phrases, categories or a target CPA |
 | `apple_search_suggestions` | Looks up the popularity of phrases and categories |
 | `apple_recommendations` | Apple's budget and target CPA ideas for an app or brand. Reading them changes nothing |
-| `apple_apply_recommendations`, `apple_dismiss_recommendations` | Apply or dismiss those ideas after your approval |
+| `apple_apply_recommendations`, `apple_dismiss_recommendations` | Preview applying or dismissing those ideas |
 | `apple_change_history` | Shows who changed what. Needs the entity types and a time range in UTC |
 | `apple_search_geo`, `apple_supported_languages` | Look up locations, languages and locales. States, cities and postal codes need a `country_code` |
 

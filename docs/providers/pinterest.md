@@ -1,6 +1,6 @@
 # Pinterest Ads
 
-Compare Pinterest spend, outbound clicks and checkouts, and prepare campaign, Pin and catalog changes from your assistant. You approve every change first.
+Compare Pinterest spend, outbound clicks and checkouts, and prepare campaign, Pin and catalog changes from your assistant. [Who can apply a preview?](../approving-changes.md)
 
 ## Connect
 

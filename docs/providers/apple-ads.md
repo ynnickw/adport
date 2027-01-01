@@ -1,6 +1,6 @@
 # Apple Ads
 
-See what Apple Ads costs per download, find new keywords and prepare changes from your assistant. You approve every change before it reaches your account.
+See what Apple Ads costs per download, find new keywords and prepare changes from your assistant. [Who can apply a preview?](../approving-changes.md)
 
 ## Connect
 

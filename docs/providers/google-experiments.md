@@ -1,6 +1,6 @@
 # Google Ads experiments
 
-Test a change on part of a campaign's traffic, compare it with the original, then apply it or end the test. You approve every step.
+Test a change on part of a campaign's traffic, compare it with the original, then apply it or end the test. [Who can apply a preview?](../approving-changes.md)
 
 ## Run an experiment
 

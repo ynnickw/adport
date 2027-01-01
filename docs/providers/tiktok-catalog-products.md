@@ -55,7 +55,7 @@ Use one group, `and` or `or`, with at least one condition.
 
 Add `I_` to ignore upper and lower case, as in `I_CONTAIN`, `I_EXCLUDE` or `I_PREFIX`. The negative form is `I_NOT_WILDCARD`.
 
-TikTok checks the fields and values only when you approve. See its [list of operators and fields](https://business-api.tiktok.com/portal/docs?id=1740673108747265).
+TikTok checks the fields and values when the change is applied. See its [list of operators and fields](https://business-api.tiktok.com/portal/docs?id=1740673108747265).
 
 ### CSV product sets
 

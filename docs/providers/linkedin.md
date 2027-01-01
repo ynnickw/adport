@@ -1,6 +1,6 @@
 # LinkedIn Ads
 
-Report on LinkedIn Ads, see which professional groups you reach and prepare campaign, ad and lead form changes from your assistant. You approve every change first.
+Report on LinkedIn Ads, see which professional groups you reach and prepare campaign, ad and lead form changes from your assistant. [Who can apply a preview?](../approving-changes.md)
 
 ## Connect
 

@@ -140,7 +140,7 @@ export const OPERATION_UI_SCRIPT = String.raw`
     const closedPreviews={
       applied:{title:'Approved',tone:'done'},
       used:{title:'Approval used',note:'Check the result in chat'},
-      replaced:{title:'Replaced by a newer preview'},
+      replaced:{title:'Newer preview available',note:'This approval may still work until it expires.'},
       expired:{title:'Expired'},
       not_applied:{title:'Not applied',tone:'failed'},
     };

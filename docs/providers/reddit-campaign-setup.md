@@ -100,7 +100,7 @@ Pass `next_cursor` to get the next page. Some targeting lists have no pages. If 
 
 ### Uploads
 
-- **Reddit fetches the file from a link.** After your approval, Adport checks the file again and creates a private link that is valid for one hour. The preview does not show it.
+- **Reddit fetches the file from a link.** When applying the change, Adport checks the file again and creates a private link that is valid for one hour. The preview does not show it.
 - **`DUPLICATE_ASSET`** can mean that the file was already in the library. Do not delete it because of this message.
 - **`reddit_import_asset_url`** approves the address, not the content behind it. Use `reddit_upload_asset` when the exact file matters. It needs a media library that Reddit can reach, so local files do not work.
 

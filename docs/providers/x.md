@@ -1,6 +1,6 @@
 # X Ads
 
-Track X Ads spend, impressions and link clicks, and prepare campaigns, posts, audiences and targeting from your assistant. You approve every change before it reaches your account.
+Track X Ads spend, impressions and link clicks, and prepare campaigns, posts, audiences and targeting from your assistant. [Who can apply a preview?](../approving-changes.md)
 
 ## Connect
 

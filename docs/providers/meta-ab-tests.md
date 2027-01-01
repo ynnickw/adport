@@ -1,6 +1,6 @@
 # Meta A/B tests
 
-Find out which campaign, ad set or ad works better. Meta shows each person only one version, so the result is not mixed up. You approve every step.
+Find out which campaign, ad set or ad works better. Meta shows each person only one version, so the result is not mixed up. [Who can apply a preview?](../approving-changes.md)
 
 ## Start a test
 

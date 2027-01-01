@@ -1,6 +1,6 @@
 # OpenAI Ads
 
-Report on ads that appear in ChatGPT, check conversion tracking, and create and change campaigns, ad groups and ads from your assistant. You approve every change first.
+Report on ads that appear in ChatGPT, check conversion tracking, and create and change campaigns, ad groups and ads from your assistant. [Who can apply a preview?](../approving-changes.md)
 
 ## Connect
 
@@ -147,7 +147,7 @@ OpenAI reviews an ad as soon as it is created, even while it is paused. `openai_
 
 Send sales and leads of the last 7 days, from your website, a store, the phone or email. The steps and columns are in [Send conversions](../send-conversions.md).
 
-1. **Create the key once.** OpenAI needs a separate key for sending. `openai_create_conversions_key` creates it after your approval and stores it in Adport. Nobody sees it.
+1. **Create the key once.** OpenAI needs a separate key for sending. `openai_create_conversions_key` creates and stores it in Adport when the change is applied. Nobody sees it.
 2. **Choose the source.** `openai_conversion_sources` shows its `pixel_id`.
 3. **Send the events** with `openai_send_conversion_events`. OpenAI checks them during the preview without saving them.
 
