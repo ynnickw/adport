@@ -66,7 +66,7 @@ For a first audit, install the optional [Ads Autopilot skill](https://github.com
 
 ### Google Antigravity
 
-Follow the [Antigravity plugin guide](../integrations/assistants/antigravity/README.md).
+Follow the [Antigravity plugin guide](../plugins/antigravity/README.md).
 
 ### Any other client
 
