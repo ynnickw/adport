@@ -67,7 +67,7 @@ Use the appropriate connection ID from [supported providers](#providers). With n
 
 ## Connect an AI agent
 
-For managed connections, use the [ChatGPT app](https://chatgpt.com/plugins/plugin_asdk_app_6ac8e34c80f88191ab5020c82b00e652), [Claude plugin](https://claude.ai/plugins/id/99f7efba-b360-4b90-828f-f66eea23771b%40anthropic-plugin-directory), [Antigravity plugin](integrations/assistants/antigravity/README.md), [Cursor configuration](mcp.json), or [hosted MCP setup](plugins/adport/README.md) for compatible clients. Hosted MCP uses Cloud OAuth; its availability and permissions are separate from local stdio.
+For managed connections, use the [ChatGPT app](https://chatgpt.com/plugins/plugin_asdk_app_6ac8e34c80f88191ab5020c82b00e652), [Claude plugin](https://claude.ai/plugins/id/99f7efba-b360-4b90-828f-f66eea23771b%40anthropic-plugin-directory), [Antigravity plugin](plugins/antigravity/README.md), [Cursor configuration](mcp.json), or [hosted MCP setup](plugins/adport/README.md) for compatible clients. Hosted MCP uses Cloud OAuth; its availability and permissions are separate from local stdio.
 
 For guided audits and recurring reviews, try [Ads Autopilot](https://github.com/ynnickw/ads-autopilot). This optional skill works with Adport or CSV exports. You approve each proposed change by default.
 
@@ -199,7 +199,7 @@ This builds the CLI, MCP server and providers and watches for changes. Run `node
 | [`packages/cli`](packages/cli/), [`packages/mcp`](packages/mcp/) | CLI and stdio MCP adapters |
 | [`apps/cloud`](apps/cloud/) | Dashboard, authorization, REST and remote MCP |
 | [`supabase`](supabase/) | Cloud database migrations and tenant-isolation checks |
-| [`integrations/assistants`](integrations/assistants/) | MCP assistant configurations |
+| [`plugins`](plugins/) | MCP assistant configurations |
 | [`docs`](docs/), [`apps/docs`](apps/docs/) | Guides, release notes and documentation site generator |
 | [`scripts`](scripts/) | Repository checks, release and operations tooling |
 
@@ -209,7 +209,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow and the [repository
 
 Browse [all integrations](https://github.com/ynnickw/adport-integrations) to check spend in your browser or Raycast, send a daily Discord digest, sync reports to Supabase or build a Zapier workflow.
 
-Use the [Adport node for n8n](https://www.npmjs.com/package/n8n-nodes-adport) or the [Adport piece for Activepieces](https://www.npmjs.com/package/@adport/piece-adport) to schedule read-only account reports. See the [installation guide](https://github.com/ynnickw/adport-integrations/blob/main/integrations/README.md#n8n-and-activepieces) for credentials and examples.
+Use the [Adport node for n8n](https://www.npmjs.com/package/n8n-nodes-adport) or the [Adport piece for Activepieces](https://www.npmjs.com/package/@adport/piece-adport) to schedule read-only account reports.
 
 ## Contributing and support
 

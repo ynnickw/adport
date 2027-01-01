@@ -21,7 +21,7 @@ packages/
   {provider}/                one advertising-platform adapter per workspace
   cli/                       terminal adapter over the shared registry
   mcp/                       stdio adapter and embedded MCP views
-integrations/assistants/     MCP discovery files and assistant packages
+plugins/                     MCP discovery files and assistant packages
 supabase/                    local database configuration and migration history
 scripts/
   cloud/                     operational checks and disposable test environments
@@ -43,7 +43,7 @@ In `apps/cloud`, put new modules in the domain folder that owns them and new con
 
 ## Integration boundaries
 
-Add platform API adapters to `packages/`. Put reporting clients and hosted adapters in [adport-integrations](https://github.com/ynnickw/adport-integrations) and assistant packages in [assistants](../../integrations/assistants/). The Claude Directory and Cursor depend on `plugins/adport/`, the only exception. Keep private business analysis, research, launch plans and marketing materials outside the published tree. The root `supabase/` directory owns the Cloud database. The [independent export](https://github.com/ynnickw/adport-integrations/tree/main/integrations/supabase) has its own schema and deployment instructions.
+Add platform API adapters to `packages/`. Put reporting clients and hosted adapters in [adport-integrations](https://github.com/ynnickw/adport-integrations) and assistant packages in [plugins](../../plugins/). The Claude Directory and Cursor depend on `plugins/adport/`. Keep private business analysis, research, launch plans and marketing materials outside the published tree. The root `supabase/` directory owns the Cloud database. The [independent export](https://github.com/ynnickw/adport-integrations/tree/main/integrations/supabase) has its own schema and deployment instructions.
 
 Only `apps/*` and `packages/*` are pnpm workspaces. Cloud pins the hosted adapters by commit and lockfile integrity. Run their checks in the integrations repository and verify the Cloud routes when updating the pin. Preserve discovery paths for `.cursor-plugin/`, `plugin.json`, `mcp.json`, `gemini-extension.json` and `server.json` at the repository root.
 
