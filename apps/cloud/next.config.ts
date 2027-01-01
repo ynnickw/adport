@@ -38,6 +38,15 @@ const config: NextConfig = {
       bodySizeLimit: '1mb',
     },
   },
+  async redirects() {
+    // Preserve historical reviewer links without shipping recordings in every build.
+    const archive = 'https://cdn.jsdelivr.net/gh/ynnickw/adport@fe2fd10c7b25ae6762b3c56beabc06e80c10b881/apps/cloud/public/review';
+    return [
+      { source: '/review/adport-demo.html', destination: archive + '/adport-chatgpt-demo-20261010.mp4', permanent: false },
+      { source: '/review/adport-chatgpt-demo-20261010.mp4', destination: archive + '/adport-chatgpt-demo-20261010.mp4', permanent: false },
+      { source: '/review/shopify-comparison.mp4', destination: archive + '/shopify-comparison.mp4', permanent: false },
+    ];
+  },
   async rewrites() {
     return {
       beforeFiles: [{

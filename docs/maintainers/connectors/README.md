@@ -1,16 +1,12 @@
 # Connector maintenance
 
-These are maintainer review guides, separate from the [local CLI and MCP setup](../../../README.md#connect-an-ai-agent) and the [distributable agent plugin](../../../plugins/adport/README.md).
+See the [plugin README](../../../plugins/adport/README.md) for usage and the [local setup guide](../../../README.md#connect-an-ai-agent) for CLI and MCP setup.
 
-- [OpenAI connector review guide](openai-plugin.md)
-- [Anthropic connector review guide](anthropic-connector.md)
-- [API tool search and benchmark](tool-search.md)
-- [Generate portal icons](icons.md)
-- [Historical verification records](archive/README.md)
+## Validate the plugin
 
-Review guides contain dated observations. Recheck provider permissions, host behavior, and portal requirements before a new submission; source availability is not evidence of approval.
+Run `claude --plugin-dir ./plugins/adport` for local development and `claude plugin validate ./plugins/adport --profile directory --strict` before distribution. See [API tool search](tool-search.md) and [widget coverage](widget-coverage.md) for runtime checks.
 
-Render fixture previews with `pnpm --filter @adport/mcp render:submission-previews`. Outputs go to ignored `artifacts/connectors/previews/`; portal icon exports go to `artifacts/connectors/icons/`. Generate fresh files for inspection and upload instead of committing reproducible exports. In-host captures and their historical evidence boundaries remain in the archive.
+Keep marketplace applications, recordings and reviewer correspondence outside the source tree. Generate previews with `pnpm --filter @adport/mcp render:submission-previews` and follow the [icon guide](icons.md). Local exports belong in ignored `artifacts/connectors/`.
 
 ## Check hosted MCP independently
 
