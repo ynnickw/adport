@@ -209,10 +209,12 @@ describe('GoogleAdsProvider writes', () => {
     });
   });
 
-  it('previews a budget change with a server-side dry run and real deltas', async () => {
+  it.each([false, true, undefined])('links a validated budget only to a confirmed exclusive campaign (shared %s)', async explicitlyShared => {
+    const lookup = structuredClone(campaignLookupRoute.reply);
+    Object.assign(lookup.results[0]!.campaignBudget, { explicitlyShared });
     const { impl, calls } = fakeFetch([
       tokenRoute,
-      campaignLookupRoute,
+      { ...campaignLookupRoute, reply: lookup },
       { match: (url) => url.includes('campaignBudgets:mutate'), reply: { results: [] } },
     ]);
     const provider = new GoogleAdsProvider(new GoogleAdsRestClient(CREDS, 'v25', impl));
@@ -227,6 +229,7 @@ describe('GoogleAdsProvider writes', () => {
       { forcePausedCreation: true },
     );
     expect(preview.serverValidated).toBe(true);
+    expect(preview.budgetDeltas[0]?.campaignId).toBe(explicitlyShared === false ? '77' : undefined);
     expect(preview.budgetDeltas[0]).toMatchObject({ fromMicros: 10_000_000, toMicros: 12_000_000 });
 
     const mutateCall = calls.find((c) => c.url.includes('campaignBudgets:mutate'));

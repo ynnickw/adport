@@ -38,3 +38,25 @@ it('redirects the old standalone briefing without running a report', async () =>
   await expect(Briefing({ searchParams: Promise.resolve({}) })).rejects.toThrow('redirect /dashboard');
   expect(mocks.report).not.toHaveBeenCalled();
 });
+
+it('identifies the edited campaign, labels the account fallback and withholds partial results', async () => {
+  mocks.tenant.mockResolvedValue(tenant);
+  const change = { createdAt: new Date('2026-06-10'), summary: 'Budget edit', provider: 'google', accountId: '123' };
+  const report = (spend: number, truncated = false) => ({ ok: true, warnings: [], data: { truncated, rows: [
+    { provider: 'google', accountId: '123', currency: 'EUR', entity: { level: 'campaign', id: '77', name: 'Brand Search' }, metrics: { spend, conversions: 14, clicks: 140 } },
+    { provider: 'google', accountId: '123', currency: 'EUR', entity: { level: 'campaign', id: '88', name: 'Other' }, metrics: { spend: 700, conversions: 35, clicks: 350 } },
+  ] } });
+  async function render(campaignId: string | null, truncated = false) {
+    mocks.sql.mockResolvedValueOnce([{ ...change, campaignId }]);
+    mocks.report.mockResolvedValueOnce(report(280)).mockResolvedValueOnce(report(245, truncated));
+    return renderToStaticMarkup(await Briefing({ searchParams: Promise.resolve({ change: '42' }) }));
+  }
+  const scoped = await render('77');
+  expect(scoped).toContain('Brand Search');
+  expect(scoped).toContain('-12.5%');
+  expect(scoped).toContain('2026-06-11');
+  const fallback = await render(null);
+  expect(fallback).toContain('Whole account');
+  expect(fallback).toContain('-3.6%');
+  expect(await render('77', true)).toContain('Incomplete report');
+});

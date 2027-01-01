@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { campaignChanges, compareAccounts, compareCurrencies, comparisonWindows, percentChange, precedingRange } from '@/lib/dashboard/comparison';
+import { compareChange, campaignChanges, compareAccounts, compareCurrencies, comparisonWindows, percentChange, precedingRange } from '@/lib/dashboard/comparison';
 
 it('uses seven complete UTC dates on either side and excludes the day of the change', () => {
   const changed = new Date('2026-12-12T23:59Z');
@@ -52,4 +52,22 @@ it('caps changes, separates currencies and calculates blended cost per conversio
   expect(totals[0]?.current.cpa).toBe(125);
   expect(totals[0]?.changes.map(c => c.name)).toEqual(['4','3','2']);
   expect(totals[1]?.previous.spend).toBeNull();
+});
+
+it('compares a renamed campaign by ID within its account, including a paused week and missing conversions', () => {
+  const row = { ...campaign('77', 40, 4), accountId: '1234567890' };
+  const after = { ...row, entity: { ...row.entity, name: 'Renamed', status: 'PAUSED' }, metrics: { spend: 0 } };
+  const other = { ...row, entity: { ...row.entity, id: '78' } };
+  const rows = [other, row];
+  expect(compareChange(rows, [other, after], '77')).toMatchObject({
+    campaign: { id: '77', name: 'Renamed' },
+    groups: [{ previous: { spend: 40 }, current: { spend: 0, conversions: null } }],
+  });
+  expect(compareChange(rows, [other, after], null)).toMatchObject({
+    campaign: null, groups: [{ previous: { spend: 80 } }],
+  });
+  for (const period of [[other], [row, row], [{ ...row, provider: 'meta' }], [{ ...row, accountId: 'other' }], [{ ...row, currency: 'USD' }], [{ ...row, currency: '' }]]) {
+    expect(compareChange([row], period, '77').campaign).toBeNull();
+    expect(compareChange(period, [row], '77').campaign).toBeNull();
+  }
 });

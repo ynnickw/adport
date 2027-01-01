@@ -64,7 +64,7 @@ const preview = z.object({
   fieldChanges: z.array(z.object({ field: z.string().min(1), before: z.string(), after: z.string() })).max(100).optional(),
   notes: z.array(z.string()).optional(),
   budgetDeltas: z.array(z.object({
-    target: z.string(), kind: z.enum(['bid', 'daily', 'total']).optional(), resource: z.string().optional(), currency: z.string().optional(), fromMicros: z.number().optional(), toMicros: z.number(), additional: z.boolean().optional(),
+    target: z.string(), kind: z.enum(['bid', 'daily', 'total']).optional(), resource: z.string().optional(), campaignId: z.string().optional(), currency: z.string().optional(), fromMicros: z.number().optional(), toMicros: z.number(), additional: z.boolean().optional(),
   })),
   serverValidated: z.boolean(),
   review: z.object({

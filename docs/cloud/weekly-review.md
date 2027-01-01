@@ -12,6 +12,12 @@ Use **Settings → Projects → Compare projects** for weekly totals by project 
 
 To get this comparison by email, add a [scheduled report](alerts-and-reports.md#scheduled-reports).
 
+### Compare two accounts
+
+> Compare spend and tracked conversions for the last two complete weeks, by account and currency. Flag missing data and keep the totals separate.
+
+For example, an account goes from €100 and five conversions to €150 and five. The cost per conversion rises from €20 to €30. A second account spends $90 but has no conversion data. Leave its cost per conversion unknown. Check tracking before proposing a cut.
+
 ## Look at the evidence first
 
 Start with campaigns that have spend and no conversions. Before you change one, check:
@@ -41,9 +47,22 @@ A new audit can update open findings. Older findings can stay visible even if a 
 
 Open **History → Compare results** on a change. Adport compares the seven complete days before it with the seven after. The day of the change is left out, in UTC.
 
-- **Scope:** the numbers cover the whole account, not only the campaign you changed.
+- **Campaign:** for a Google Ads budget edit, check the displayed name and ID. Adport uses the campaign only if it recorded an exclusive budget and can match the ID and currency in both weeks.
+- **Whole account:** older edits, shared budgets and ambiguous matches show account totals instead. A missing campaign can mean it had no reportable activity. Incomplete reports do not show a comparison.
 - **Dates:** the platform's own time zone can differ from UTC.
 - **Other causes:** season, other edits and late conversions also affect the comparison.
+
+### Write a client update
+
+For a change on 10 June, check 3–9 June against 11–17 June on or after 18 June UTC. Open **Dates and previous results** and confirm the scope above the numbers. Check History for other edits in both weeks.
+
+> Summarize the scope, dates, spend and tracked conversions. List other edits and possible reporting delays. Leave the cause open.
+
+Example with sample data
+
+> “Brand Search (campaign 77) spent €280 before the edit and €245 afterward, down 12.5%. Both weeks recorded 14 conversions. We also changed the ads on 13 June. Check late conversions before adjusting the budget again.”
+
+If the label says **Whole account**, report the account totals and omit any claim about an individual campaign.
 
 ## Next steps
 
