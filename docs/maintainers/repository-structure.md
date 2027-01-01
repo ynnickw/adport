@@ -26,7 +26,6 @@ supabase/                    local database configuration and migration history
 scripts/
   cloud/                     operational checks and disposable test environments
   email/                     authentication template generation
-  providers/                 scaffold, registration generation and offline demo
   repository/                source-tree and contributor checks
   release/                   package release tooling and tests
   connectors/                review-catalog comparison and tests

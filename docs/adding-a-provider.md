@@ -12,7 +12,7 @@ Add a new ad platform to Adport: a provider package, its registration in the com
 
 ## 1. Create the package
 
-Run `pnpm provider:new example` with your lowercase connection ID in place of `example`, then `pnpm --filter './packages/**' install`. The starter is private, disconnected and read-only. Run `pnpm --filter @adport/provider-example test` to check it. Implement the client and tools before removing the private flag.
+Use `packages/gravity` as a reference for `packages/<id>`. Choose a short lowercase ID.
 
 | File | Responsibility |
 | --- | --- |
@@ -69,15 +69,12 @@ export async function createGravityModule(store: CredentialStore): Promise<Provi
 
 ## 6. Register the provider
 
-Add a row to the [provider manifest](../packages/core/src/tools/providers.ts). Set the local authentication method, normalized ads reporting support and server dry-run capability. The symbol `Example` selects `createExampleModule` and the CLI wizard `connectExample`. The package defaults to the provider ID.
+Add the ID, label, authentication method and capabilities to the [manifest](../packages/core/src/tools/providers.ts). Add the package as a workspace dependency of both the CLI and MCP, then run `pnpm install`.
 
-Implement the wizard in `packages/cli/src/connect/<id>.ts`. Run `pnpm providers:sync` and `pnpm --filter './packages/**' install` to generate both adapter registrations and refresh dependencies. Commit the generated files and lockfile. CI checks for drift.
-
-Review the provider-specific parts separately.
-
+- Register the module factory in [MCP providers](../packages/mcp/src/providers.ts).
+- Implement the wizard in `packages/cli/src/connect/<id>.ts` and register it in [CLI connectors](../packages/cli/src/connectors.ts).
 - Define resource IDs in `packages/core/src/policy/failure.ts` and shared campaign operations in `packages/core/src/tools/campaign-mappings.ts`.
 - Add the MCP logo in `packages/mcp/src/ui/provider-logos.ts`, a fixture in `packages/mcp/test/provider-fixtures.ts` and a CLI connect test.
-- Run `pnpm typecheck:oss` and `pnpm test:oss`. The registration tests compare declared capabilities with actual providers. Cloud uses separate tenant credentials and account restrictions.
 
 ## 7. Test the wire contract
 
@@ -95,14 +92,4 @@ Default tests never contact a real advertising API.
 - A row in the credentials table in [`docs/providers.md`](providers.md), in the provider table in the [README](../README.md) and in [`docs/README.md`](README.md).
 - Brand mark sources in [provider brand assets](maintainers/provider-brand-assets.md).
 
-## Before you open the pull request
-
-```sh
-pnpm check
-pnpm build:oss
-pnpm test:oss
-pnpm typecheck:oss
-pnpm check:packages
-```
-
-Then open a pull request following [CONTRIBUTING.md](../CONTRIBUTING.md).
+Follow the [validation steps](../CONTRIBUTING.md#validate) before opening a pull request.
