@@ -213,11 +213,9 @@ Use the [Adport node for n8n](https://www.npmjs.com/package/n8n-nodes-adport) or
 
 ## Contributing and support
 
-New here? Browse [good first issues](https://github.com/ynnickw/adport/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [learn how to add a provider](docs/adding-a-provider.md). You can run the default tests without an ad account.
+See the [contributor guide](CONTRIBUTING.md) for setup, pull requests and sign-off. Browse [open issues](https://github.com/ynnickw/adport/issues) or the [roadmap](docs/roadmap.md).
 
-Bug fixes, documentation, provider tests, and practical feedback from advertisers are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), the [roadmap](ROADMAP.md) and [governance](GOVERNANCE.md); commits require a DCO sign-off (`git commit -s`), and first-time contributors sign the [contributor agreement](CLA.md). The [release guide](docs/maintainers/releasing.md) explains versioning, verification, and publishing.
-
-Use [GitHub Discussions](https://github.com/ynnickw/adport/discussions) for questions and ideas, and [GitHub issues](https://github.com/ynnickw/adport/issues/new/choose) for reproducible bugs and feature proposals. See [SUPPORT.md](SUPPORT.md) for help, [SECURITY.md](SECURITY.md) for private vulnerability reports, and the [Code of Conduct](CODE_OF_CONDUCT.md) for community expectations.
+[Get help](.github/SUPPORT.md) · [Report a vulnerability privately](SECURITY.md) · [Code of conduct](.github/CODE_OF_CONDUCT.md)
 
 ## License
 

@@ -28,7 +28,7 @@ export async function handleDiscord(request: Request, key: KeyObject) {
         '**Adport · Daily reports**',
         'See yesterday’s spend and ROAS grouped by currency. Choose a private channel and give your bot View Channel, Send Messages and Embed Links.',
         'Configure your read-only project key in your scheduler. Never post keys in Discord.',
-        '[Set up daily reports](https://github.com/ynnickw/adport/tree/main/integrations#daily-discord-digest) · [Review changes](https://app.adport.dev/dashboard/approvals) · [Get support](https://www.adport.dev/support)',
+        '[Set up daily reports](https://github.com/ynnickw/adport-integrations/tree/main/integrations/discord#daily-discord-digest) · [Review changes](https://app.adport.dev/dashboard/approvals) · [Get support](https://www.adport.dev/support)',
       ].join('\n\n'),
     },
   });

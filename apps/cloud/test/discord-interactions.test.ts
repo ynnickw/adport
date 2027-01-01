@@ -31,6 +31,7 @@ it('returns private help without reflecting user input or reporting credentials'
   const body = JSON.stringify({ type: 2, data: { name: 'adport', options: ['private-input'] } });
   const result = await (await handleDiscord(signed(body), publicKey)).json();
   expect(result).toMatchObject({ type: 4, data: { flags: 64, allowed_mentions: { parse: [] } } });
+  expect(result.data.content).toContain('https://github.com/ynnickw/adport-integrations/tree/main/integrations/discord#daily-discord-digest');
   expect(result.data.content).toContain('dashboard/approvals');
   expect(result.data.content).not.toContain('private-input');
 });

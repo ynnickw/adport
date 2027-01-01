@@ -13,7 +13,7 @@ Read these guides with search at [docs.adport.dev](https://docs.adport.dev/). Th
 - [Self-host Adport](self-hosting.md): local CLI and MCP, credentials and data ownership
 - [Connect an ad platform](providers.md): required application credentials and permissions
 - [Hosted provider onboarding](providers/cloud-onboarding.md): managed authorization and availability
-- [Support](../SUPPORT.md) and [private security reports](../SECURITY.md)
+- [Support](../.github/SUPPORT.md) and [private security reports](../SECURITY.md)
 
 ## Work with advertising and analytics
 
@@ -61,7 +61,7 @@ Platform offerings and authorization requirements vary. See the [provider guide]
 ## Contribute and maintain
 
 - [Add an advertising provider](adding-a-provider.md)
-- [Contributing](../CONTRIBUTING.md), [roadmap](../ROADMAP.md), [governance](../GOVERNANCE.md), [license and attribution](licensing.md), and [repository structure](maintainers/repository-structure.md)
+- [Contributing](../CONTRIBUTING.md), [roadmap](roadmap.md), [governance](../CONTRIBUTING.md#governance), [license and attribution](licensing.md), and [repository structure](maintainers/repository-structure.md)
 - [Release process](maintainers/releasing.md) and [GitHub releases](https://github.com/ynnickw/adport/releases)
 - [Provider brand assets](maintainers/provider-brand-assets.md) and [dashboard design and interaction guidelines](maintainers/dashboard-design.md)
 - [Cloud pricing catalog](cloud/pricing.md), [legacy waitlist](cloud/waitlist.md), and [product analytics](cloud/product-analytics.md)

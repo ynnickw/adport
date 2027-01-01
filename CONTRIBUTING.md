@@ -76,4 +76,8 @@ Pull requests are squash-merged, so the PR title becomes the commit message on `
 
 Describe the problem, resulting behavior, and checks you ran. Link the relevant issue, include screenshots for visual changes, and call out skipped integration tests or remaining provider verification. Keep credentials and account identifiers out of examples and screenshots.
 
-Maintainers review changes through pull requests. Releases use reviewed version changes and tags, with npm packages published only after validation. See the [release guide](docs/maintainers/releasing.md).
+## Governance
+
+Yannick Westermann and the [maintainers](.github/CODEOWNERS) review pull requests, set project scope, handle [security reports](SECURITY.md) and decide when to [release](docs/maintainers/releasing.md). Discuss substantial changes in [GitHub Discussions](https://github.com/ynnickw/adport/discussions) before implementation.
+
+Maintainers verify new CLA signatures against the contributor’s account and resolve disagreements openly. They may decline changes that compromise safety, privacy, compatibility, maintainability or provider compliance.

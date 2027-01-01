@@ -8,6 +8,8 @@ Run `claude --plugin-dir ./plugins/adport` for local development and `claude plu
 
 Keep marketplace applications, recordings and reviewer correspondence outside the source tree. Generate previews with `pnpm --filter @adport/mcp render:submission-previews` and follow the [icon guide](icons.md). Local exports belong in ignored `artifacts/connectors/`.
 
+Compare saved tool catalogs with `node --experimental-strip-types scripts/connectors/check-connector-catalog.mjs production.json review.json google,meta`. Replace the example IDs with the providers you verified.
+
 ## Check hosted MCP independently
 
 Run `node scripts/cloud/check-hosted-mcp.mjs` from the repository root with a read-only project key supplied through `ADPORT_API_KEY`. For OAuth, supply only `ADPORT_MCP_ACCESS_TOKEN` from an authorized client and pass `--project <project-uuid>`. Keep credentials in the environment and out of command arguments, files and logs. The checker sends requests only to `https://app.adport.dev/mcp` and refuses redirects.

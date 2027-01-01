@@ -4,7 +4,7 @@ Run the dashboard, a local Supabase and the integration tests on your machine. T
 
 ## Before you start
 
-- Node.js 22.13 or newer
+- Node.js 22.19 or newer
 - pnpm
 - Docker Desktop or another Docker-compatible runtime
 - Supabase CLI 2.114 or newer
@@ -16,6 +16,7 @@ Run the dashboard, a local Supabase and the integration tests on your machine. T
    ```sh
    corepack enable
    pnpm install --frozen-lockfile
+   pnpm build:oss
    supabase start
    ```
 

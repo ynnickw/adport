@@ -18,7 +18,7 @@ apps/cloud/                  hosted dashboard, REST, OAuth and remote MCP
 apps/docs/                   generator for the public documentation site
 packages/
   core/                      registry, policy, credentials, audit and reports
-  {provider}/                one advertising-platform adapter per workspace
+  {provider}/                platform adapters, including shared analytics clients
   cli/                       terminal adapter over the shared registry
   mcp/                       stdio adapter and embedded MCP views
 plugins/                     MCP discovery files and assistant packages
@@ -47,11 +47,7 @@ Add platform API adapters to `packages/`. Put reporting clients and hosted adapt
 
 Only `apps/*` and `packages/*` are pnpm workspaces. Cloud pins the hosted adapters by commit and lockfile integrity. Run their checks in the integrations repository and verify the Cloud routes when updating the pin. Preserve discovery paths for `.cursor-plugin/`, `plugin.json`, `mcp.json`, `gemini-extension.json` and `server.json` at the repository root.
 
-## Cloud repository decision
-
-Keep Cloud in this workspace for now. Its deployment builds the public packages from this checkout. Cloud tests also use core test fixtures, and the disposable Supabase job exercises the dashboard, migrations and shared runtime together. Moving the directory alone would break that workflow.
-
-Reconsider a separate repository when a clean Cloud build can consume released package versions, the shared fixtures are available independently, and the same database, recovery and container checks pass against those versions. Preserve self-hosting instructions, source links and the AGPL notices during any move. Until then, keep the dependency direction from Cloud to public package entry points. The public build must work without installing either app.
+Cloud builds against public package entry points and shares test fixtures with them. Public packages must build independently of both apps.
 
 ## What belongs in Git
 
@@ -63,7 +59,7 @@ Do not commit local credentials, database state, `.env.local`, dependencies, com
 
 - Database migrations are ordered history used by existing installations. Retain applied migrations.
 - The support portrait, fonts and `apps/cloud/app/pricing.css` also exist in the website repository because each deployment serves its own public assets.
-- `apps/cloud/AGENTS.md` and its `CLAUDE.md` include are generated framework guidance; deleting them causes development tooling to recreate them.
+- `apps/cloud/AGENTS.md` and its `CLAUDE.md` include contain project guidance for Cloud development.
 - Legacy reviewer URLs redirect to recordings pinned to a historical commit. Keep those redirects until the portals have migrated their links.
 - Keep marketplace applications, recordings and reviewer communications outside the public source tree.
 
@@ -75,4 +71,4 @@ A file with no import may still be a public URL, framework convention, migration
 
 ## Hosted provider registration
 
-Cloud support needs a registered OAuth application or partner access on the provider's side, so maintainers usually add it after the package ships. It touches `apps/cloud/lib/connections/providers.ts`, `runtime.ts`, `provider-oauth.ts`, the connection UI and logos, environment variables in `.env.example`, and a Supabase migration when the database needs new provider values. Follow [the eBay pull request](https://github.com/ynnickw/adport/pull/262) as a template.
+Cloud registration usually follows the local provider package. Check app approval, OAuth scopes and account restrictions before enabling access. Update [provider metadata](../../apps/cloud/lib/connections/providers.ts), [OAuth](../../apps/cloud/lib/connections/provider-oauth.ts), [runtime assembly](../../apps/cloud/lib/runtime/runtime.ts), the connection UI and `apps/cloud/.env.example`. Add a migration when the database needs new provider values. See [the eBay change](https://github.com/ynnickw/adport/pull/262).

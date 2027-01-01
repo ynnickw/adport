@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 export function docsOnly(files) {
   return files.length > 0 && files.every(file =>
-    /^(?:README|CONTRIBUTING|CODE_OF_CONDUCT|SUPPORT)\.md$/.test(file)
+    /^(?:README|CONTRIBUTING|\.github\/(?:CODE_OF_CONDUCT|SUPPORT))\.md$/.test(file)
     || /^docs\/.+\.md$/.test(file));
 }
 
