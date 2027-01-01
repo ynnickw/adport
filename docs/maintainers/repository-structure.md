@@ -26,18 +26,19 @@ supabase/                    local database configuration and migration history
 scripts/
   cloud/                     operational checks and disposable test environments
   email/                     authentication template generation
+  providers/                 scaffold, registration generation and offline demo
   repository/                source-tree and contributor checks
   release/                   package release tooling and tests
   connectors/                review-catalog comparison and tests
 docs/
   providers/                 per-provider connection, campaign and hosted-onboarding guides
   cloud/                     hosted application setup and operations
-  maintainers/               releases, design, email templates and connector reviews
+  maintainers/               releases, design, email templates and connector checks
   releases/                  reviewed package release notes
 artifacts/                   ignored generated screenshots and icon exports
 ```
 
-User-facing cross-provider guides remain at the top of `docs/`: provider connections, reporting semantics, write safety and creative media. Provider-specific guides, including campaign setup, live in `docs/providers/`. `docs/README.md` is the navigation entry point. Maintainer-only instructions belong under `docs/maintainers/`; dated observations belong in the relevant archive rather than current setup guides.
+User-facing cross-provider guides remain at the top of `docs/`: provider connections, reporting semantics, write safety and creative media. Provider-specific guides, including campaign setup, live in `docs/providers/`. `docs/README.md` is the navigation entry point. Maintainer-only instructions belong under `docs/maintainers/`. Keep dated marketplace evidence in a separate maintainer workspace.
 
 In `apps/cloud`, put new modules in the domain folder that owns them and new controls in the matching `components/` folder. Modules that read the database, secrets or provider credentials import `server-only`. When a domain needs both a client-safe module and a server-only one with the same name, the server half takes a `.server.ts` suffix, for example `lib/organizations/member-profiles.ts` and `member-profiles.server.ts`.
 
@@ -57,18 +58,22 @@ Reconsider a separate repository when a clean Cloud build can consume released p
 
 Commit source code, tests, lockfiles, migrations, example configuration, and required public assets. Provider packages follow the same `src/`, `test/`, manifest, README, and TypeScript configuration layout. Add a subfolder when it expresses a real boundary; small provider adapters do not need identical internal file counts.
 
-Do not commit local credentials, database state, `.env.local`, dependencies, compiler caches, tarballs, personal root-level agent configuration (`.agents/`, `.claude/`, `.codex/`, `AGENTS.md`, `skills-lock.json`), or generated submission screenshots. The repository ignores these and runs a public-tree guard. Historical in-host captures remain in the connector archive because they record verification evidence that cannot be recreated by rendering a fixture.
+Do not commit local credentials, database state, `.env.local`, dependencies, compiler caches, tarballs, personal root-level agent configuration (`.agents/`, `.claude/`, `.codex/`, `AGENTS.md`, `skills-lock.json`), or generated submission screenshots. The repository ignores these and runs a public-tree guard.
 
 ## Files that can look redundant
 
 - Database migrations are ordered history used by existing installations. Retain applied migrations.
 - The support portrait, fonts and `apps/cloud/app/pricing.css` also exist in the website repository because each deployment serves its own public assets.
 - `apps/cloud/AGENTS.md` and its `CLAUDE.md` include are generated framework guidance; deleting them causes development tooling to recreate them.
-- The reviewer walkthrough under `apps/cloud/public/review/` has a deployed URL used for review. A missing source-code import does not establish that a public asset is unused.
-- Plugin submission instructions and hosted connector review instructions target different packages and review flows; keep them with their owning artifacts.
+- Legacy reviewer URLs redirect to recordings pinned to a historical commit. Keep those redirects until the portals have migrated their links.
+- Keep marketplace applications, recordings and reviewer communications outside the public source tree.
 
 ## Before moving or deleting files
 
 Update imports, package scripts, workflows and documentation links together. Prefer pnpm commands in contributor instructions so internal script moves do not change the public development interface. Run `pnpm check` and `actionlint` after tooling moves, and `pnpm check:packages` after release-tooling changes. Re-run application checks if application code changes.
 
 A file with no import may still be a public URL, framework convention, migration, or review artifact. Confirm its owner and purpose before removing it. Source deletion also does not erase earlier Git history.
+
+## Hosted provider registration
+
+Cloud support needs a registered OAuth application or partner access on the provider's side, so maintainers usually add it after the package ships. It touches `apps/cloud/lib/connections/providers.ts`, `runtime.ts`, `provider-oauth.ts`, the connection UI and logos, environment variables in `.env.example`, and a Supabase migration when the database needs new provider values. Follow [the eBay pull request](https://github.com/ynnickw/adport/pull/262) as a template.

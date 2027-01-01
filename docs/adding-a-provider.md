@@ -1,6 +1,6 @@
 # Add an advertising provider
 
-Add a new ad platform to Adport: a provider package, its registration in the command line and MCP server, tests and documentation. Maintainers add support for Adport Cloud afterwards.
+Add a new ad platform to Adport: a provider package, its registration in the command line and MCP server, tests and documentation. Maintainers handle [Cloud registration](maintainers/repository-structure.md#hosted-provider-registration) afterwards.
 
 > [!IMPORTANT]
 > Open a [discussion](https://github.com/ynnickw/adport/discussions) or issue first. Many advertising APIs need an approved developer application, a test account or a partner agreement, and it is worth agreeing on scope before you write code.
@@ -12,7 +12,7 @@ Add a new ad platform to Adport: a provider package, its registration in the com
 
 ## 1. Create the package
 
-Copy the layout of `packages/gravity` into `packages/<id>`, where `<id>` is the short connection ID users type, such as `gravity` or `ebay`.
+Run `pnpm provider:new example` with your lowercase connection ID in place of `example`, then `pnpm --filter './packages/**' install`. The starter is private, disconnected and read-only. Run `pnpm --filter @adport/provider-example test` to check it. Implement the client and tools before removing the private flag.
 
 | File | Responsibility |
 | --- | --- |
@@ -25,8 +25,6 @@ Copy the layout of `packages/gravity` into `packages/<id>`, where `<id>` is the 
 | `src/tools.ts` | Read tools and guarded write tools. |
 | `src/index.ts` | Public exports and the `create<Id>Module` factory. |
 | `test/` | Vitest wire-contract tests. |
-
-Run `pnpm install` after adding the package so the workspace and lockfile pick it up.
 
 ## 2. Write the client
 
@@ -71,15 +69,15 @@ export async function createGravityModule(store: CredentialStore): Promise<Provi
 
 ## 6. Register the provider
 
-| Where | What to add |
-| --- | --- |
-| `packages/core/src/tools/providers.ts` | One ID and label pair. The catalog derives the provider IDs, labels and TypeScript union. |
-| `packages/core/src/policy/failure.ts` | A resource-ID pattern for the provider's entity IDs. |
-| `packages/core/src/tools/campaign-mappings.ts` | How the shared campaign list, budget and status tools map to your native tools. |
-| `packages/cli` | The package dependency, a `src/connect/<id>.ts` wizard, its entry in `connectors` in `src/connectors.ts`, and a connect test. |
-| `packages/mcp` | The package dependency, the factory keyed by provider ID in `src/providers.ts`, a mark in `src/ui/provider-logos.ts`, and a fixture in `test/provider-fixtures.ts` so the shared surface tests cover the provider. |
+Add a row to the [provider manifest](../packages/core/src/tools/providers.ts). Set the local authentication method, normalized ads reporting support and server dry-run capability. The symbol `Example` selects `createExampleModule` and the CLI wizard `connectExample`. The package defaults to the provider ID.
 
-Run `pnpm typecheck:oss` to find missing CLI connectors or MCP factories. Both maps use the core provider IDs. Local runtime assembly checks that each connected factory returns the expected provider. Cloud constructs its own modules with tenant credentials and account restrictions.
+Implement the wizard in `packages/cli/src/connect/<id>.ts`. Run `pnpm providers:sync` and `pnpm --filter './packages/**' install` to generate both adapter registrations and refresh dependencies. Commit the generated files and lockfile. CI checks for drift.
+
+Review the provider-specific parts separately.
+
+- Define resource IDs in `packages/core/src/policy/failure.ts` and shared campaign operations in `packages/core/src/tools/campaign-mappings.ts`.
+- Add the MCP logo in `packages/mcp/src/ui/provider-logos.ts`, a fixture in `packages/mcp/test/provider-fixtures.ts` and a CLI connect test.
+- Run `pnpm typecheck:oss` and `pnpm test:oss`. The registration tests compare declared capabilities with actual providers. Cloud uses separate tenant credentials and account restrictions.
 
 ## 7. Test the wire contract
 
@@ -97,17 +95,13 @@ Default tests never contact a real advertising API.
 - A row in the credentials table in [`docs/providers.md`](providers.md), in the provider table in the [README](../README.md) and in [`docs/README.md`](README.md).
 - Brand mark sources in [provider brand assets](maintainers/provider-brand-assets.md).
 
-## 9. Hosted Cloud (maintainers)
-
-Cloud support needs a registered OAuth application or partner access on the provider's side, so maintainers usually add it after the package ships. It touches `apps/cloud/lib/connections/providers.ts`, `runtime.ts`, `provider-oauth.ts`, the connection UI and logos, environment variables in `.env.example`, and a Supabase migration when the database needs new provider values. Follow the eBay pull request as a template.
-
 ## Before you open the pull request
 
 ```sh
 pnpm check
-pnpm build
-pnpm test
-pnpm typecheck
+pnpm build:oss
+pnpm test:oss
+pnpm typecheck:oss
 pnpm check:packages
 ```
 

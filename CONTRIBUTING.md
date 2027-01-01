@@ -23,7 +23,7 @@ Contributions are welcome: documentation fixes, reproducible bug reports, provid
    git remote add upstream https://github.com/ynnickw/adport.git
    git switch -c fix/describe-the-change
    pnpm setup:oss
-   node packages/cli/dist/index.js tools list
+   pnpm demo  # choose a synthetic account, no credentials or network required
    ```
 
 Open pull requests against `ynnickw/adport:main`.
