@@ -1,37 +1,9 @@
 import type { AnyToolDefinition } from './registry.js';
 import { fullCampaignReplacement, standardCampaignReplacement } from './campaign-mappings.js';
 
-export const ANALYTICS_PROVIDERS = ['ga4', 'matomo', 'posthog'] as const;
-export const TOOL_PROVIDERS = [...ANALYTICS_PROVIDERS, 'gsc', 'gtm', 'google', 'meta', 'tiktok', 'apple', 'microsoft', 'reddit', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'openai', 'gravity', 'ebay'] as const;
-export function isAnalyticsProvider(id: string): id is typeof ANALYTICS_PROVIDERS[number] {
-  return ANALYTICS_PROVIDERS.some(provider => provider === id);
-}
-/** Website analytics, organic search and tag management share project resource settings. */
-export function isTrackingSource(id: string): boolean {
-  return isAnalyticsProvider(id) || id === 'gsc' || id === 'gtm';
-}
-export type ToolProvider = (typeof TOOL_PROVIDERS)[number];
-export const PROVIDER_LABELS: Record<ToolProvider, string> = {
-  openai: 'OpenAI Ads',
-  gravity: 'Gravity',
-  ebay: 'eBay Ads',
-  matomo: 'Matomo',
-  posthog: 'PostHog',
-  ga4: 'Google Analytics 4',
-  gsc: 'Google Search Console',
-  gtm: 'Google Tag Manager',
-  google: 'Google Ads',
-  meta: 'Meta Ads',
-  tiktok: 'TikTok Ads',
-  apple: 'Apple Ads',
-  microsoft: 'Microsoft Advertising',
-  reddit: 'Reddit Ads',
-  snapchat: 'Snapchat Ads',
-  spotify: 'Spotify Ads',
-  pinterest: 'Pinterest Ads',
-  linkedin: 'LinkedIn Ads',
-  x: 'X Ads',
-};
+import { TOOL_PROVIDERS, isAnalyticsProvider, type ToolProvider } from './providers.js';
+export { ANALYTICS_PROVIDERS, TOOL_PROVIDERS, PROVIDER_LABELS, isAnalyticsProvider, isTrackingSource, type ToolProvider } from './providers.js';
+
 export type ToolProfile = 'standard' | 'reporting' | 'full';
 export const TOOL_CATEGORIES = {
   core: 'Projects and accounts', reporting: 'Performance and reporting', campaigns: 'Campaigns and budgets',

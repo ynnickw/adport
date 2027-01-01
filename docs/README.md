@@ -67,4 +67,4 @@ Platform offerings and authorization requirements vary. See the [provider guide]
 - [Cloud pricing catalog](cloud/pricing.md), [legacy waitlist](cloud/waitlist.md), and [product analytics](cloud/product-analytics.md)
 - [Email templates](maintainers/email-templates.md)
 
-Connector review guides live under [maintainers/connectors](maintainers/connectors/README.md). Dated test logs and original host captures are kept in its [archive](maintainers/connectors/archive/README.md), separately from current setup instructions. Generated screenshots and icon exports belong in ignored `artifacts/`.
+See [connector maintenance](maintainers/connectors/README.md) for plugin validation and hosted checks.

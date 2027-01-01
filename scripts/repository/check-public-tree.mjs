@@ -9,6 +9,7 @@ const output = execFileSync(
 const files = output.split('\0').filter(Boolean);
 
 const forbiddenPath = [
+  { test: file => /^(apps\/cloud\/public\/review|docs\/maintainers\/connectors\/(archive|submission))\//.test(file), reason: 'marketplace review material' },
   { test: (file) => /^(output|tmp|artifacts)\//.test(file) || /(^|\/)\.data\//.test(file), reason: 'local runtime or generated data' },
   { test: (file) => /\.tgz$/.test(file), reason: 'packed npm artifact' },
   { test: (file) => /^(?:\.agents|\.claude|\.codex)\//.test(file) || ['.mcp.json', 'AGENTS.md', 'skills-lock.json'].includes(file), reason: 'personal agent configuration' },

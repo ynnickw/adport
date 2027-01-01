@@ -1,3 +1,4 @@
+import { googleReport } from './report.js';
 import { webUrl, writePlanFor } from '@adport/core';
 import {
   renamePreview,
@@ -5,21 +6,15 @@ import {
   type MediaResolver,
   creativesOutput,
   AdportError,
-  addRatios,
   limitRows,
-  metricInputs,
-  pickMetrics,
   providerFailure,
-  reportAccounts,
   resolveDateRange,
-  roundMetrics,
   scheduleChanges,
   type Account,
   type AdProvider,
   type NormalizedQuery,
   type ProviderCapabilities,
   type Report,
-  type ReportRow,
   type StandardActions,
   type WriteGuard,
   type WriteOperation,
@@ -45,24 +40,8 @@ import { googleCustomerLists } from './customer-lists.js';
 import { googleCopies } from './copies.js';
 import type { createCampaignPayload, createRsaPayload, setBiddingStrategyPayload } from './tools.js';
 
-const LEVEL_RESOURCE = {
-  account: 'customer',
-  campaign: 'campaign',
-  ad_group: 'ad_group',
-  ad: 'ad_group_ad',
-} as const;
-
 /** Google refuses every query to an account in one of these states. */
 const CLOSED_ACCOUNT = new Set(['CANCELED', 'CLOSED']);
-
-/** Base metrics fetched from the API; ratio metrics are derived client-side for consistency. */
-const BASE_METRIC_FIELDS = {
-  spend: 'metrics.cost_micros',
-  impressions: 'metrics.impressions',
-  clicks: 'metrics.clicks',
-  conversions: 'metrics.conversions',
-  conversion_value: 'metrics.conversions_value',
-};
 
 export class GoogleAdsProvider implements AdProvider {
   readonly id = 'google';
@@ -254,70 +233,8 @@ export class GoogleAdsProvider implements AdProvider {
 
   async report(query: NormalizedQuery): Promise<Report> {
     const range = resolveDateRange(query.dateRange);
-    const resource = LEVEL_RESOURCE[query.level];
     const accountIds = query.accountIds?.map(normalizeCustomerId) ?? (await this.listAccounts()).filter((a) => !CLOSED_ACCOUNT.has(a.status ?? '')).map((a) => a.id);
-    const limit = query.limit ?? 1000;
-
-    const baseMetrics = new Set(metricInputs(query.metrics).map((metric) => BASE_METRIC_FIELDS[metric]));
-
-    const entityFields = {
-      account: ['customer.id', 'customer.descriptive_name', 'customer.status'],
-      campaign: ['campaign.id', 'campaign.name', 'campaign.status'],
-      ad_group: ['ad_group.id', 'ad_group.name', 'ad_group.status', 'campaign.name'],
-      ad: ['ad_group_ad.ad.id', 'ad_group_ad.status', 'ad_group.name'],
-    }[query.level];
-
-    const gaql =
-      `SELECT ${[...entityFields, ...baseMetrics].join(', ')} FROM ${resource} ` +
-      `WHERE segments.date BETWEEN '${range.start}' AND '${range.end}' ` +
-      `PARAMETERS omit_unselected_resource_names=true`;
-
-    return reportAccounts(accountIds, limit, async (accountId, room) => {
-      const results = await this.client.search(accountId, gaql, { maxRows: room + 1 });
-      return { rows: results.map((row) => this.toReportRow(row, accountId, query)) };
-    });
-  }
-
-  private toReportRow(row: Record<string, unknown>, accountId: string, query: NormalizedQuery): ReportRow {
-    const metricsRaw = (row.metrics ?? {}) as Record<string, string | number>;
-    const num = (key: string) => Number(metricsRaw[key] ?? 0);
-    const spend = num('costMicros') / 1_000_000;
-    const impressions = num('impressions');
-    const clicks = num('clicks');
-    const conversions = num('conversions');
-    const conversionValue = num('conversionsValue');
-    const base = { spend, impressions, clicks, conversions, conversion_value: conversionValue };
-    const all = { ...roundMetrics(addRatios(base)), conversions };
-
-    let entity: ReportRow['entity'];
-    switch (query.level) {
-      case 'account': {
-        const customer = (row.customer ?? {}) as { id?: string; descriptiveName?: string; status?: string };
-        entity = { level: 'account', id: String(customer.id ?? accountId), name: customer.descriptiveName ?? accountId, status: customer.status };
-        break;
-      }
-      case 'campaign': {
-        const campaign = (row.campaign ?? {}) as { id?: string; name?: string; status?: string };
-        entity = { level: 'campaign', id: String(campaign.id ?? ''), name: campaign.name ?? '', status: campaign.status };
-        break;
-      }
-      case 'ad_group': {
-        const adGroup = (row.adGroup ?? {}) as { id?: string; name?: string; status?: string };
-        entity = { level: 'ad_group', id: String(adGroup.id ?? ''), name: adGroup.name ?? '', status: adGroup.status };
-        break;
-      }
-      case 'ad': {
-        const adGroupAd = (row.adGroupAd ?? {}) as { ad?: { id?: string }; status?: string };
-        entity = { level: 'ad', id: String(adGroupAd.ad?.id ?? ''), name: `ad ${adGroupAd.ad?.id ?? '?'}`, status: adGroupAd.status };
-        break;
-      }
-    }
-    return {
-      provider: this.id,
-      accountId,
-      entity,
-      metrics: pickMetrics(all, query.metrics),
-    };
+    return googleReport(this.client, query, range, accountIds);
   }
 
   async gaqlSearch(input: {

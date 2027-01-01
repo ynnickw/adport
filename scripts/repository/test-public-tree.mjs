@@ -27,6 +27,11 @@ test('public-tree guard ignores private local agent files and rejects tracked co
     }
     const check = () => spawnSync(process.execPath, [script], { cwd, encoding: 'utf8' });
     assert.equal(check().status, 0);
+    for (const file of ['apps/cloud/public/review/demo.mp4', 'docs/maintainers/connectors/submission/listing.md']) {
+      mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
+      writeFileSync(path.join(cwd, file), 'fixture');
+      files.push(file);
+    }
     execFileSync('git', ['add', '--force', '--', ...files], { cwd });
     const result = check();
     assert.equal(result.status, 1);

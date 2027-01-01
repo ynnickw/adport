@@ -26,9 +26,31 @@ test('OSS boundary rejects private and infrastructure dependencies and cross-bou
     assert.throws(() => checkBoundaries(root), /Cloud infrastructure/);
     manifest(core);
     source("import { cloud } from '../../../apps/cloud/shared';");
-    assert.throws(() => checkBoundaries(root), /Cloud deployment source/);
+    assert.throws(() => checkBoundaries(root), /use package exports/);
     source("import { cloud } from '@adport/cloud/lib/shared';");
     assert.throws(() => checkBoundaries(root), /private workspace/);
+    source("import '@adport/integrations/shopify';");
+    assert.throws(() => checkBoundaries(root), /hosted integrations/);
+    source("export * from '../../../integrations/shared/report.mjs';");
+    assert.throws(() => checkBoundaries(root), /use package exports/);
+    source('export const ok = true;');
+    manifest({ ...core, devDependencies: { '@adport/integrations': '*' } });
+    assert.throws(() => checkBoundaries(root), /hosted integrations/);
+    manifest(core);
+    const pin = ref => writeFileSync(path.join(root, 'apps/cloud/package.json'), JSON.stringify({
+      ...cloud, dependencies: { '@adport/integrations': 'https://codeload.github.com/ynnickw/adport-integrations/tar.gz/' + ref },
+    }));
+    pin('main');
+    assert.throws(() => checkBoundaries(root), /immutable commit/);
+    pin('a'.repeat(40));
+    assert.equal(checkBoundaries(root), 1);
+    const app = body => writeFileSync(path.join(root, 'apps/cloud/proxy.ts'), body);
+    app("import '../../packages/core/src/index.js';");
+    assert.throws(() => checkBoundaries(root), /use package exports/);
+    app("import '../../integrations/reporting/hubspot/sales.mjs';");
+    assert.throws(() => checkBoundaries(root), /use package exports/);
+    app("import '@adport/core'; import '@adport/integrations/shopify';");
+    assert.equal(checkBoundaries(root), 1);
     manifest({ ...core, license: 'AGPL-3.0-only' });
     assert.throws(() => checkBoundaries(root), /Apache-2.0/);
   } finally {
