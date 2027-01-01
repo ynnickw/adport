@@ -13,7 +13,11 @@ export const useToastHost = () => useContext(ToastHostContext);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   // Moving the same portal keeps Sonner mounted across native modal transitions.
-  const [container] = useState(() => typeof document === 'undefined' ? null : document.createElement('div'));
+  const [container, setContainer] = useState<HTMLDivElement | null>(null);
+  // The first client render must match the server, which has no notification portal.
+  useLayoutEffect(() => {
+    setContainer(document.createElement('div'));
+  }, []);
   const [hosts, setHosts] = useState<HTMLElement[]>([]);
   const show = useCallback((message: string, tone: ToastTone = 'success') => {
     toast[tone](message, { id: message });
