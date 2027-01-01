@@ -12,41 +12,41 @@ Stable packages publish to npm's `latest` tag. If a package already has a newer 
 
 ## Prepare a release pull request
 
-Start from an up-to-date, clean `main` checkout. Choose the next version after checking the [existing releases](https://github.com/ynnickw/adport/releases) and npm registry.
+Start from an up-to-date, clean `main` checkout. Choose the next version after checking the [existing releases](https://github.com/ynnickw/adport/releases) and npm registry. Set `VERSION` to that version without the leading `v` and use the same value throughout.
 
 ```sh
 git switch main
 git pull --ff-only
-git switch -c release/0.6.2
-pnpm release:prepare 0.6.2
+git switch -c "release/${VERSION:?Set VERSION first}"
+pnpm release:prepare "$VERSION"
 ```
 
-The command updates the root and public workspace versions and `server.json`, adds the release to `CHANGELOG.md`, and creates `docs/releases/v0.6.2.md`. It does not commit, create a tag, or publish. Write release notes that describe user-visible changes, relevant PRs, upgrade steps, and known provider limits. Replace all template instructions before review.
+The command updates the root and public workspace versions and `server.json`, adds the release to `CHANGELOG.md`, and creates `docs/releases/v<version>.md`. It does not commit, create a tag, or publish. Write release notes that describe user-visible changes, relevant PRs, upgrade steps, and known provider limits. Replace all template instructions before review.
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm check
-pnpm check:release v0.6.2
+pnpm check:release "v${VERSION:?Set VERSION first}"
 pnpm build
 pnpm test
 pnpm typecheck
 pnpm check:packages
-git add package.json server.json CHANGELOG.md packages docs/releases/v0.6.2.md
-git commit -s -m "chore: prepare v0.6.2"
-git push -u origin release/0.6.2
+git add package.json server.json CHANGELOG.md packages "docs/releases/v$VERSION.md"
+git commit -s -m "Prepare v$VERSION"
+git push -u origin "release/$VERSION"
 ```
 
-Open a PR against `main` and wait for the repository, DCO, Node.js 22, and Node.js 24 checks. `check:packages` packs every public workspace, checks included files and entry points, installs all tarballs in a temporary home, and exercises the CLI without advertising credentials. Database/HTTP integration tests and live-provider validation must be recorded separately when relevant.
+Open a PR against `main` and wait for the repository, DCO, Node.js 22 and 24, Cloud integration and container checks. `check:packages` packs every public workspace, checks included files and entry points, installs all tarballs in a temporary home, and exercises the CLI without advertising credentials. Database/HTTP integration tests and live-provider validation must be recorded separately when relevant.
 
 ## Tag the reviewed commit
 
-After the release PR is merged and its checks pass, tag its commit on `main`:
+After the release PR merges and its checks pass, set `RELEASE_COMMIT` to the merge commit SHA on `main`.
 
 ```sh
 git switch main
 git pull --ff-only
-git tag -a v0.6.2 -m "Adport v0.6.2"
-git push origin v0.6.2
+git tag -a "v${VERSION:?Set VERSION first}" -m "Adport v$VERSION" "${RELEASE_COMMIT:?Set the merged PR commit}"
+git push origin "v$VERSION"
 ```
 
 The Release workflow:
@@ -77,7 +77,7 @@ Check the [Release workflow](https://github.com/ynnickw/adport/actions/workflows
 
 ```sh
 npm view adport version dist-tags --json
-npm install -g adport@0.6.2
+npm install -g "adport@${VERSION:?Set VERSION first}"
 adport --version
 adport tools list
 ```
@@ -88,4 +88,4 @@ Verify live-provider workflows separately when they are in scope. Default smoke 
 
 ## Repository settings
 
-CI checks are defined in Git, but branch and tag rules are GitHub settings. Maintainers should require pull requests and passing `Repository checks`, `DCO`, and both `build-test` matrix checks on `main`, and restrict release-tag creation to maintainers. Review the current settings before changing them; workflow files alone do not enforce a merge policy.
+CI checks are defined in Git, but branch and tag rules are GitHub settings. Maintainers should require pull requests and passing `Repository checks`, `DCO`, both `build-test` matrix checks, `Cloud integration (disposable Supabase)` and `Cloud container smoke` on `main`, and restrict release-tag creation to maintainers. Review the current settings before changing them; workflow files alone do not enforce a merge policy.

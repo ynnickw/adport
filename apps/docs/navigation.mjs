@@ -199,7 +199,7 @@ export const areas = [
       page('contributing/local-development', 'docs/cloud/local-development.md', 'Dashboard development', 'Run the Adport dashboard, Supabase and the integration tests on your machine.'),
     ] },
     { title: 'Project', pages: [
-      page('contributing/roadmap', 'ROADMAP.md', 'Roadmap', 'The direction of the Adport project, without promised dates.'),
+      page('contributing/roadmap', 'docs/roadmap.md', 'Roadmap', 'The direction of the Adport project, without promised dates.'),
       page('contributing/licensing', 'docs/licensing.md', 'Licensing', 'Which parts of Adport are Apache-2.0, which are AGPL-3.0, and what that means for you.'),
       page('contributing/security', 'SECURITY.md', 'Security policy', 'Report a vulnerability in Adport privately.'),
     ] },
