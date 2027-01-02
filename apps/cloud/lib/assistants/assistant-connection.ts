@@ -83,7 +83,8 @@ export async function getAssistantConnectionStatus(principal: TenantPrincipal, a
   ]);
   const connection = connections.find(client => client.coversProject && matchesAssistant(agent, client));
   const connected = connections.filter(client => client.kind === 'oauth' || client.verifiedAt);
-  const existing = connection ? undefined : connected.find(client => matchesAssistant(agent, client));
+  const existing = connection ? undefined : connected.find(client => matchesAssistant(agent, client))
+    ?? connected.find(client => client.coversProject) ?? connected[0];
   return { ...(connection?.lastReadAt ? { lastReadAt: connection.lastReadAt.toISOString() } : {}), authorized: Boolean(connection), verified: Boolean(connection?.verifiedAt), hasAccounts: accounts.length > 0, providers: accounts.map(row => row.provider), clientName: connection?.clientName ?? null,
     ...(existing ? { existingConnection: { clientName: existing.clientName, coversProject: existing.coversProject } } : {}) };
 }

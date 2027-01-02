@@ -61,7 +61,7 @@ export function OnboardingFlow({ brief, organizationId, projectName, setupKind, 
   const [agent, setAgent] = useState(initialAgent ?? 'chatgpt');
   const [assistantStatus, setAssistantStatus] = useState(initialAssistantStatus);
   const setupReady = Boolean(assistantStatus?.verified && assistantStatus.hasAccounts);
-  const assistantConnected = Boolean(assistantStatus?.authorized || assistantStatus?.existingConnection?.coversProject);
+  const assistantConnected = Boolean(assistantStatus?.authorized);
   const [action, setAction] = useState<StepAction>();
   const busy = Boolean(action);
   const [error, setError] = useState<string>();

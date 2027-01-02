@@ -96,8 +96,8 @@ export function AssistantConnect({ organizationId, briefQuestion, baseUrl, proje
     : selected.id === 'cursor' ? 'Open Cursor, confirm Add, then follow the browser sign-in.'
     : selected.instructions + ' ' + selected.nextStep;
   const statusLabel = status.verified ? 'Read verified'
-    : status.authorized || status.existingConnection?.coversProject ? 'Connected' : error ? 'Status unavailable'
-    : status.existingConnection ? 'Connected in another project' : checked ? 'Waiting for sign-in' : 'Checking connection…';
+    : status.authorized ? 'Connected' : error ? 'Status unavailable'
+    : checked ? 'Waiting for sign-in' : 'Checking connection…';
 
   const guide = <a className="setup-connect-help" href={listing === CLAUDE_PLUGIN_URL ? 'https://support.claude.com/en/articles/13837440-use-plugins-in-claude' : selected.docsUrl} target="_blank" rel="noreferrer">Connection guide <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a>;
 
