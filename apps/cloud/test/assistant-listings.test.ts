@@ -28,3 +28,10 @@ it('distinguishes clients from the same provider and requires generic setup for 
   expect(matchesAssistant('claude', { kind: 'key', clientName: 'Claude', clientUri: null })).toBe(false);
   expect(matchesAssistant('mcp', { kind: 'key', clientName: 'Custom assistant', clientUri: null })).toBe(true);
 });
+
+import { AGENT_SETUPS } from '@/lib/assistants/agent-setups.mjs';
+
+it.each(AGENT_SETUPS.filter(entry => entry.id !== 'mcp'))('identifies $name without matching another named client', setup => {
+  const client = { kind: 'oauth', clientName: setup.name, clientUri: null };
+  expect(AGENT_SETUPS.filter(item => item.id !== 'mcp' && matchesAssistant(item.id, client))).toEqual([setup]);
+});

@@ -169,7 +169,7 @@ export function AssistantConnections({ organizationId, currentUserId, manages, i
     {confirmationDialog}
     {disconnectError ? <div className="card-body"><p className="error-callout" role="alert">{disconnectError}</p></div> : null}
     {active.length ? <ul className="assistant-list">{rows(active)}</ul>
-      : <div className="assistant-connections-empty"><strong>{previous.length ? 'No active connections' : 'No assistant connected yet'}</strong><p>Connect ChatGPT, Claude, Codex, Cursor, or any MCP client to read this project’s accounts and preview changes for your approval.</p>{emptyAction}</div>}
+      : <div className="assistant-connections-empty"><strong>{previous.length ? 'No active connections' : 'No assistant connected yet'}</strong><p>Connect your AI assistant through a plugin or MCP to read this project’s accounts and preview changes for your approval.</p>{emptyAction}</div>}
     {previous.length ? <div className="assistant-history">
       <Button type="button" className="link-button" aria-expanded={showHistory} aria-controls="assistant-connection-history" onClick={() => setShowHistory(current => !current)}>
         {showHistory ? 'Hide previous connections' : `Previous connections (${previous.length})`}

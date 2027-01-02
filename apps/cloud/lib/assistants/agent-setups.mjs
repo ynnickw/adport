@@ -3,6 +3,33 @@ export const ADPORT_CLOUD_URL = 'https://app.adport.dev';
 export const CHATGPT_PLUGIN_URL = 'https://chatgpt.com/plugins/plugin_asdk_app_6ac8e34c80f88191ab5020c82b00e652';
 export const CLAUDE_PLUGIN_URL = 'https://claude.ai/plugins/id/99f7efba-b360-4b90-828f-f66eea23771b%40anthropic-plugin-directory';
 
+// These names describe the user's workspace. Remote MCP support depends on its host and plan.
+const compatible = [
+  ['muse', 'Muse'],
+  ['dots', 'OpenAI dots'],
+  ['grok-bot', 'Grok Bot'],
+  ['gemini-cli', 'Gemini CLI'],
+  ['hermes', 'Hermes Agent'],
+  ['openclaw', 'OpenClaw'],
+  ['claude-duet', 'Claude Duet'],
+  ['claude-cowork', 'Claude Cowork'],
+  ['deepseek', 'DeepSeek'],
+  ['kimi', 'Kimi K3'],
+  ['manus', 'Manus'],
+  ['cue', 'Cue'],
+  ['rakazo', 'Rakazo'],
+  ['perplexity', 'Perplexity Computer'],
+  ['nanoclaw', 'NanoClaw'],
+  ['paperclip', 'Paperclip'],
+].map(([id, name]) => ({
+  id, name, provider: 'mcp', label: 'Remote MCP',
+  instructions: `Use a workspace for ${name} that supports custom remote MCP servers. Add Adport with this URL, Streamable HTTP and OAuth.`,
+  nextStep: 'Sign in to Adport and choose your project. If your host uses a different name, select Any MCP client to check the connection.',
+  command: baseUrl => `${baseUrl}/mcp`,
+  docsUrl: 'https://modelcontextprotocol.io/docs/develop/connect-remote-servers',
+  ...(id === 'gemini-cli' ? { open: { label: 'Gemini CLI extension', href: 'https://geminicli.com/extensions/?name=ynnickwadport' } } : {}),
+}));
+
 export const AGENT_SETUPS = [
   {
     id: 'chatgpt', name: 'ChatGPT', provider: 'openai', label: 'Web',
@@ -41,6 +68,14 @@ export const AGENT_SETUPS = [
     command: baseUrl => JSON.stringify({ mcpServers: { adport: { url: `${baseUrl}/mcp` } } }, null, 2),
     docsUrl: 'https://cursor.com/docs/mcp',
   },
+  {
+    id: 'grok-build', name: 'Grok Build', provider: 'mcp', label: 'Editor',
+    instructions: 'In Grok Build, open Customize and add Adport as a remote MCP server using this URL.',
+    nextStep: 'Sign in to Adport from MCP settings and choose your project.',
+    command: baseUrl => `${baseUrl}/mcp`,
+    docsUrl: 'https://docs.grok.com/build/agents-window/mcp',
+  },
+  ...compatible,
   {
     id: 'mcp', name: 'Any MCP client', provider: 'mcp', label: 'Any MCP client',
     instructions: 'Add a remote MCP server in your assistant. Name it Adport, paste this URL, and choose Streamable HTTP with OAuth.',

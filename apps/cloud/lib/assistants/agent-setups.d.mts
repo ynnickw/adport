@@ -1,5 +1,5 @@
 export interface AgentSetup {
-  id: string;
+  id: 'chatgpt' | 'codex' | 'claude-code' | 'claude' | 'cursor' | 'mcp' | 'grok-build' | 'muse' | 'dots' | 'grok-bot' | 'gemini-cli' | 'hermes' | 'openclaw' | 'claude-duet' | 'claude-cowork' | 'deepseek' | 'kimi' | 'manus' | 'cue' | 'rakazo' | 'perplexity' | 'nanoclaw' | 'paperclip';
   name: string;
   provider: 'openai' | 'anthropic' | 'cursor' | 'mcp';
   label: string;
