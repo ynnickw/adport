@@ -45,6 +45,7 @@ export function ApprovalSelection({ projectId, rows, children, pager }: {
 }) {
   const router = useRouter();
   const [selecting, setSelecting] = useState(false);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [ids, setIds] = useState<string[]>([]);
   const [now, setNow] = useState(0);
   const [pending, setPending] = useState(false);
@@ -64,7 +65,7 @@ export function ApprovalSelection({ projectId, rows, children, pager }: {
   const locked = pending || !!results || !!error;
   const finish = () => {
     if (locked) { router.refresh(); }
-    setSelecting(false); setIds([]); setResults(undefined); setError(''); sent.current = false;
+    setSelecting(false); setExpanded({}); setIds([]); setResults(undefined); setError(''); sent.current = false;
   };
   async function approve() {
     if (sent.current || invalid || selected.length < 2 || selected.some(row => row.expires <= Date.now())) return;
@@ -96,22 +97,26 @@ export function ApprovalSelection({ projectId, rows, children, pager }: {
             : !checked && row.keys.some(key => keys.has(key)) ? 'Overlapping target'
             : !checked && ids.length >= 20 ? '20 selected' : undefined;
           const amount = row.amounts.length === 1 ? row.amounts[0] : undefined;
-          return <div className="selection-row" key={row.id} data-selected={checked || undefined}>
-            {!results && <Checkbox checked={checked} disabled={locked || (!checked && !!reason)} aria-label={row.summary}
-              onChange={() => setIds(checked ? ids.filter(id => id !== row.id) : [...ids, row.id])} />}
-            <details open={row.warning || undefined}>
-              <summary>
-                <span className="provider-logo"><ProviderLogo name={row.provider} /></span>
-                <span className="selection-title"><small>{providerLabel(row.provider)} · {row.account}</small><strong>{row.summary}</strong>
-                  {amount?.currency && amount.fromMicros !== undefined && <span className="selection-diff">
-                    {formatMoney(amount.fromMicros / 1e6, amount.currency)} → {formatMoney(amount.toMicros / 1e6, amount.currency)} {amount.currency}
-                  </span>}
-                </span>
-                <span className="selection-meta">{result ? statuses[result.status] : reason ?? <>{row.warning && 'Review notes · '}{Math.ceil((row.expires - now) / 60_000)} min left</>}</span>
-                <PiCaretDown aria-hidden="true" />
-              </summary>
-              {row.details}
-            </details>
+          const open = expanded[row.id] ?? row.warning;
+          return <div className="selection-row" key={row.id}>
+            {!results && <label className="selection-check">
+              <Checkbox checked={checked} disabled={locked || (!checked && !!reason)} aria-label={row.summary}
+                onChange={() => setIds(checked ? ids.filter(id => id !== row.id) : [...ids, row.id])} />
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 10.2 8.6 13.3 14.5 7" /></svg>
+            </label>}
+            <Button type="button" className="selection-preview" aria-expanded={open} aria-controls={`preview-${row.id}`}
+              onClick={() => setExpanded(current => ({ ...current, [row.id]: !open }))}>
+              <span className="selection-title">
+                <small><span className="provider-logo"><ProviderLogo name={row.provider} /></span>{providerLabel(row.provider)} · {row.account}</small>
+                <strong>{row.summary}</strong>
+                {amount?.currency && amount.fromMicros !== undefined && <span className="selection-diff">
+                  {formatMoney(amount.fromMicros / 1e6, amount.currency)} → {formatMoney(amount.toMicros / 1e6, amount.currency)} {amount.currency}
+                </span>}
+              </span>
+              <span className="selection-meta">{result ? statuses[result.status] : reason ?? <>{row.warning && 'Review notes · '}{Math.ceil((row.expires - now) / 60_000)} min left</>}</span>
+              <PiCaretDown aria-hidden="true" />
+            </Button>
+            <div className="selection-details" id={`preview-${row.id}`} hidden={!open}>{row.details}</div>
           </div>;
         })}
       </div>

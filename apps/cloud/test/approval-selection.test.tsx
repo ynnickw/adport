@@ -62,3 +62,17 @@ it('cancels an in-progress hold if selection changes and blocks expired previews
   expect((screen.getByRole('button', { name: /Hold to approve/ }) as HTMLButtonElement).disabled).toBe(true);
   expect(send).not.toHaveBeenCalled();
 });
+
+it('opens and closes a preview without toggling its selection', () => {
+  const checks = queue();
+  const preview = screen.getByRole('button', { name: /Change 0/ });
+  const details = document.getElementById(preview.getAttribute('aria-controls')!)!;
+  expect(details.hidden).toBe(true);
+  fireEvent.click(preview);
+  expect(preview.getAttribute('aria-expanded')).toBe('true');
+  expect(details.hidden).toBe(false);
+  expect(checks[0]!.checked).toBe(true);
+  fireEvent.click(preview);
+  expect(details.hidden).toBe(true);
+  expect(checks[0]!.checked).toBe(true);
+});
