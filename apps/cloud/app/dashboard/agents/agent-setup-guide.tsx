@@ -26,6 +26,10 @@ export function assistantSetup(name: string, clientUri?: string | null) {
 }
 
 export function AgentIdentityLogo({ name, clientUri }: { name: string; clientUri?: string | null }) {
-  const provider = assistantSetup(name, clientUri)?.provider ?? 'mcp';
+  const setup = assistantSetup(name, clientUri);
+  const provider = setup?.provider ?? 'mcp';
+  if (setup && (setup.id === 'codex' || provider === 'mcp')) {
+    return <span className="agent-logo" aria-hidden="true"><img src={`/assistants/${setup.id}.svg`} alt="" width="18" height="18" /></span>;
+  }
   return <span className={`agent-logo ${provider}`} aria-hidden="true"><AgentLogo provider={provider} /></span>;
 }

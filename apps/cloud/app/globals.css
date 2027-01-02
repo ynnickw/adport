@@ -1264,7 +1264,9 @@ input.control-checkbox:disabled { cursor: not-allowed; opacity: .45; }
 
 /* Shared, compact onboarding and assistant connection surfaces. */
 .setup-connect { display: grid; gap: 1rem; min-width: 0; }
-.setup-assistant-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; }
+.setup-assistant-picker-block .assistant-expand { width: 100%; margin-top: .45rem; color: var(--signal-ink); background: transparent; }
+.setup-assistant-tabs [role="tab"] span { overflow-wrap: anywhere; white-space: normal; }
+.setup-assistant-tabs { max-height: 19rem; overflow-y: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; }
 .setup-assistant-tabs [role="tab"] { display: flex; align-items: center; gap: .5rem; min-width: 0; min-height: 2.75rem; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: .55rem; background: var(--paper); color: var(--ink); font-size: .8125rem; text-align: left; }
 .setup-assistant-tabs [role="tab"]:hover { background: var(--bg); }
 .setup-assistant-tabs [role="tab"][aria-selected="true"] { border-color: var(--signal-ink); background: var(--signal-wash); font-weight: 650; }
