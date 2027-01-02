@@ -11,6 +11,6 @@
   },
   "devDependencies": {
     "jsdom": "^31.3.0",
-    "marked": "18.4.4"
+    "marked": "18.4.5"
   }
 }

@@ -31,6 +31,6 @@
   "devDependencies": {
     "tsup": "^9.0.0",
     "typescript": "7.1.2",
-    "turbo": "2.11.17"
+    "turbo": "2.11.18"
   }
 }
