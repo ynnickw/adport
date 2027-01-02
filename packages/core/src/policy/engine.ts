@@ -155,9 +155,10 @@ export class PolicyEngine {
     return status;
   }
 
-  async validate(provider: AdProvider, op: WriteOperation): Promise<ValidationOutcome> {
+  async validate(provider: AdProvider, op: WriteOperation, fromFinding = false): Promise<ValidationOutcome> {
     await this.pending.sweep(); // opportunistic cleanup of expired entries
-    return this.issue(provider.id, op, await this.preview(provider, op));
+    const preview = await this.preview(provider, op);
+    return this.issue(provider.id, op, fromFinding ? { ...preview, fromFinding } : preview);
   }
 
   /**
@@ -209,12 +210,15 @@ export class PolicyEngine {
     const guards = this.executionGuards();
     const preview = await this.preview(provider, op, guards.recheck);
     await this.assertSameTargets(provider.id, op, pendingId, preview, pending.preview);
-    await this.start(provider.id, op, pendingId, expectedHash, [{ op, preview }]);
+    const dispatch = this.pending.consumeAndStart && this.approval.dashboardOperationId === pendingId
+      ? await this.pending.consumeAndStart({ id: pendingId, opHash: expectedHash, op, preview })
+      : await this.start(provider.id, op, pendingId, expectedHash, [{ op, preview }]);
 
     const identity = { provider: provider.id, tool: op.tool, accountId: op.accountId, pendingId };
     const write = observeWrite();
     let result: WriteResult, attempted = false;
     try {
+      if (dispatch === 'skip') throw new AdportError('PROVIDER_ERROR', 'Stopped before provider execution.');
       if (!(Date.parse(pending.expiresAt) > Date.now())) throw new AdportError('PENDING_EXPIRED', 'The approval expired before provider execution. The provider apply was not called.');
       attempted = true;
       result = await write.run(() => provider.applyWrite(op, guards.execute));
@@ -222,7 +226,7 @@ export class PolicyEngine {
     catch (error) {
       const refusal = write.refusal();
       let recorded = true;
-      try { await this.audit.append({ ...identity, event: refusal ? 'rejected' : 'note', summary: refusal ? `Not applied: ${preview.summary}. ${refused(refusal)}` : attempted ? 'Provider apply did not confirm completion. Changes may be partial or unknown; reconcile before a new preview. The approval cannot be replayed.' : 'Approval expired before provider execution. The provider apply was not called; the approval cannot be replayed.', details: { ...failureAuditDetails(provider.id, error, refusal), ...(!attempted ? { outcome: 'NOT_STARTED' } : {}) } }); }
+      try { await this.audit.append({ ...identity, event: refusal ? 'rejected' : 'note', summary: refusal ? `Not applied: ${preview.summary}. ${refused(refusal)}` : attempted ? 'Provider apply did not confirm completion. Changes may be partial or unknown; reconcile before a new preview. The approval cannot be replayed.' : 'Stopped before provider execution. The provider apply was not called; the approval cannot be replayed.', details: { ...failureAuditDetails(provider.id, error, refusal), ...(!attempted ? { outcome: 'NOT_STARTED' } : {}) } }); }
       catch { recorded = false; }
       const original = error instanceof AdportError ? error : undefined;
       const details = original?.details && typeof original.details === 'object' && !Array.isArray(original.details) ? original.details as Record<string, unknown> : original?.details !== undefined ? { native_details: original.details } : {};
@@ -231,7 +235,12 @@ export class PolicyEngine {
       throw new AdportError(original?.code ?? 'PROVIDER_ERROR', `${original ? `${original.message} ` : refusal ? '' : 'Provider apply outcome could not be confirmed. '}${consequence}${recorded ? '' : ' The failure audit could not be recorded.'}`, { ...details, approval_consumed: true, apply_state: refusal ? 'REFUSED' : attempted ? 'UNCONFIRMED' : 'NOT_STARTED', ...(refusal?.reason ? { refusal_reason: refusal.reason } : {}), failure_audit_recorded: recorded });
     }
     try {
-      await this.audit.append({ ...identity, event: 'applied', summary: preview.summary, details: { resourceIds: result.resourceIds, ...budgetDetails(op, preview), ...(result.warnings?.length ? { warnings: result.warnings } : {}) } });
+      const details = result.details as { status?: string; processed?: boolean } | undefined;
+      const processing = details?.status === 'ACCEPTED_FOR_PROCESSING' && details.processed === false;
+      await this.audit.append({ ...identity, event: 'applied', summary: preview.summary, details: {
+        resourceIds: result.resourceIds, ...budgetDetails(op, preview), ...(processing ? { processing } : {}),
+        ...(result.warnings?.length ? { warnings: result.warnings } : {}),
+      } });
     } catch {
       throw new AdportError('PROVIDER_ERROR', 'The provider reported the change applied, but the completion audit could not be recorded. The approval was consumed. Reconcile these resource IDs; do not repeat the write.', { approval_consumed: true, apply_state: 'APPLIED_AUDIT_UNCONFIRMED', resource_ids: result.resourceIds });
     }

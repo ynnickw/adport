@@ -35,6 +35,7 @@ export interface ToolContext {
   authorizeToolCall?: (tool: AnyToolDefinition, input: Record<string, unknown>) => void | Promise<void>;
   /** Hosted runtimes inject a tenant-scoped findings repository. */
   findings?: FindingsRepository;
+  fromFinding?: boolean;
   media?: MediaLibrary;
   /** Hosted projects with a scheduler inject alerts and report schedules. */
   monitoring?: MonitoringService;

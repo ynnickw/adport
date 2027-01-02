@@ -102,12 +102,13 @@ function Notes({ policy, warnings, notes, validated }: { policy: string[]; warni
 }
 
 // One pending operation, drawn as the same preview ticket the adport.dev write-gate demo uses.
-export function ApprovalTicket({ operation, projectId, canApprove, needsAdmin = false, focused = false }: {
+export function ApprovalTicket({ operation, projectId, canApprove, needsAdmin = false, focused = false, embedded = false }: {
   operation: PendingOperationRow;
   projectId: string;
   canApprove: boolean;
   needsAdmin?: boolean;
   focused?: boolean;
+  embedded?: boolean;
 }) {
   const { preview, accounts } = operation, items = preview?.items?.length ? preview.items : undefined;
   const deltas = items ? [] : preview?.budgetDeltas ?? [], review = items ? undefined : preview?.review;
@@ -132,7 +133,7 @@ export function ApprovalTicket({ operation, projectId, canApprove, needsAdmin = 
       <div className="ticket-body">
         <header className="ticket-head">
           <ChangeTarget operation={operation} items={items} />
-          <span className="ticket-status"><i aria-hidden="true" />Not applied yet</span>
+          {!embedded && <span className="ticket-status"><i aria-hidden="true" />Not applied yet</span>}
         </header>
         <h2 className="ticket-summary" id={`summary-${operation.id}`}>{preview ? readableSummary(preview.summary) : 'Review change'}</h2>
         {items ? <ChangeList items={items} accounts={accounts} totals={preview!.review?.fields.filter(field => field.format === 'money') ?? []} /> : null}
@@ -161,14 +162,14 @@ export function ApprovalTicket({ operation, projectId, canApprove, needsAdmin = 
         </Disclosure>
       </div>
       {/* The inner box stays in view while a long change scrolls beside it. */}
-      <footer className="ticket-stub"><div>
+      {!embedded && <footer className="ticket-stub"><div>
         <p className="ticket-ttl">Expires <time dateTime={operation.expiresAt.toISOString()} title={formatDate(operation.expiresAt)}>{expiryLabel(operation.expiresAt)}</time></p>
         {operation.createdByName ? <p className="ticket-author">Requested by {operation.createdByName}</p> : null}
         {operation.dashboardApproval === 'ready' && canApprove
           ? <ApproveButton key={operation.id} projectId={projectId} pendingId={operation.id} showReceipt={focused} />
           : null}
         {note ? <p className="ticket-note">{note}</p> : null}
-      </div></footer>
+      </div></footer>}
     </article>
   );
 }

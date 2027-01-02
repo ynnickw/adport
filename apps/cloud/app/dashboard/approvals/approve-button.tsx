@@ -15,27 +15,7 @@ export function ApproveButton({ projectId, pendingId, finding, showReceipt = fal
   const [receipt, setReceipt] = useState('');
   const [error, setError] = useState('');
   const [holding, setHolding] = useState(false);
-  const holdTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const interacted = useRef(false);
   const attempted = useRef(false);
-
-  useEffect(() => () => clearTimeout(holdTimer.current), []);
-
-  function cancelHold() {
-    clearTimeout(holdTimer.current);
-    holdTimer.current = undefined;
-    setHolding(false);
-  }
-
-  function beginHold() {
-    if (holdTimer.current !== undefined || attempted.current) return;
-    interacted.current = true;
-    setHolding(true);
-    holdTimer.current = setTimeout(() => {
-      cancelHold();
-      void decide('apply');
-    }, holdDurationMs);
-  }
 
   async function decide(decision: 'apply' | 'decline') {
     if (attempted.current) return;
@@ -69,9 +49,51 @@ export function ApproveButton({ projectId, pendingId, finding, showReceipt = fal
   if (showReceipt && receipt) return <strong role="status">{receipt}</strong>;
   const closed = Boolean(receipt || error);
   return <div className="ticket-actions">
-    <Button type="button" className="button ticket-hold" aria-describedby={`summary-${pendingId}`}
+    <HoldToApply description={`summary-${pendingId}`} label="Hold to apply" pending={pending === 'apply'}
+      disabled={closed || pending === 'decline'} onApply={() => void decide('apply')} onHolding={setHolding} />
+    {finding ? null : <Button type="button" className="button secondary ticket-decline" aria-describedby={`summary-${pendingId}`}
+      pending={pending === 'decline'} pendingLabel="Declining…" disabled={closed || holding || pending === 'apply'} onClick={() => void decide('decline')}>Decline</Button>}
+    {error ? <p className="field-error" role="alert">{error}</p> : null}
+  </div>;
+}
+
+export function HoldToApply({ description, label, pending, disabled, onApply, onHolding }: {
+  description: string; label: string; pending: boolean; disabled: boolean; onApply: () => void; onHolding?: (holding: boolean) => void;
+}) {
+  const [holding, setHolding] = useState(false);
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const interacted = useRef(false);
+
+  useEffect(() => {
+    const cancel = () => cancelHold();
+    window.addEventListener('blur', cancel);
+    document.addEventListener('visibilitychange', cancel);
+    return () => {
+      clearTimeout(holdTimer.current);
+      window.removeEventListener('blur', cancel);
+      document.removeEventListener('visibilitychange', cancel);
+    };
+  }, []);
+
+  function cancelHold() {
+    clearTimeout(holdTimer.current);
+    holdTimer.current = undefined;
+    setHolding(false); onHolding?.(false);
+  }
+
+  function beginHold() {
+    if (holdTimer.current !== undefined || disabled || pending) return;
+    interacted.current = true;
+    setHolding(true); onHolding?.(true);
+    holdTimer.current = setTimeout(() => {
+      cancelHold();
+      onApply();
+    }, holdDurationMs);
+  }
+
+  return <Button type="button" className="button ticket-hold" aria-describedby={description}
       aria-description={pending ? undefined : 'Hold for 0.9 seconds to apply. Release to cancel.'}
-      pending={pending === 'apply'} pendingLabel="Applying…" disabled={closed || pending === 'decline'}
+      pending={pending} pendingLabel="Applying…" disabled={disabled}
       data-holding={holding || undefined}
       onPointerDown={event => {
         if (event.button !== 0 || event.isPrimary === false) return;
@@ -99,11 +121,7 @@ export function ApproveButton({ projectId, pendingId, finding, showReceipt = fal
       onContextMenu={event => event.preventDefault()}
       onClick={event => {
         // As in the widget, assistive activation has no press and release events.
-        if (event.detail === 0 && !interacted.current) void decide('apply');
+        if (event.detail === 0 && !interacted.current) onApply();
       }}
-    >Hold to apply</Button>
-    {finding ? null : <Button type="button" className="button secondary ticket-decline" aria-describedby={`summary-${pendingId}`}
-      pending={pending === 'decline'} pendingLabel="Declining…" disabled={closed || holding || pending === 'apply'} onClick={() => void decide('decline')}>Decline</Button>}
-    {error ? <p className="field-error" role="alert">{error}</p> : null}
-  </div>;
+    >{label}</Button>;
 }

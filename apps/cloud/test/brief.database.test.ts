@@ -9,6 +9,7 @@ const session = vi.hoisted(() => vi.fn());
 const report = vi.hoisted(() => vi.fn<(query: NormalizedQuery & { provider: string }) => Promise<Report>>());
 vi.mock('@/lib/auth/principal', async original => ({ ...await original<object>(), sessionPrincipal: session }));
 
+import { POST as approveSelection } from '@/app/api/approvals/selection/route';
 import { POST as approve } from '@/app/api/approvals/[id]/route';
 import { POST as dashboard } from '@/app/api/dashboard/brief/route';
 import { GET as unsubscribePage, POST as unsubscribe } from '@/app/api/monitoring/unsubscribe/route';
@@ -247,6 +248,23 @@ describeDatabase('project brief', () => {
     await db()`update private.project_budgets set projected = amount where organization_id = ${project}`;
     await expect(registry.call('campaign_set_budget', raise(11), ctx)).rejects.toThrow(/The monthly budget for Google Ads \(EUR\) would be exceeded: €0\.00 of €1,000,000\.00 is spent and €1,000,0\d\d\.\d\d is projected with the latest budget changes\./);
     await registry.call('campaign_set_budget', raise(9), ctx);
+  });
+
+  it('rolls back all selection claims when two increases fit only by counting a pending decrease', async () => {
+    const { remainingDays } = monthProgress(new Date(), 'UTC');
+    await saveRules(as('owner'), { revision: 0, budgets: [{ amount: 3 * remainingDays, currency: 'EUR', provider: 'google' }], block_over_budget: true });
+    spends({ [google]: { month: 0, week: 0 }, [second]: { month: 0, week: 0 } });
+    await refreshBudgets(project);
+    const { registry, ctx } = await assistant();
+    const pendingIds = await Promise.all([12,12,8].map(async (daily_budget, index) => {
+      const draft = await registry.call('campaign_set_budget', { provider: 'google', account_id: google, campaign_id: String(index + 1), daily_budget }, ctx) as Preview;
+      return draft.pending_operation_id;
+    }));
+    vi.mocked(GoogleAdsProvider.prototype.applyWrite).mockClear();
+    const response = await post(approveSelection, '/api/approvals/selection', { projectId: project, pendingIds, requestId: randomUUID() });
+    expect(await response.json()).toMatchObject({ error: expect.stringContaining('would be exceeded') });
+    expect((await listPendingOperations(project)).map(row => row.id)).toEqual(expect.arrayContaining(pendingIds));
+    expect(GoogleAdsProvider.prototype.applyWrite).not.toHaveBeenCalled();
   });
 
   it('lets only as many simultaneous increases through as the plan has room for', async () => {

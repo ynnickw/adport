@@ -1,4 +1,5 @@
 import 'server-only';
+import { selectionTargets } from './runtime/selection-targets';
 import type postgres from 'postgres';
 import { accountKey } from './connections/account-scope';
 import { PROVIDER_LABELS } from './connections/providers';
@@ -174,35 +175,37 @@ export class PostgresPendingStore {
   }
 
   async consume(id: string, expectedHash: string): Promise<boolean> {
-    return db().begin(async sql => {
-      if (this.dashboardOperationId !== id) await lockProjectOrganization(this.principal.organizationId, sql);
-      // Serialize claims with changes to the project policy. A request already
-      // revalidating at the provider must still honor a newly enabled rule.
-      const [settings] = await sql<Array<{ policy: unknown }>>`
-        select policy from public.organization_settings where organization_id = ${this.principal.organizationId} for share`;
-      const [selected] = await sql<Array<{ operation: unknown; provider: string; authorityRevision: number; delegated: boolean }>>`select operation, provider, authority_revision, delegated from public.pending_operations
-        where id = ${id} and organization_id = ${this.principal.organizationId}
-          and operation_hash = ${expectedHash} and consumed_at is null for update`;
-      if (!selected) return false;
-      const policy = policySchema.parse(settings?.policy ?? {});
-      const operation = openPendingOperation(this.principal.organizationId, id, selected.operation);
-      const dashboard = this.dashboardOperationId === id;
-      if (requiresDashboardApproval(policy, operation) && !dashboard) {
-        throw new AdportError('POLICY_VIOLATION', 'Approve this change in the Adport dashboard.');
-      }
-      if (dashboard && !mayApprove(policy, operation.tool, this.principal.role)) {
-        throw new AdportError('POLICY_VIOLATION', ADMIN_APPROVAL_NOTE);
-      }
-      if ((dashboard || selected.delegated) && hashOperation(operation, policy) !== expectedHash) throw new AdportError('PENDING_MISMATCH', 'The project policy changed. Request a fresh preview.');
-      if (!dashboard) await claimAuthority(sql, this.principal, operation, selected, id, policy);
-      // Check the deadline after acquiring the row lock, not before a wait.
-      const rows = await sql`update public.pending_operations set consumed_at = clock_timestamp()
-        where id = ${id} and organization_id = ${this.principal.organizationId}
-          and operation_hash = ${expectedHash} and consumed_at is null and expires_at > clock_timestamp()
-        returning id`;
-      if (!rows.length && selected.delegated) throw new AdportError('PENDING_EXPIRED', 'The preview expired. Request a fresh preview.');
-      return rows.length === 1;
-    });
+    return db().begin(sql => this.consumeInTransaction(sql, id, expectedHash));
+  }
+
+  async consumeInTransaction(sql: postgres.TransactionSql, id: string, expectedHash: string): Promise<boolean> {
+    if (this.dashboardOperationId !== id) await lockProjectOrganization(this.principal.organizationId, sql);
+    // Serialize claims with changes to the project policy. A request already
+    // revalidating at the provider must still honor a newly enabled rule.
+    const [settings] = await sql<Array<{ policy: unknown }>>`
+      select policy from public.organization_settings where organization_id = ${this.principal.organizationId} for share`;
+    const [selected] = await sql<Array<{ operation: unknown; provider: string; authorityRevision: number; delegated: boolean }>>`select operation, provider, authority_revision, delegated from public.pending_operations
+      where id = ${id} and organization_id = ${this.principal.organizationId}
+        and operation_hash = ${expectedHash} and consumed_at is null for update`;
+    if (!selected) return false;
+    const policy = policySchema.parse(settings?.policy ?? {});
+    const operation = openPendingOperation(this.principal.organizationId, id, selected.operation);
+    const dashboard = this.dashboardOperationId === id;
+    if (requiresDashboardApproval(policy, operation) && !dashboard) {
+      throw new AdportError('POLICY_VIOLATION', 'Approve this change in the Adport dashboard.');
+    }
+    if (dashboard && !mayApprove(policy, operation.tool, this.principal.role)) {
+      throw new AdportError('POLICY_VIOLATION', ADMIN_APPROVAL_NOTE);
+    }
+    if ((dashboard || selected.delegated) && hashOperation(operation, policy) !== expectedHash) throw new AdportError('PENDING_MISMATCH', 'The project policy changed. Request a fresh preview.');
+    if (!dashboard) await claimAuthority(sql, this.principal, operation, selected, id, policy);
+    // Check the deadline after acquiring the row lock, not before a wait.
+    const rows = await sql`update public.pending_operations set consumed_at = clock_timestamp()
+      where id = ${id} and organization_id = ${this.principal.organizationId}
+        and operation_hash = ${expectedHash} and consumed_at is null and expires_at > clock_timestamp()
+      returning id`;
+    if (!rows.length && selected.delegated) throw new AdportError('PENDING_EXPIRED', 'The preview expired. Request a fresh preview.');
+    return rows.length === 1;
   }
 
   async sweep(now = new Date()): Promise<void> {
@@ -289,6 +292,7 @@ export interface PendingOperationRow {
   expiresAt: Date;
   consumedAt: Date | null;
   dashboardApproval?: 'ready' | 'stale';
+  selectionKeys?: string[];
   /** The accounts this change touches, by `accountKey`. */
   accounts?: Record<string, { name: string; currency: string | null }>;
 }
@@ -320,7 +324,7 @@ export async function listPendingOperations(organizationId: string, limit = 50, 
   const accounts = await pendingAccounts(organizationId, opened.flatMap(({ row, operation }): Array<{ provider: string; accountId: string }> => row.preview.items ?? (Object.hasOwn(PROVIDER_LABELS, row.provider) ? [operation] : [])));
   return opened.map(({ row, operation }) => {
     return {
-      ...row, accounts,
+      ...row, accounts, selectionKeys: selectionTargets(operation, row.preview),
       // The same fields that the assistant's own approval card shows.
       preview: row.preview.items || !Object.hasOwn(PROVIDER_LABELS, row.provider) ? row.preview : { ...row.preview, review: reviewWrite(operation, row.preview) },
       operation: { tool: operation.tool, accountId: operation.accountId, kind: operation.kind },

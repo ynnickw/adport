@@ -67,6 +67,8 @@ export interface PreviewItem {
 }
 
 export interface WritePreview {
+  /** Finding approvals have their own lifecycle. */
+  fromFinding?: boolean;
   summary: string;
   changes: string[];
   /** Explicit values read by the provider; never inferred from freeform change text. */

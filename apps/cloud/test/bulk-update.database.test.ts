@@ -6,6 +6,8 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 const session = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/auth/principal', async original => ({ ...await original<object>(), sessionPrincipal: session }));
 
+import { projectRules, saveRules } from '@/lib/brief/store';
+import { POST as select } from '@/app/api/approvals/selection/route';
 import { POST as approve } from '@/app/api/approvals/[id]/route';
 import { closeDbForTests, db } from '@/lib/db';
 import { admin, createTestUser, describeDatabase } from './fixtures/supabase';
@@ -122,5 +124,95 @@ describeDatabase('bulk campaign changes in a hosted project', () => {
       { params: Promise.resolve({ id }) });
     expect(await response.json()).toEqual({ status: 'applied' });
     expect(writes.map(([provider, , target]) => [provider, target]).sort()).toEqual([['google', '1'], ['google', '2'], ['meta', '3']]);
+  });
+
+  const submit = (pendingIds: string[], requestId = crypto.randomUUID()) => select(new Request(`${env().ADPORT_CLOUD_BASE_URL}/api/approvals/selection`, {
+    method: 'POST', headers: { origin: new URL(env().ADPORT_CLOUD_BASE_URL).origin }, body: JSON.stringify({ projectId: project, requestId, pendingIds }),
+  }));
+  async function drafts() {
+    const runtime = await assistant();
+    return Promise.all(['google', 'meta'].map(async (provider, i) => {
+      const preview = await runtime.registry.call('campaign_set_status', { provider, account_id: i ? '222' : '1111111111', campaign_id: i ? '9' : '8', status: 'paused' }, runtime.ctx) as Preview;
+      return preview.pending_operation_id;
+    }));
+  }
+  it('claims individual previews once across providers, retaining partial outcomes on replay', async () => {
+    const ids = await drafts(), requestId = crypto.randomUUID();
+    failing = '9'; refusing = true;
+    const receipt = { results: [{ id: ids[0], status: 'applied' }, { id: ids[1], status: 'refused' }] };
+    expect(await (await submit(ids, requestId)).json()).toEqual(receipt);
+    expect(await (await submit(ids, requestId)).json()).toEqual(receipt);
+    expect((await submit(ids)).status).toBe(409);
+    expect(writes.map(([p]) => p)).toEqual(['google', 'meta']);
+  });
+  it('leaves all previews untouched on conflict and does not accept duplicate IDs', async () => {
+    const ids = await drafts();
+    expect((await submit([ids[0]!, ids[0]!])).status).toBe(400);
+    const next = await drafts();
+    expect((await submit([ids[0]!, next[0]!])).status).toBe(409);
+    expect(writes).toEqual([]);
+    expect((await listPendingOperations(project)).map(row => row.id)).toEqual(expect.arrayContaining([...ids,...next]));
+  });
+  it('allows one of two concurrent selections to claim the same approvals', async () => {
+    const ids = await drafts();
+    const results = await Promise.all([submit(ids), submit(ids)]);
+    expect(results.map(r => r.status).sort()).toEqual([200,409]);
+    expect(writes).toHaveLength(2);
+  });
+
+  it('rejects viewers, bearer callers, foreign projects and tampered arguments before claiming', async () => {
+    const ids = await drafts();
+    session.mockResolvedValueOnce({ ...principal(), role: 'viewer' });
+    expect((await submit(ids)).status).toBe(403);
+    session.mockResolvedValueOnce({ ...principal(), organizationId: crypto.randomUUID() });
+    expect((await submit(ids)).status).toBe(403);
+    const request = (headers: Record<string, string>, fields = {}) => select(new Request(env().ADPORT_CLOUD_BASE_URL + '/api/approvals/selection', {
+      method: 'POST', headers, body: JSON.stringify({ projectId: project, pendingIds: ids, requestId: crypto.randomUUID(), ...fields }),
+    }));
+    const origin = new URL(env().ADPORT_CLOUD_BASE_URL).origin;
+    expect((await request({ origin, authorization: 'Bearer fixture' })).status).toBe(403);
+    expect((await request({ origin: 'https://other.example' })).status).toBe(403);
+    expect((await request({ origin }, { payload: {} })).status).toBe(400);
+    expect(writes).toEqual([]);
+    expect((await listPendingOperations(project)).map(row => row.id)).toEqual(expect.arrayContaining(ids));
+  });
+
+  it('does not dispatch the first plan if the second fails its provider recheck', async () => {
+    const ids = await drafts();
+    vi.mocked(MetaAdsProvider.prototype.previewWrite).mockRejectedValueOnce(new Error('Fixture recheck failed'));
+    const response = await submit(ids);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: expect.stringContaining('Change 2') });
+    expect(writes).toEqual([]);
+    expect((await listPendingOperations(project)).map(row => row.id)).toEqual(expect.arrayContaining(ids));
+  });
+
+  it('rolls back the first claim if another approval is declined while the providers recheck', async () => {
+    const ids = await drafts();
+    const last = [...ids].sort().at(-1)!;
+    const read = vi.mocked(MetaAdsProvider.prototype.previewWrite), original = read.getMockImplementation()!;
+    read.mockImplementationOnce(async (...args) => {
+      await db()`update public.pending_operations set consumed_at = clock_timestamp() where id = ${last} and organization_id = ${project}`;
+      return original(...args);
+    });
+    expect((await submit(ids)).status).toBe(409);
+    expect(writes).toEqual([]);
+    expect((await listPendingOperations(project)).map(row => row.id)).toContain(ids.find(id => id !== last));
+  });
+
+  it('keeps an uncertain increase reserved and never replays it', async () => {
+    const { registry, ctx } = await assistant();
+    const budget = await registry.call('campaign_set_budget', {
+      provider: 'google', account_id: '1111111111', campaign_id: '55', daily_budget: 11,
+    }, ctx) as Preview;
+    const ids = [budget.pending_operation_id, (await drafts())[1]!];
+    const requestId = crypto.randomUUID();
+    failing = '55';
+    const result = await (await submit(ids, requestId)).json();
+    expect(result.results.map((row: { status: string }) => row.status)).toEqual(['unconfirmed', 'applied']);
+    expect(await (await submit(ids, requestId)).json()).toEqual(result);
+    expect(writes).toHaveLength(2);
+    await saveRules(principal(), { revision: 0, budgets: [{ provider: 'google', currency: 'EUR', amount: 10000 }] });
+    expect((await projectRules(project))!.recentChanges).toMatchObject([{ daily: 1 }]);
   });
 });

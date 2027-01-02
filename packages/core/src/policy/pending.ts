@@ -60,6 +60,8 @@ export interface PendingOperationStore {
   state?(id: string): Promise<ApprovalStatus | undefined>;
   /** Atomically consume one matching, unexpired approval before provider execution. */
   consume(id: string, expectedHash: string): Promise<boolean>;
+  /** Dashboard selections commit all claims and start audits together before releasing any native plan. */
+  consumeAndStart?(item: Pick<PendingOperation, 'id' | 'opHash' | 'op' | 'preview'>): Promise<'execute' | 'skip'>;
   delete(id: string): Promise<void>;
   sweep(now?: Date): Promise<void>;
 }
