@@ -1,11 +1,12 @@
 import 'server-only';
+import { AGENT_IDS } from '../assistants/agent-ids';
 import { db } from '@/lib/db';
 import { HttpError } from '@/lib/http';
 import type { TenantPrincipal } from '../types';
 import { getAssistantConnectionStatus } from '../assistants/assistant-connection';
 
 export const ONBOARDING_STEPS = ['welcome', 'connect', 'accounts', 'agent', 'complete'] as const;
-export const AGENT_IDS = ['chatgpt', 'codex', 'claude-code', 'claude', 'cursor', 'mcp'] as const;
+export { AGENT_IDS };
 type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
 type OnboardingAgent = (typeof AGENT_IDS)[number];
 

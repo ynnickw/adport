@@ -17,6 +17,12 @@ import { AssistantPrompt } from './assistant-prompt';
 
 const EMPTY_STATUS: AssistantConnectionStatus = { authorized: false, verified: false, hasAccounts: false, clientName: null };
 
+const featured = ['chatgpt', 'claude', 'muse', 'dots', 'grok-bot', 'grok-build'];
+const ordered = [
+  ...featured.map(id => AGENT_SETUPS.find(item => item.id === id)!),
+  ...AGENT_SETUPS.filter(item => !featured.includes(item.id)),
+];
+
 export function AssistantConnect({ organizationId, briefQuestion, baseUrl, projectName, initialAgent = 'chatgpt', initialStatus, listings = {}, onSelectionChange, onStatusChange, accountAction, canManageAccounts = true }: {
   organizationId: string; briefQuestion?: string; baseUrl: string; projectName: string; initialAgent?: string; listings?: AssistantListings;
   initialStatus?: AssistantConnectionStatus;
@@ -29,6 +35,8 @@ export function AssistantConnect({ organizationId, briefQuestion, baseUrl, proje
   const [checked, setChecked] = useState(Boolean(initialStatus));
   const [error, setError] = useState<string>();
   const selected = AGENT_SETUPS.find(setup => setup.id === agent) ?? AGENT_SETUPS[0]!;
+  const [expanded, setExpanded] = useState(false);
+  const choices = ordered.filter(item => expanded || featured.includes(item.id) || item === selected);
   const command = selected.command(baseUrl);
   const terminal = selected.id === 'codex' || selected.id === 'claude-code';
   const listing = selected.id === 'chatgpt' || selected.id === 'claude' ? listings[selected.id] : undefined;
@@ -53,7 +61,7 @@ export function AssistantConnect({ organizationId, briefQuestion, baseUrl, proje
       : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1;
     if (next < 0) return;
     event.preventDefault();
-    selectAssistant(AGENT_SETUPS[next]!.id);
+    selectAssistant(choices[next]!.id);
     tabs[next]?.focus();
     tabs[next]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
@@ -85,19 +93,23 @@ export function AssistantConnect({ organizationId, briefQuestion, baseUrl, proje
     : selected.id === 'mcp' ? 'Add a remote MCP server named Adport using Streamable HTTP and OAuth.'
     : selected.id === 'claude-code' ? 'Run the command, then open Claude Code and use /mcp to sign in.'
     : selected.id === 'codex' ? 'Run the command and follow the browser sign-in.'
-    : 'Open Cursor, confirm Add, then follow the browser sign-in.';
+    : selected.id === 'cursor' ? 'Open Cursor, confirm Add, then follow the browser sign-in.'
+    : selected.instructions + ' ' + selected.nextStep;
   const statusLabel = status.verified ? 'Read verified'
-    : status.authorized || status.existingConnection?.coversProject ? 'Connected' : error ? 'Status unavailable'
-    : status.existingConnection ? 'Connected in another project' : checked ? 'Waiting for sign-in' : 'Checking connection…';
+    : status.authorized ? 'Connected' : error ? 'Status unavailable'
+    : checked ? 'Waiting for sign-in' : 'Checking connection…';
 
   const guide = <a className="setup-connect-help" href={listing === CLAUDE_PLUGIN_URL ? 'https://support.claude.com/en/articles/13837440-use-plugins-in-claude' : selected.docsUrl} target="_blank" rel="noreferrer">Connection guide <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a>;
 
   return <section className="setup-connect" aria-label="Connect an AI assistant">
     <div className="setup-assistant-picker-block">
       <p className="sr-only" id={`${id}-choice`}>Choose your assistant</p>
-      <div className="setup-assistant-tabs" role="tablist" aria-labelledby={`${id}-choice`} onKeyDown={navigateTabs}>
-        {AGENT_SETUPS.map(setup => <Button key={setup.id} id={`${id}-tab-${setup.id}`} type="button" role="tab" aria-selected={selected.id === setup.id} aria-controls={`${id}-panel`} tabIndex={selected.id === setup.id ? 0 : -1} onClick={() => selectAssistant(setup.id)}><AgentIdentityLogo name={setup.name} /><span>{setup.id === 'mcp' ? 'Other MCP client' : setup.name}</span></Button>)}
+      <div className="setup-assistant-tabs" id={`${id}-tabs`} role="tablist" aria-labelledby={`${id}-choice`} onKeyDown={navigateTabs}>
+        {choices.map(setup => <Button key={setup.id} id={`${id}-tab-${setup.id}`} type="button" role="tab" aria-selected={selected.id === setup.id} aria-controls={`${id}-panel`} tabIndex={selected.id === setup.id ? 0 : -1} onClick={() => selectAssistant(setup.id)}><AgentIdentityLogo name={setup.name} /><span>{setup.id === 'mcp' ? 'Any MCP client' : setup.name}</span></Button>)}
       </div>
+      <Button type="button" className="assistant-expand" aria-controls={`${id}-tabs`} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        {expanded ? 'Show fewer assistants' : 'All assistants and MCP clients'}
+      </Button>
     </div>
     <div className="setup-connect-body" id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-tab-${selected.id}`} tabIndex={0}>
       {!status.authorized ? <div className="setup-connect-instructions">
