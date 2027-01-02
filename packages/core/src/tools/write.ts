@@ -113,7 +113,7 @@ export function guardedWriteTool<S extends z.ZodObject<z.ZodRawShape>>(def: {
       };
       const set = await def.changeSet?.(ctx, raw as z.infer<S>);
       if (!pending_operation_id) {
-        const outcome = set ? await ctx.engine.validateSet(op, set) : await ctx.engine.validate(provider, op);
+        const outcome = set ? await ctx.engine.validateSet(op, set) : await ctx.engine.validate(provider, op, ctx.fromFinding);
         return {
           status: 'pending_validation',
           applied: false,

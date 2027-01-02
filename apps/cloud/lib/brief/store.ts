@@ -436,7 +436,9 @@ async function recentBudgetChanges(projectId: string, startedBy: string | undefi
         and (${startedBy ?? null}::uuid is null or started.id < (select min(own.id) from public.audit_events own
           where own.organization_id = ${projectId} and own.pending_id = ${startedBy ?? null}::uuid and own.details ? 'budgets'))
         and not exists (select 1 from public.audit_events ended where ended.pending_id = started.pending_id and ended.organization_id = started.organization_id
-          and ended.id > started.id and not coalesce(ended.details ? 'change', false))
+          and ended.id > started.id and not coalesce(ended.details ? 'change', false)
+          -- An unconfirmed attempt may have raised the budget. Keep its reservation until it ages out.
+          and (not started.details ? 'selectionId' or ended.details->>'outcome' is distinct from 'UNCONFIRMED'))
     )
     select provider, account_id, created_at as at, details->'budgetDeltas' as deltas, false as running from public.audit_events
       where organization_id = ${projectId} and event = 'applied' and created_at > now() - interval '7 days' and details ? 'budgetDeltas'
@@ -446,11 +448,10 @@ async function recentBudgetChanges(projectId: string, startedBy: string | undefi
 }
 
 /** What every ad change is checked against. Null when the project has set nothing. */
-export async function projectRules(projectId: string, { visible = null, startedBy }: { visible?: PlatformScope; startedBy?: string } = {}): Promise<ProjectRules | null> {
-  const sql = db();
+export async function projectRules(projectId: string, { visible = null, startedBy }: { visible?: PlatformScope; startedBy?: string } = {}, sql: Sql = db()): Promise<ProjectRules | null> {
   const [row, budgets] = await Promise.all([readRow(projectId, sql), readBudgets(projectId, sql)]);
   if (!budgets.length && !row.blockedWords.length && !row.campaignNamePattern && !row.freezes.length) return null;
-  const [accounts, recent] = budgets.length ? await Promise.all([availableAccounts(projectId), recentBudgetChanges(projectId, startedBy, sql)]) : [[], []];
+  const [accounts, recent] = budgets.length ? await Promise.all([availableAccounts(projectId, sql), recentBudgetChanges(projectId, startedBy, sql)]) : [[], []];
   const currencyOf = (provider: string, accountId: string) =>
     accounts.find(account => account.provider === provider && canonicalAccountId(provider, account.accountId) === canonicalAccountId(provider, accountId))?.currency ?? null;
   return {

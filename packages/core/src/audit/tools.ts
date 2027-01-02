@@ -136,7 +136,7 @@ export function auditTools(): AnyToolDefinition[] {
             ...finding.proposedAction.input,
             ...(input.pending_operation_id ? { pending_operation_id: input.pending_operation_id } : {}),
           },
-          ctx,
+          { ...ctx, fromFinding: true },
         )) as { status?: string };
         if (result.status === 'applied') {
           await store.setStatus(finding.id, 'applied');

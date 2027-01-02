@@ -119,7 +119,7 @@ const day = (value: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric'
 export const activeFreeze = (freezes: readonly BriefFreeze[], today: string) => freezes.find(freeze => freeze.start <= today && today <= freeze.end);
 
 /** Pure so the dashboard, the API and assistants get the same answer for the same change. */
-export function reviewAgainstRules(changes: Parameters<ChangeReviewer>[0], rules: ProjectRules, now: Date): ChangeReview {
+export function reviewAgainstRules(changes: Parameters<ChangeReviewer>[0], rules: ProjectRules, now: Date, options?: { independent?: boolean }): ChangeReview {
   const review: ChangeReview = { violations: [], notices: [] };
   const progress = monthProgress(now, rules.timeZone), freeze = activeFreeze(rules.freezes, progress.today);
   const ads = changes.flatMap((change, index) => INTERNAL.has(change.op.provider) ? [] : [{ ...change, index }]);
@@ -135,7 +135,12 @@ export function reviewAgainstRules(changes: Parameters<ChangeReviewer>[0], rules
   }
   for (const budget of rules.budgets) {
     const inScope = ads.filter(({ op }) => covers(budget, op));
-    reviewBudget(budget, inScope, rules, progress, now, review);
+    // Keep the original deltas for freeze checks. A separately approved decrease can
+    // fail, so it must not create room for another increase in the same selection.
+    const exposure = options?.independent ? inScope.map(change => ({ ...change, preview: {
+      ...change.preview, budgetDeltas: change.preview.budgetDeltas.filter(delta => (growth(delta) ?? 0) >= 0),
+    } })) : inScope;
+    reviewBudget(budget, exposure, rules, progress, now, review);
   }
   return review;
 }

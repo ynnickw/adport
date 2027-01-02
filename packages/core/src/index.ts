@@ -31,6 +31,7 @@ export {
 } from './model.js';
 export {
   ProviderRegistry,
+  budgetKind,
   selectConnectedProviders,
   toMicros,
   type Account,
