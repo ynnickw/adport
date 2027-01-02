@@ -3,6 +3,7 @@
 Release notes for every version live in [`docs/releases/`](docs/releases) and are published as [GitHub Releases](https://github.com/ynnickw/adport/releases). All public npm packages share one version. See the [release process](docs/maintainers/releasing.md) for preparing a new version.
 
 <!-- releases:start -->
+- [v0.26.0](docs/releases/v0.26.0.md) (2027-01-02)
 - [v0.25.0](docs/releases/v0.25.0.md) (2026-12-28)
 - [v0.24.0](docs/releases/v0.24.0.md) (2026-12-26)
 - [v0.23.0](docs/releases/v0.23.0.md) (2026-12-23)
